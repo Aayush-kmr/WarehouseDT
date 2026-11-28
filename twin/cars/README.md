@@ -109,24 +109,24 @@ Also seen: AlphaGroup [Revuelto 2024](https://www.renderhub.com/alphagroup/lambo
 
 ## Paint colors
 
-| Model id | Paint | Calipers | Status |
-| --- | --- | --- | --- |
-| `bmw_m5` | Alpine White, solid, `#f2f2ee` | red `#c8102e` | confirmed |
-| `bmw_x5` | source model's color | source model's | **color needed** |
-| `porsche_taycan` | source model's color | source model's | **color needed** (variant set to Turbo S, per the recommended model) |
-| `lamborghini_revuelto` | source model's color | source model's | **color needed** |
+From Aayush, 2026-11-28. Hex values are my picks for each named color; adjust them in `scripts/cars.config.mjs` and rerun `npm run prep -- <model>`.
 
-"Source model's color" is a placeholder (`paint.color: 'source'` in the recipe). Changing a color later means editing one line in `scripts/cars.config.mjs` and rerunning `npm run prep -- <model>`.
+| Model id | Paint | Calipers |
+| --- | --- | --- |
+| `bmw_m5` | grey, metallic `#7d8287` (Brooklyn Grey look) | red `#c8102e` |
+| `bmw_x5` | Alpine White, solid `#f2f2ee` | blue `#1f4aa8` |
+| `porsche_taycan` | pastel blue, metallic `#9dbdd6` (Frozen Blue look). Variant: Turbo S, matching the model | navy `#1b2a4a` |
+| `lamborghini_revuelto` | orange, metallic `#ee5f12` (Arancio Borealis look) | black `#141414` |
 
 ## Licenses of chosen models
 
-Picked 2026-11-28 (the recommendations above). The `.glb` files are only for this private app; the lead decides before Round 1 merges whether they get committed.
+Picked 2026-11-28: the #1 pick for each car. Aayush: licenses don't matter for this private app, so all four `.glb` files are committed.
 
 | Model id | Title / author | Link | License | Price | `.glb` in git? |
 | --- | --- | --- | --- | --- | --- |
-| `bmw_m5` | 2025 BMW M5 Sedan / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/4ab34c43bada482b8e467be97ebaeba3) | CC BY-NC-SA 4.0 as labeled; the author says it is based on a CSR2 game model | free | yes, private use with credit (game-origin caveat) |
-| `bmw_x5` | 2024 Bmw X5 xDrive40i / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/b453ba441ff04f9290955d09c3d46b9f) | CC BY-NC-SA 4.0 as labeled; based on a Racing Master game model | free | yes, private use with credit (game-origin caveat) |
-| `porsche_taycan` | 2025 Porsche Taycan Turbo S / HKV Studios | [RenderHub](https://www.renderhub.com/hkv-studios/2025-porsche-taycan-turbo-s) | RenderHub Extended Use (IP Restricted), Editorial | $149 list | **no**: a paid license; built locally with `npm run prep -- porsche_taycan` |
+| `bmw_m5` | 2025 BMW M5 Sedan / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/4ab34c43bada482b8e467be97ebaeba3) | CC BY-NC-SA 4.0 as labeled; the author says it is based on a CSR2 game model | free | yes (private app) |
+| `bmw_x5` | 2024 Bmw X5 xDrive40i / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/b453ba441ff04f9290955d09c3d46b9f) | CC BY-NC-SA 4.0 as labeled; based on a Racing Master game model | free | yes (private app) |
+| `porsche_taycan` | 2025 Porsche Taycan Turbo S / HKV Studios | [RenderHub](https://www.renderhub.com/hkv-studios/2025-porsche-taycan-turbo-s) | RenderHub Extended Use (IP Restricted), Editorial | $149 list | yes (private app) |
 | `lamborghini_revuelto` | Lamborghini Revuelto / Anatolian Studios | [Sketchfab](https://sketchfab.com/3d-models/099b60042519463ead19ce054d479724) | CC BY 4.0 | free | yes, with credit |
 | `test_carconcept` (pipeline test) | Car Concept / Eric Chadwick, Darmstadt Graphics Group | [Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | CC BY 4.0 | free | no (regenerated) |
 | `test_toycar` (pipeline test) | Toy Car / Guido Odendahl, Eric Chadwick | [Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar) | CC0 | free | no (regenerated) |

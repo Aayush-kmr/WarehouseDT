@@ -2,10 +2,10 @@
 Date: 2026-11-28
 Branch / last commit: `twin/cars` (see `git log twin/cars`)
 
-Status: **models picked, waiting on downloads**. Aayush picked the recommended models (2026-11-28) and confirmed Alpine White for the M5. Blocked until the four source files are in `twin/cars/source/<model>/`.
+Status: **models and colors picked, waiting on downloads**. Aayush picked the #1 model for each car and gave all colors (2026-11-28); licenses are not a concern for this private app. Blocked until the source files are in `twin/cars/source/<model>/`.
 
 ## Done-when checklist
-- [x] Shortlist written and Aayush picked the models (the recommendations in `twin/cars/README.md`). M5 color confirmed. X5, Taycan and Revuelto colors are still open; they keep the source model's paint until given (a one-line change in `scripts/cars.config.mjs`).
+- [x] Shortlist written and Aayush picked models and colors: M5 grey / red calipers, X5 Alpine White / blue, Taycan pastel blue / navy, Revuelto orange / black (`twin/cars/scripts/cars.config.mjs`).
 - [ ] Four `.glb` files, each 150k triangles or fewer and 8 MB or less. Blocked on the source models. The pipeline meets both limits on the test model: CarConcept went from 213k to 143k triangles at 0.97 MB (`twin/cars/shots/stats.json`).
 - [ ] Measured length within 3% of the cited spec. The pipeline scales to the spec length exactly (0.00% on the test). Width and height are checked against spec, and anything more than 3% off is flagged.
 - [ ] Every car has the exact material names, including `headlight` and `taillight`. Done on the test: `paint glass chrome trim tire rim caliper headlight taillight interior`.
@@ -40,13 +40,16 @@ ToyCar reports missing light, glass and wheel materials. That is expected: it is
 - Wheels: `wheel_*` nodes sit at the wheel centers; rotate them about local X to spin.
 
 ## Contract requests
-None. Optional: `layout.json` `parking[].color` exists only for car_1 ("white"). Once Aayush picks colors, the lead may want to add the other three, but the pipeline reads colors from its own config.
+`contracts/layout.json` `parking[]`: car_1 says `"color": "white"`, but the M5 is grey. Wanted:
+```json
+{ "id": "car_1", "model": "bmw_m5", "color": "grey" },
+{ "id": "car_2", "model": "bmw_x5", "color": "white" },
+{ "id": "car_3", "model": "porsche_taycan", "color": "pastel blue" },
+{ "id": "car_4", "model": "lamborghini_revuelto", "color": "orange" }
+```
+(center and size unchanged). The pipeline reads its colors from its own config, so this only keeps the contract honest.
 
 ## Blockers and questions for Aayush
-1. **Download the picks** into `twin/cars/source/<model>/` (any file name; a Sketchfab zip is fine, and `prep-car.mjs` finds and unpacks it):
-   - `bmw_m5`: [ddiaz-design 2025 BMW M5 Sedan](https://sketchfab.com/3d-models/4ab34c43bada482b8e467be97ebaeba3), Download 3D Model > GLB.
-   - `bmw_x5`: [ddiaz-design 2024 Bmw X5 xDrive40i](https://sketchfab.com/3d-models/b453ba441ff04f9290955d09c3d46b9f), GLB.
-   - `lamborghini_revuelto`: [Anatolian Studios Lamborghini Revuelto](https://sketchfab.com/3d-models/099b60042519463ead19ce054d479724), GLB.
-   - `porsche_taycan`: buy [HKV Studios 2025 Porsche Taycan Turbo S](https://www.renderhub.com/hkv-studios/2025-porsche-taycan-turbo-s) and put the FBX (with its textures folder) in `source/porsche_taycan/`. Its `.glb` is gitignored because the license is paid and Editorial; build it locally.
-2. **Colors.** Paint and calipers for the X5, Taycan and Revuelto.
+1. **Download the picks** into `twin/cars/source/<model>/` (Aayush is doing this). The Taycan (HKV Studios) is sold as FBX, not GLB; drop the FBX and its textures folder in, and Blender converts it.
+2. **Taycan variant** was left blank; the specs and model are the Turbo S. Say if it is another variant (the 4S is 1 mm longer, the Turbo GT has a wing).
 3. **Worktree note.** This worktree started out empty, with every file staged as deleted (it looks like the checkout never finished). Restoring it was blocked by permissions, so I wrote only `twin/cars/` and this report, and committed with a pathspec so those deletions are not in any commit. To fix it, run `git restore --staged --worktree .` in `WarehouseDT-cars`.
