@@ -1,0 +1,392 @@
+import Foundation
+import Observation
+import UIKit
+
+/// A hub with no network. Serves every device in devices.json (real entity IDs) with believable states,
+/// applies service calls after a short animation-friendly delay, and runs a scripted timeline so
+/// screenshots and recordings have life. Selected with the `-demo` launch argument.
+@MainActor
+@Observable
+final class DemoHub: HomeHub {
+    private(set) var status: HubStatus = .idle
+    private(set) var states: [String: HAEntityState] = [:]
+
+    /// Seconds the garage takes from closed to open.
+    static let garageTravel: Double = 6
+    /// Delay before a service call takes effect, so UI and twin animations have time to start.
+    static let responseDelay: Double = 0.3
+    static let awayModeEntity = "input_boolean.homedt_away_mode"
+    static let stripEffects = ["Rainbow", "Fire", "Pulse"]
+
+    @ObservationIgnored private let devices: [Device]
+    @ObservationIgnored private let speed: Double
+    @ObservationIgnored private let runsTimeline: Bool
+    @ObservationIgnored private var listeners: [UUID: (HubEvent) -> Void] = [:]
+    @ObservationIgnored private var timeline: Task<Void, Never>?
+    @ObservationIgnored private var coverMoves: [String: Task<Void, Never>] = [:]
+    /// Demo seconds since `start()`. The timeline is a pure function of this, so runs are repeatable.
+    @ObservationIgnored private(set) var elapsed = 0
+
+    /// - Parameters:
+    ///   - speed: time multiplier (tests use > 1 so the garage doesn't take 6 real seconds).
+    ///   - timeline: run the scripted timeline on a timer. Tests turn it off and call `advance(seconds:)`.
+    init(devices: [Device], speed: Double = 1, timeline: Bool = true) {
+        self.devices = devices
+        self.speed = max(speed, 0.01)
+        self.runsTimeline = timeline
+    }
+
+    // MARK: - HomeHub
+
+    func start() {
+        guard status != .connected else { return }
+        elapsed = 0
+        let all = Self.initialStates(for: devices)
+        states = Dictionary(all.map { ($0.entityId, $0) }, uniquingKeysWith: { _, b in b })
+        status = .connected
+        emit(.reset(all))
+        guard runsTimeline else { return }
+        let tick = Duration.seconds(1 / speed)
+        timeline = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: tick)
+                guard let self, !Task.isCancelled else { return }
+                self.advance(seconds: 1)
+            }
+        }
+    }
+
+    func stop() {
+        timeline?.cancel()
+        timeline = nil
+        coverMoves.values.forEach { $0.cancel() }
+        coverMoves = [:]
+        status = .idle
+        states = [:]
+    }
+
+    @discardableResult
+    func addListener(_ fn: @escaping (HubEvent) -> Void) -> UUID {
+        let id = UUID()
+        listeners[id] = fn
+        return id
+    }
+
+    func removeListener(_ id: UUID) {
+        listeners.removeValue(forKey: id)
+    }
+
+    func callService(_ domain: String, _ service: String, entityId: String, data: [String: JSONValue]) async throws {
+        guard status == .connected else { throw HAClientError.notConnected }
+        guard states[entityId] != nil else { throw HAClientError.failed("\(entityId) isn't in the demo.") }
+        try await Task.sleep(for: .seconds(Self.responseDelay / speed))
+        guard let s = states[entityId] else { throw HAClientError.notConnected }
+        guard s.domain == domain || domain == "homeassistant" else {
+            throw HAClientError.failed("\(domain).\(service) doesn't apply to \(entityId).")
+        }
+        try apply(service, to: s, data: data)
+    }
+
+    // MARK: - Timeline
+
+    /// Steps the scripted timeline: motion every 45 s for 10 s, CO drifting 0 to 4 ppm,
+    /// the TV strip cycling effects while on, and the thermostat flipping heating every 2 minutes.
+    func advance(seconds: Int) {
+        for _ in 0..<max(seconds, 0) {
+            elapsed += 1
+            tick(elapsed)
+        }
+    }
+
+    private func tick(_ t: Int) {
+        for d in devices {
+            let id = d.entityId
+            guard let s = states[id] else { continue }
+            switch d.kind {
+            case "motion_sensor":
+                let detected = t % 45 >= 3 && t % 45 < 13
+                let next = detected ? "on" : "off"
+                if s.state != next { update(id, state: next) }
+
+            case "air_quality":
+                let co = Self.coLevel(at: t)
+                if s.state != String(co) { update(id, state: String(co)) }
+                if let co2 = d.related?["co2"], t % 5 == 0 {
+                    update(co2, state: String(Int((610 + 35 * sin(Double(t) / 40)).rounded())))
+                }
+
+            case "light_strip":
+                guard s.state == "on", t % 10 == 0 else { continue }
+                let effect = Self.stripEffects[(t / 10) % Self.stripEffects.count]
+                if s.attributes["effect"]?.stringValue != effect { update(id, attributes: ["effect": .string(effect)]) }
+
+            case "thermostat":
+                guard s.state == "heat" else { continue }
+                let heating = (t / 120) % 2 == 0
+                let current = s.attributes["current_temperature"]?.doubleValue ?? 66
+                let target = s.attributes["temperature"]?.doubleValue ?? 68
+                var attrs: [String: JSONValue] = [:]
+                if t % 10 == 0 {
+                    let drift = heating ? 0.2 : -0.2
+                    attrs["current_temperature"] = JSONValue(((min(max(current + drift, target - 4), target + 1)) * 10).rounded() / 10)
+                }
+                let action = heating ? "heating" : "idle"
+                if s.attributes["hvac_action"]?.stringValue != action { attrs["hvac_action"] = .string(action) }
+                if !attrs.isEmpty { update(id, attributes: attrs) }
+
+            default:
+                break
+            }
+        }
+    }
+
+    /// CO in ppm at demo second `t`: a slow integer drift between 0 and 4.
+    static func coLevel(at t: Int) -> Int {
+        Int((2 + 2 * sin(Double(t) * 2 * .pi / 150)).rounded())
+    }
+
+    // MARK: - Services
+
+    private func apply(_ service: String, to s: HAEntityState, data: [String: JSONValue]) throws {
+        let id = s.entityId
+        switch (s.domain, service) {
+        case ("light", "turn_on"), ("switch", "turn_on"), ("input_boolean", "turn_on"):
+            update(id, state: "on", attributes: lightAttributes(from: data, current: s))
+        case ("light", "turn_off"), ("switch", "turn_off"), ("input_boolean", "turn_off"):
+            update(id, state: "off")
+        case ("light", "toggle"), ("switch", "toggle"), ("input_boolean", "toggle"):
+            update(id, state: s.state == "on" ? "off" : "on")
+
+        case ("cover", "open_cover"): moveCover(id, to: 100)
+        case ("cover", "close_cover"): moveCover(id, to: 0)
+        case ("cover", "toggle"): moveCover(id, to: s.state == "open" || s.state == "opening" ? 0 : 100)
+        case ("cover", "set_cover_position"):
+            moveCover(id, to: Int(data["position"]?.doubleValue ?? 0))
+        case ("cover", "stop_cover"):
+            coverMoves.removeValue(forKey: id)?.cancel()
+            let pos = Int(s.attributes["current_position"]?.doubleValue ?? 0)
+            update(id, state: pos == 0 ? "closed" : "open")
+
+        case ("climate", "set_temperature"):
+            guard let temp = data["temperature"]?.doubleValue else { throw HAClientError.failed("Missing temperature.") }
+            update(id, attributes: ["temperature": JSONValue(temp)])
+        case ("climate", "set_hvac_mode"):
+            guard let mode = data["hvac_mode"]?.stringValue else { throw HAClientError.failed("Missing mode.") }
+            update(id, state: mode, attributes: ["hvac_action": .string(Self.hvacAction(mode: mode, phase: elapsed))])
+        case ("climate", "turn_off"):
+            update(id, state: "off", attributes: ["hvac_action": "off"])
+        case ("climate", "turn_on"):
+            update(id, state: "heat", attributes: ["hvac_action": .string(Self.hvacAction(mode: "heat", phase: elapsed))])
+
+        case ("media_player", "turn_on"):
+            update(id, state: s.attributes["media_title"] != nil ? "playing" : "on")
+        case ("media_player", "turn_off"):
+            update(id, state: "off")
+        case ("media_player", "toggle"):
+            try apply(s.state == "off" ? "turn_on" : "turn_off", to: s, data: data)
+        case ("media_player", "volume_set"):
+            guard let v = data["volume_level"]?.doubleValue else { throw HAClientError.failed("Missing volume.") }
+            update(id, attributes: ["volume_level": JSONValue(min(max(v, 0), 1))])
+        case ("media_player", "volume_mute"):
+            update(id, attributes: ["is_volume_muted": data["is_volume_muted"] ?? true])
+        case ("media_player", "media_play"): update(id, state: "playing")
+        case ("media_player", "media_pause"): update(id, state: "paused")
+        case ("media_player", "media_play_pause"): update(id, state: s.state == "playing" ? "paused" : "playing")
+
+        default:
+            throw HAClientError.failed("The demo doesn't support \(s.domain).\(service).")
+        }
+    }
+
+    private func lightAttributes(from data: [String: JSONValue], current s: HAEntityState) -> [String: JSONValue] {
+        var attrs: [String: JSONValue] = [:]
+        guard s.domain == "light" else { return attrs }
+        if let pct = data["brightness_pct"]?.doubleValue {
+            attrs["brightness"] = JSONValue(Int((min(max(pct, 0), 100) * 255 / 100).rounded()))
+        } else if let b = data["brightness"]?.doubleValue {
+            attrs["brightness"] = JSONValue(Int(min(max(b, 0), 255)))
+        } else if s.attributes["brightness"] == nil || s.attributes["brightness"] == .null {
+            attrs["brightness"] = 255
+        }
+        if let rgb = data["rgb_color"] { attrs["rgb_color"] = rgb; attrs["color_mode"] = "rgb" }
+        if let kelvin = data["color_temp_kelvin"] { attrs["color_temp_kelvin"] = kelvin; attrs["color_mode"] = "color_temp" }
+        if let effect = data["effect"] { attrs["effect"] = effect }
+        return attrs
+    }
+
+    private static func hvacAction(mode: String, phase t: Int) -> String {
+        switch mode {
+        case "heat": return (t / 120) % 2 == 0 ? "heating" : "idle"
+        case "cool": return "cooling"
+        case "off": return "off"
+        default: return "idle"
+        }
+    }
+
+    /// Moves a cover toward `target` percent, reporting `current_position` every half-second step,
+    /// at the speed of a full travel in `garageTravel` seconds.
+    private func moveCover(_ id: String, to target: Int) {
+        coverMoves.removeValue(forKey: id)?.cancel()
+        guard let s = states[id] else { return }
+        let target = min(max(target, 0), 100)
+        let start = Int(s.attributes["current_position"]?.doubleValue ?? (s.state == "open" ? 100 : 0))
+        guard start != target else {
+            update(id, state: target == 0 ? "closed" : "open", attributes: ["current_position": JSONValue(target)])
+            return
+        }
+        let moving = target > start ? "opening" : "closing"
+        let steps = 12
+        let perStep = 100.0 / Double(steps)
+        let stepDelay = Duration.seconds(Self.garageTravel / Double(steps) / speed)
+        update(id, state: moving, attributes: ["current_position": JSONValue(start)])
+        coverMoves[id] = Task { [weak self] in
+            var pos = Double(start)
+            while !Task.isCancelled {
+                try? await Task.sleep(for: stepDelay)
+                guard let self, !Task.isCancelled else { return }
+                pos += target > start ? perStep : -perStep
+                let reached = target > start ? pos >= Double(target) - 0.5 : pos <= Double(target) + 0.5
+                if reached {
+                    let end = target == 0 ? "closed" : "open"
+                    self.update(id, state: end, attributes: ["current_position": JSONValue(target)])
+                    self.coverMoves[id] = nil
+                    return
+                }
+                self.update(id, state: moving, attributes: ["current_position": JSONValue(Int(pos.rounded()))])
+            }
+        }
+    }
+
+    // MARK: - State
+
+    private func update(_ id: String, state: String? = nil, attributes: [String: JSONValue] = [:]) {
+        guard let s = states[id] else { return }
+        let next = HAEntityState(
+            entityId: id,
+            state: state ?? s.state,
+            attributes: s.attributes.merging(attributes) { _, b in b },
+            lastChanged: state != nil && state != s.state ? Date.now.ISO8601Format() : s.lastChanged
+        )
+        guard next != s else { return }
+        states[id] = next
+        emit(.changed(next))
+    }
+
+    private func emit(_ event: HubEvent) {
+        for fn in listeners.values { fn(event) }
+    }
+
+    static func initialStates(for devices: [Device]) -> [HAEntityState] {
+        let now = Date.now.ISO8601Format()
+        func st(_ id: String, _ name: String, _ state: String, _ attrs: [String: JSONValue] = [:]) -> HAEntityState {
+            var a = attrs
+            a["friendly_name"] = .string(name)
+            return HAEntityState(entityId: id, state: state, attributes: a, lastChanged: now)
+        }
+        var out: [HAEntityState] = []
+        for d in devices {
+            let e = d.entityId
+            switch d.kind {
+            case "light":
+                let on = d.zone == "man_cave"
+                out.append(st(e, d.name, on ? "on" : "off", [
+                    "brightness": on ? 178 : .null,
+                    "color_mode": "color_temp",
+                    "color_temp_kelvin": 3000,
+                    "supported_color_modes": ["color_temp"],
+                ]))
+            case "light_strip":
+                out.append(st(e, d.name, "on", [
+                    "brightness": 230,
+                    "rgb_color": [170, 60, 255],
+                    "color_mode": "rgb",
+                    "supported_color_modes": ["rgb"],
+                    "effect": .string(stripEffects[0]),
+                    "effect_list": .array((["None"] + stripEffects).map { .string($0) }),
+                ]))
+            case "switch":
+                out.append(st(e, d.name, "off"))
+            case "garage_door":
+                out.append(st(e, d.name, "closed", ["current_position": 0, "device_class": "garage"]))
+            case "tv":
+                out.append(st(e, d.name, "playing", [
+                    "media_title": "Monday Night Football",
+                    "source": "Live TV",
+                    "volume_level": 0.25,
+                    "device_class": "tv",
+                ]))
+            case "soundbar":
+                out.append(st(e, d.name, "on", ["volume_level": 0.4, "source": "TV", "device_class": "speaker"]))
+            case "thermostat":
+                out.append(st(e, d.name, "heat", [
+                    "current_temperature": 66.4,
+                    "temperature": 68,
+                    "hvac_action": "heating",
+                    "hvac_modes": ["off", "heat", "cool", "heat_cool"],
+                    "min_temp": 45,
+                    "max_temp": 90,
+                ]))
+            case "air_quality":
+                out.append(st(e, d.name, String(coLevel(at: 0)), ["unit_of_measurement": "ppm", "device_class": "carbon_monoxide"]))
+                let related: [String: (String, String, [String: JSONValue])] = [
+                    "iaq": ("Indoor air quality", "42", ["unit_of_measurement": "IAQ"]),
+                    "co2": ("CO2", "610", ["unit_of_measurement": "ppm", "device_class": "carbon_dioxide"]),
+                    "humidity": ("Humidity", "39", ["unit_of_measurement": "%", "device_class": "humidity"]),
+                ]
+                for (key, rid) in (d.related ?? [:]).sorted(by: { $0.key < $1.key }) {
+                    if let (name, value, attrs) = related[key] { out.append(st(rid, name, value, attrs)) }
+                }
+            case "temp_sensor":
+                out.append(st(e, d.name, "70.2", ["unit_of_measurement": "°F", "device_class": "temperature"]))
+                if let h = d.related?["humidity"] {
+                    out.append(st(h, "Humidity", "41", ["unit_of_measurement": "%", "device_class": "humidity"]))
+                }
+            case "camera":
+                out.append(st(e, d.name, "idle", ["brand": "Demo"]))
+            case "motion_sensor":
+                out.append(st(e, d.name, "off", ["device_class": "motion"]))
+            case "contact_sensor":
+                out.append(st(e, d.name, "off", ["device_class": "door"]))
+            default:
+                out.append(st(e, d.name, "on"))
+            }
+        }
+        out.append(st(awayModeEntity, "Away mode", "off"))
+        return out
+    }
+
+    // MARK: - Camera
+
+    /// A drawn stand-in for a camera snapshot: the garage door at its current position.
+    func cameraSnapshot(_ entityId: String) -> UIImage {
+        let size = CGSize(width: 640, height: 360)
+        let garage = devices.first { $0.kind == "garage_door" }.flatMap { states[$0.entityId] }
+        let open = (garage?.attributes["current_position"]?.doubleValue ?? 0) / 100
+        let name = states[entityId]?.name ?? "Camera"
+        let motion = devices.contains { $0.kind == "motion_sensor" && states[$0.entityId]?.state == "on" }
+        return UIGraphicsImageRenderer(size: size).image { ctx in
+            let cg = ctx.cgContext
+            UIColor(white: 0.08, alpha: 1).setFill()
+            cg.fill(CGRect(origin: .zero, size: size))
+            // Floor
+            UIColor(white: 0.16, alpha: 1).setFill()
+            cg.fill(CGRect(x: 0, y: 270, width: 640, height: 90))
+            // Door opening, then the door panel rolling up into it.
+            let opening = CGRect(x: 170, y: 60, width: 300, height: 210)
+            UIColor(red: 0.95, green: 0.8, blue: 0.55, alpha: 0.35).setFill()
+            cg.fill(opening)
+            UIColor(white: 0.55, alpha: 1).setFill()
+            let panelHeight = opening.height * (1 - open)
+            cg.fill(CGRect(x: opening.minX, y: opening.minY, width: opening.width, height: panelHeight))
+            UIColor(white: 0.4, alpha: 1).setStroke()
+            for i in stride(from: opening.minY + 35, to: opening.minY + panelHeight, by: 35) {
+                cg.stroke(CGRect(x: opening.minX, y: i, width: opening.width, height: 0.5))
+            }
+            let label = "\(name.uppercased())  DEMO\(motion ? "  MOTION" : "")"
+            (label as NSString).draw(at: CGPoint(x: 16, y: 14), withAttributes: [
+                .font: UIFont.monospacedSystemFont(ofSize: 15, weight: .semibold),
+                .foregroundColor: UIColor(white: 1, alpha: 0.85),
+            ])
+        }
+    }
+}

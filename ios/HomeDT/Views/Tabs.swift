@@ -7,7 +7,7 @@ struct LightsView: View {
     @State private var selected: EntityRef?
 
     private var lights: [HAEntityState] {
-        session.client.states.values
+        session.hub.states.values
             .filter { $0.domain == "light" }
             .sorted { $0.name < $1.name }
     }
@@ -24,9 +24,11 @@ struct LightsView: View {
                             .buttonStyle(.plain)
                         Spacer()
                         Toggle("", isOn: Binding(get: { s.state == "on" }, set: { on in
-                            Task { try? await session.client.callService("light", on ? "turn_on" : "turn_off", entityId: s.entityId) }
+                            Task { try? await session.hub.callService("light", on ? "turn_on" : "turn_off", entityId: s.entityId) }
                         }))
                         .labelsHidden()
+                        .accessibilityLabel(s.name)
+                        .accessibilityIdentifier("toggle.\(s.entityId)")
                     }
                 }
             }
@@ -45,9 +47,9 @@ struct ScenesView: View {
         NavigationStack {
             List {
                 ConnectionBanner()
-                if let away = session.client.states["input_boolean.homedt_away_mode"] {
+                if let away = session.hub.states["input_boolean.homedt_away_mode"] {
                     Toggle("Away mode", isOn: Binding(get: { away.state == "on" }, set: { on in
-                        Task { try? await session.client.callService("input_boolean", on ? "turn_on" : "turn_off", entityId: away.entityId) }
+                        Task { try? await session.hub.callService("input_boolean", on ? "turn_on" : "turn_off", entityId: away.entityId) }
                     }))
                 }
                 Section {
@@ -73,7 +75,7 @@ struct ClimateView: View {
             ids.append(session.entityId(for: d))
             ids.append(contentsOf: (d.related ?? [:]).values.sorted())
         }
-        return ids.compactMap { session.client.states[$0] }
+        return ids.compactMap { session.hub.states[$0] }
     }
 
     var body: some View {
@@ -112,7 +114,7 @@ struct SecurityView: View {
     private func states(_ kinds: Set<String>) -> [HAEntityState] {
         session.devices
             .filter { kinds.contains($0.kind) }
-            .compactMap { session.client.states[session.entityId(for: $0)] }
+            .compactMap { session.hub.states[session.entityId(for: $0)] }
     }
 
     var body: some View {
@@ -152,19 +154,28 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        @Bindable var session = session
         NavigationStack {
             Form {
                 Section("Hub") {
-                    LabeledContent("Address", value: session.tokens?.baseURL.absoluteString ?? "-")
+                    LabeledContent("Address", value: session.isDemo ? "Demo, no hub" : session.tokens?.baseURL.absoluteString ?? "-")
                     LabeledContent("Status", value: statusText)
                 }
                 Section {
-                    Toggle("Dev hub (demo devices)", isOn: $session.useDevEntityMap)
+                    Toggle("Dev hub (demo devices)", isOn: Binding(
+                        get: { session.useDevEntityMap },
+                        set: { session.setUseDevEntityMap($0) }
+                    ))
+                    .disabled(session.isDemo)
                     Button("Reset device positions") { session.resetDevicePositions() }
                 }
+                #if DEBUG
+                Section("Debug") {
+                    Toggle("Demo hub", isOn: Binding(get: { session.isDemo }, set: { session.setDemoMode($0) }))
+                    NavigationLink("Design system") { DesignSystemPreview() }
+                }
+                #endif
                 Section {
-                    Button("Sign out", role: .destructive) {
+                    Button(session.isDemo ? "Leave demo" : "Sign out", role: .destructive) {
                         Task { await session.signOut(); dismiss() }
                     }
                 }
@@ -176,7 +187,7 @@ struct SettingsView: View {
     }
 
     private var statusText: String {
-        switch session.client.status {
+        switch session.hub.status {
         case .connected: return "Connected"
         case .connecting, .idle: return "Connecting"
         case .failed(let msg): return msg

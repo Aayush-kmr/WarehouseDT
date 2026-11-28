@@ -1,0 +1,9 @@
+# purchased / downloaded sources never go in git
+source/
+node_modules/
+.tools/
+.work/
+
+# pipeline test outputs (sources are free models; regenerate with prep-car.mjs)
+test_*.glb
+

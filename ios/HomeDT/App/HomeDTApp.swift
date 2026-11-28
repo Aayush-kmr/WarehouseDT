@@ -8,7 +8,7 @@ struct HomeDTApp: App {
         WindowGroup {
             Group {
                 if session.isSignedIn {
-                    RootView()
+                    RootView().id(session.hubGeneration)
                 } else {
                     LoginView()
                 }

@@ -1,8 +1,10 @@
 // Browser-only dev harness: fake Home Assistant states and a control panel.
 // Not used inside the iOS app (isNative() is true there).
+import * as THREE from 'three';
 import type { Device, HAState } from './types';
 import type { StateStore } from './state';
-import type { Outbound } from './bridge';
+import type { CameraPreset, Outbound } from './bridge';
+import { SCENARIOS, type Scenario } from './scenarios';
 
 const st = (entity_id: string, state: string, attributes: Record<string, unknown> = {}): HAState => ({
   entity_id,
@@ -11,52 +13,20 @@ const st = (entity_id: string, state: string, attributes: Record<string, unknown
   last_changed: new Date().toISOString(),
 });
 
-function initialStates(devices: Device[]): HAState[] {
-  const out: HAState[] = [];
-  for (const d of devices) {
-    const e = d.entity_id;
-    switch (d.kind) {
-      case 'light':
-      case 'switch':
-        out.push(st(e, 'on', { brightness: 170, color_temp_kelvin: 3000 }));
-        break;
-      case 'light_strip':
-        out.push(st(e, 'on', { brightness: 230, rgb_color: [170, 60, 255], effect: 'None' }));
-        break;
-      case 'garage_door':
-        out.push(st(e, 'closed'));
-        break;
-      case 'tv':
-        out.push(st(e, 'on'));
-        break;
-      case 'soundbar':
-        out.push(st(e, 'on', { volume_level: 0.4 }));
-        break;
-      case 'thermostat':
-        out.push(st(e, 'heat', { current_temperature: 66, temperature: 68, hvac_action: 'heating' }));
-        break;
-      case 'air_quality':
-        out.push(st(e, '0', { unit_of_measurement: 'ppm' }));
-        break;
-      case 'temp_sensor':
-        out.push(st(e, '70.2', { unit_of_measurement: '°F' }));
-        if (d.related?.['humidity']) out.push(st(d.related['humidity'], '41', { unit_of_measurement: '%' }));
-        break;
-      case 'camera':
-        out.push(st(e, 'idle'));
-        break;
-      case 'motion_sensor':
-      case 'contact_sensor':
-        out.push(st(e, 'off'));
-        break;
-    }
-  }
-  return out;
+export interface MockHooks {
+  scenario(name: Scenario): void;
+  camera(preset: CameraPreset): void;
+  mood(color: THREE.Color): void;
+  select(deviceId: string | null): void;
 }
 
-export function startMock(store: StateStore, devices: Device[]): void {
-  store.setMany(initialStates(devices));
+const MOODS: [string, number][] = [
+  ['Mood: sunset', 0xff7a3a],
+  ['Mood: ocean', 0x2a8cff],
+  ['Mood: neon', 0xd42bff],
+];
 
+export function startMock(store: StateStore, devices: Device[], hooks: MockHooks): void {
   const byKind = (k: Device['kind']) => devices.filter((d) => d.kind === k);
   const patch = (entity: string, state: string, attrs: Record<string, unknown> = {}) => {
     const prev = store.get(entity);
@@ -69,45 +39,87 @@ export function startMock(store: StateStore, devices: Device[]): void {
     if (d.kind === 'motion_sensor' || d.kind === 'contact_sensor') return patch(d.entity_id, s.state === 'on' ? 'off' : 'on');
     patch(d.entity_id, s.state === 'off' ? 'on' : 'off');
   };
+  // Mimic HA: 'opening' with a rising current_position, then 'open'.
+  const timers: number[] = [];
   const toggleGarage = (d: Device) => {
+    timers.splice(0).forEach(clearInterval);
     const s = store.get(d.entity_id);
     const opening = s?.state === 'closed' || s?.state === 'closing';
-    patch(d.entity_id, opening ? 'opening' : 'closing');
-    setTimeout(() => patch(d.entity_id, opening ? 'open' : 'closed'), 4000);
+    let pos = Number(s?.attributes['current_position'] ?? (opening ? 0 : 100));
+    patch(d.entity_id, opening ? 'opening' : 'closing', { current_position: pos });
+    const id = window.setInterval(() => {
+      pos = Math.max(0, Math.min(100, pos + (opening ? 5 : -5)));
+      const done = pos === 0 || pos === 100;
+      patch(d.entity_id, done ? (opening ? 'open' : 'closed') : opening ? 'opening' : 'closing', { current_position: pos });
+      if (done) clearInterval(id);
+    }, 250);
+    timers.push(id);
   };
 
   const panel = document.createElement('div');
   panel.className = 'mock-panel';
-  const button = (text: string, fn: () => void) => {
+  const row = () => {
+    const r = document.createElement('div');
+    r.className = 'row';
+    panel.appendChild(r);
+    return r;
+  };
+  const button = (parent: HTMLElement, text: string, fn: () => void) => {
     const b = document.createElement('button');
     b.textContent = text;
     b.onclick = fn;
-    panel.appendChild(b);
+    parent.appendChild(b);
   };
 
-  button('Garage', () => byKind('garage_door').forEach(toggleGarage));
-  button('Lights', () => [...byKind('light'), ...byKind('light_strip')].forEach(toggle));
-  button('Party', () =>
-    byKind('light_strip').forEach((d) => {
-      const s = store.get(d.entity_id);
-      const on = s?.attributes['effect'] === 'Rainbow';
-      patch(d.entity_id, 'on', { effect: on ? 'None' : 'Rainbow' });
-    }),
-  );
-  button('TV', () => [...byKind('tv'), ...byKind('soundbar')].forEach(toggle));
-  button('Heat', () =>
+  const states = row();
+  for (const s of SCENARIOS) button(states, s.replace('_', ' '), () => hooks.scenario(s));
+
+  const toggles = row();
+  button(toggles, 'Garage', () => byKind('garage_door').forEach(toggleGarage));
+  button(toggles, 'Lights', () => [...byKind('light'), ...byKind('light_strip')].forEach(toggle));
+  const effects = ['None', 'Rainbow', 'Pulse', 'Chase'];
+  let effectIdx = 0;
+  button(toggles, 'Strip effect', () => {
+    effectIdx = (effectIdx + 1) % effects.length;
+    byKind('light_strip').forEach((d) => patch(d.entity_id, 'on', { effect: effects[effectIdx] }));
+  });
+  const colors = [
+    { color_temp_kelvin: 2700 },
+    { rgb_color: [255, 60, 160] },
+    { rgb_color: [40, 140, 255] },
+    { color_temp_kelvin: 5000 },
+  ];
+  let colorIdx = 0;
+  button(toggles, 'Light color', () => {
+    colorIdx = (colorIdx + 1) % colors.length;
+    byKind('light').forEach((d) => {
+      const c = colors[colorIdx];
+      patch(d.entity_id, 'on', { brightness: 200, rgb_color: undefined, color_temp_kelvin: undefined, ...c });
+    });
+  });
+  button(toggles, 'TV', () => [...byKind('tv'), ...byKind('soundbar')].forEach(toggle));
+  button(toggles, 'Heat', () =>
     byKind('thermostat').forEach((d) => {
       const heating = store.get(d.entity_id)?.attributes['hvac_action'] === 'heating';
-      patch(d.entity_id, heating ? 'off' : 'heat', { hvac_action: heating ? 'idle' : 'heating' });
+      patch(d.entity_id, 'heat', { hvac_action: heating ? 'idle' : 'heating' });
     }),
   );
   const coSteps = ['0', '12', '45'];
   let coIdx = 0;
-  button('CO level', () => {
+  button(toggles, 'CO level', () => {
     coIdx = (coIdx + 1) % coSteps.length;
     byKind('air_quality').forEach((d) => patch(d.entity_id, coSteps[coIdx]));
   });
-  button('Motion', () => byKind('motion_sensor').forEach(toggle));
+  button(toggles, 'Motion', () => byKind('motion_sensor').forEach(toggle));
+
+  const cams = row();
+  for (const p of ['overview', 'man_cave', 'garage', 'parking'] as CameraPreset[]) button(cams, p.replace('_', ' '), () => hooks.camera(p));
+  for (const [label, hex] of MOODS) button(cams, label, () => hooks.mood(new THREE.Color(hex)));
+  let selIdx = -1;
+  button(cams, 'Fly to next', () => {
+    selIdx = (selIdx + 1) % devices.length;
+    hooks.select(devices[selIdx].id);
+  });
   document.body.appendChild(panel);
 
   // Tapping a device in the browser toggles it, standing in for the app's control card.
@@ -116,7 +128,7 @@ export function startMock(store: StateStore, devices: Device[]): void {
     if (msg.type === 'tap') {
       const d = devices.find((x) => x.id === msg.deviceId);
       if (d) toggle(d);
-    } else {
+    } else if (msg.type !== 'anchors') {
       console.debug('[twin -> app]', msg);
     }
   });

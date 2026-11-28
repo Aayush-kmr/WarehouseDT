@@ -1,0 +1,163 @@
+{
+  "date": "2026-11-28T22:25:38.032Z",
+  "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)",
+  "resolution": "1179x2556",
+  "overviewIdle": {
+    "drawCalls": 174,
+    "triangles": 302605,
+    "textures": 47,
+    "geometries": 93,
+    "programs": 25
+  },
+  "maxTriangles": 302629,
+  "distBytes": 4702922,
+  "distGzipBytes": 2602724,
+  "frameFits": {
+    "9:19.5": true,
+    "3:4": true,
+    "16:9": true
+  },
+  "shots": [
+    {
+      "preset": "overview",
+      "state": "idle",
+      "renderMs": 244,
+      "drawCalls": 174,
+      "triangles": 302605
+    },
+    {
+      "preset": "man_cave",
+      "state": "idle",
+      "renderMs": 324,
+      "drawCalls": 132,
+      "triangles": 225415
+    },
+    {
+      "preset": "garage",
+      "state": "idle",
+      "renderMs": 257,
+      "drawCalls": 115,
+      "triangles": 250435
+    },
+    {
+      "preset": "parking",
+      "state": "idle",
+      "renderMs": 257,
+      "drawCalls": 173,
+      "triangles": 302173
+    },
+    {
+      "preset": "overview",
+      "state": "party",
+      "renderMs": 200,
+      "drawCalls": 177,
+      "triangles": 302611
+    },
+    {
+      "preset": "man_cave",
+      "state": "party",
+      "renderMs": 297,
+      "drawCalls": 135,
+      "triangles": 225421
+    },
+    {
+      "preset": "garage",
+      "state": "party",
+      "renderMs": 237,
+      "drawCalls": 117,
+      "triangles": 250439
+    },
+    {
+      "preset": "parking",
+      "state": "party",
+      "renderMs": 250,
+      "drawCalls": 176,
+      "triangles": 302179
+    },
+    {
+      "preset": "overview",
+      "state": "garage_open",
+      "renderMs": 221,
+      "drawCalls": 177,
+      "triangles": 302611
+    },
+    {
+      "preset": "man_cave",
+      "state": "garage_open",
+      "renderMs": 345,
+      "drawCalls": 135,
+      "triangles": 225421
+    },
+    {
+      "preset": "garage",
+      "state": "garage_open",
+      "renderMs": 249,
+      "drawCalls": 118,
+      "triangles": 250441
+    },
+    {
+      "preset": "parking",
+      "state": "garage_open",
+      "renderMs": 257,
+      "drawCalls": 176,
+      "triangles": 302179
+    },
+    {
+      "preset": "overview",
+      "state": "co_alert",
+      "renderMs": 224,
+      "drawCalls": 186,
+      "triangles": 302629
+    },
+    {
+      "preset": "man_cave",
+      "state": "co_alert",
+      "renderMs": 333,
+      "drawCalls": 140,
+      "triangles": 225431
+    },
+    {
+      "preset": "garage",
+      "state": "co_alert",
+      "renderMs": 258,
+      "drawCalls": 123,
+      "triangles": 250451
+    },
+    {
+      "preset": "parking",
+      "state": "co_alert",
+      "renderMs": 277,
+      "drawCalls": 185,
+      "triangles": 302197
+    },
+    {
+      "preset": "overview",
+      "state": "night",
+      "renderMs": 204,
+      "drawCalls": 175,
+      "triangles": 302607
+    },
+    {
+      "preset": "man_cave",
+      "state": "night",
+      "renderMs": 269,
+      "drawCalls": 133,
+      "triangles": 225417
+    },
+    {
+      "preset": "garage",
+      "state": "night",
+      "renderMs": 199,
+      "drawCalls": 113,
+      "triangles": 250431
+    },
+    {
+      "preset": "parking",
+      "state": "night",
+      "renderMs": 230,
+      "drawCalls": 174,
+      "triangles": 302175
+    }
+  ],
+  "errors": []
+}

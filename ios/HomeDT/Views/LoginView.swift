@@ -12,7 +12,6 @@ struct LoginView: View {
     @State private var busy = false
 
     var body: some View {
-        @Bindable var session = session
         NavigationStack {
             Form {
                 Section {
@@ -63,7 +62,13 @@ struct LoginView: View {
                 }
 
                 Section {
-                    Toggle("Dev hub (demo devices)", isOn: $session.useDevEntityMap)
+                    Toggle("Dev hub (demo devices)", isOn: Binding(
+                        get: { session.useDevEntityMap },
+                        set: { session.setUseDevEntityMap($0) }
+                    ))
+                    #if DEBUG
+                    Button("Try the demo, no hub") { session.setDemoMode(true) }
+                    #endif
                 } footer: {
                     Text("Only for testing against the dev hub in hub/dev.")
                 }
