@@ -1,0 +1,10 @@
+$ docker exec homedt-dev-ha python -m homeassistant --script check_config -c /config --files
+# 2026-11-28 16:39:48 EST, Home Assistant 2026.11.3
+Testing configuration at /config
+yaml files (used / not used)
+- /config/blueprints/automation/homeassistant/motion_light.yaml
+- /config/blueprints/automation/homeassistant/notify_leaving_zone.yaml
+- /config/blueprints/script/homeassistant/confirmable_notification.yaml
+- /config/configuration.yaml
+- /config/packages/homedt.yaml
+exit code: 0
