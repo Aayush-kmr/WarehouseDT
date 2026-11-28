@@ -4,15 +4,63 @@ Home Assistant (HA) is the hub between the devices and the app. The app only tal
 
 ## Dev hub (no hardware needed)
 
-Runs HA in Docker on the Mac with demo devices, so the app and twin can be built now.
+Runs HA in Docker on the Mac with simulated devices that use the **same entity IDs as production** (`contracts/devices.json`), so the app works the same against dev and the real hub. No override map is needed.
+
+Three containers: `homeassistant`, `mosquitto` (MQTT broker) and `simulator` (`dev/simulator/`, Python). The simulator reads `contracts/devices.json` at startup, so a new device there appears after `docker compose restart simulator`.
+
+### First run
 
 ```bash
-cd hub/dev && docker compose up -d     # then open http://localhost:8123 and create the owner account
+cd hub/dev && docker compose up -d --build     # OrbStack or Docker Desktop
 ```
 
-- iOS Simulator reaches it at `http://localhost:8123`; a physical iPhone needs the Mac's LAN IP.
-- Demo entity IDs map to HomeDT devices in `contracts/devices.dev.json`. Check them against Settings > Entities on first run.
-- If the demo devices don't appear, add **Demo** under Settings > Devices & services.
+1. Open `http://localhost:8123` and create the owner account.
+2. Settings > Devices & services > Add integration > **MQTT**: broker `mosquitto`, port `1883`, no username.
+3. The devices appear under the MQTT integration with their production entity IDs.
+
+- iOS Simulator reaches the hub at `http://localhost:8123`; a physical iPhone needs the Mac's LAN IP.
+- Only `dev/config/configuration.yaml` is tracked; HA's generated files stay gitignored.
+
+### What is simulated
+
+| Entity | Behavior |
+| --- | --- |
+| `light.*` | Brightness, color temp, RGB, effects `Rainbow`, `Pulse`, `Chase`, `None` |
+| `cover.garage_door` | Moves 2% every 120 ms (`opening`/`closing`, then `open`/`closed`) |
+| `climate.vine_thermostat` | `heat`/`off`; current temp drifts toward the target while `heating` |
+| `media_player.samsung_tv`, `media_player.soundbar` | Universal media players (in `configuration.yaml`) over a simulated power switch and volume number |
+| `sensor.kidde_*`, `sensor.tv_stand_*` | Slow realistic drift |
+| `binary_sensor.parking_motion` | On for 10 s about once a minute |
+| `camera.garage` | Generated frame every 3 s; shows the garage door position |
+
+### Force a CO spike (tests the CO alert)
+
+Press **Simulate CO spike** (`button.kidde_simulate_co_spike`) in HA, or:
+
+```bash
+docker exec homedt-dev-mqtt mosquitto_pub -t homedt/sim/kidde/co_spike -m 45
+```
+
+CO holds at 45 ppm for 2 minutes, then decays. To fire parking motion now: `mosquitto_pub -t homedt/sim/motion/trigger -m 1`.
+
+### Verify
+
+Create a token in HA (profile > Security > Long-lived access tokens), then:
+
+```bash
+HA_TOKEN=<token> hub/dev/verify.sh            # HA_URL defaults to http://localhost:8123
+```
+
+It checks every entity in `contracts/devices.json` (and its related entities) for its key attributes, calls three services (strip toggle, garage open, thermostat target) and puts everything back. Output goes to the terminal and `hub/dev/verify.log`; it exits non-zero on any failure. The token is never printed or saved. To keep it out of shell history, store it in Keychain and read it inline:
+
+```bash
+security add-generic-password -U -s homedt-ha-token -a "$USER" -w "$(pbpaste)"   # token on the clipboard
+HA_TOKEN=$(security find-generic-password -s homedt-ha-token -w) hub/dev/verify.sh
+```
+
+Use `$(pbpaste)` rather than the interactive `-w` prompt: the prompt cuts input at 128 characters, which breaks HA tokens.
+
+Config check: `docker exec homedt-dev-ha python -m homeassistant --script check_config -c /config` (last result in `dev/check_config.log`).
 
 ## Real hub (warehouse)
 
