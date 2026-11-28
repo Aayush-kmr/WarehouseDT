@@ -8,11 +8,16 @@ struct TwinView: View {
     @State private var editing = false
     @State private var placing: String?
     @State private var showSettings = false
+    /// The URL the twin reported `ready` from. UI tests read it to check the twin loaded over homedt://.
+    @State private var loadedURL: String?
+    @State private var openedFromLaunch = false
 
     var body: some View {
         NavigationStack {
             TwinWebView(session: session, editing: editing, placing: placing) { message in
                 switch message {
+                case .ready(let url):
+                    loadedURL = url
                 case .tap(let entityId):
                     if !editing { selected = EntityRef(id: entityId) }
                 case .placed(let deviceId, let position):
@@ -22,6 +27,15 @@ struct TwinView: View {
             }
             .ignoresSafeArea(edges: .bottom)
             .overlay(alignment: .top) { ConnectionBanner().padding(.top, 4) }
+            .overlay(alignment: .topLeading) {
+                if LaunchOptions.uiTest, let loadedURL {
+                    Text("Twin ready")
+                        .font(.system(size: 1))
+                        .foregroundStyle(.clear)
+                        .accessibilityIdentifier("twin.ready")
+                        .accessibilityValue(loadedURL)
+                }
+            }
             .overlay(alignment: .bottom) {
                 if let placing, let name = session.devices.first(where: { $0.id == placing })?.name {
                     Text("Tap the floor to place \(name)")
@@ -36,6 +50,7 @@ struct TwinView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .accessibilityLabel("Settings")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     if editing {
@@ -58,11 +73,19 @@ struct TwinView: View {
                     .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .task {
+                #if DEBUG
+                guard !openedFromLaunch, let id = LaunchOptions.openEntity else { return }
+                openedFromLaunch = true
+                selected = EntityRef(id: id)
+                #endif
+            }
         }
     }
 }
 
 enum TwinMessage {
+    case ready(url: String?)
     case tap(entityId: String)
     case placed(deviceId: String, position: [Double])
 }
@@ -78,18 +101,17 @@ struct TwinWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.userContentController.add(WeakHandler(context.coordinator), name: "homedt")
+        config.setURLSchemeHandler(TwinSchemeHandler(), forURLScheme: TwinSchemeHandler.scheme)
         let web = WKWebView(frame: .zero, configuration: config)
         web.isOpaque = false
         web.backgroundColor = .black
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         #if DEBUG
-        if #available(iOS 16.4, *) { web.isInspectable = true }
+        web.isInspectable = true
         #endif
         context.coordinator.web = web
-        if let url = Bundle.main.url(forResource: "index", withExtension: "html", subdirectory: "twin") {
-            web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        }
+        web.load(URLRequest(url: TwinSchemeHandler.indexURL))
         return web
     }
 
@@ -114,6 +136,9 @@ struct TwinWebView: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKScriptMessageHandler {
         let session: Session
+        /// The hub this web view was built for. Session bumps `hubGeneration` when it swaps hubs,
+        /// which rebuilds the view, so this never goes stale.
+        let hub: any HomeHub
         var onMessage: (TwinMessage) -> Void
         weak var web: WKWebView?
         var lastEditing = false
@@ -123,13 +148,14 @@ struct TwinWebView: UIViewRepresentable {
 
         init(session: Session, onMessage: @escaping (TwinMessage) -> Void) {
             self.session = session
+            self.hub = session.hub
             self.onMessage = onMessage
             super.init()
-            listener = session.client.addListener { [weak self] event in self?.forward(event) }
+            listener = hub.addListener { [weak self] event in self?.forward(event) }
         }
 
         func detach() {
-            if let listener { session.client.removeListener(listener) }
+            if let listener { hub.removeListener(listener) }
             listener = nil
         }
 
@@ -143,7 +169,7 @@ struct TwinWebView: UIViewRepresentable {
             return ids
         }
 
-        private func forward(_ event: HAClient.Event) {
+        private func forward(_ event: HubEvent) {
             guard ready else { return }
             switch event {
             case .changed(let s):
@@ -158,7 +184,7 @@ struct TwinWebView: UIViewRepresentable {
 
         private func sendInit() {
             let ids = watched
-            let states = session.client.states.values.filter { ids.contains($0.entityId) }
+            let states = hub.states.values.filter { ids.contains($0.entityId) }
             sendEncodable(InitMessage(
                 states: Array(states),
                 devices: DeviceFile(version: 1, devices: session.devices),
@@ -172,6 +198,10 @@ struct TwinWebView: UIViewRepresentable {
             case "ready":
                 ready = true
                 sendInit()
+                #if DEBUG
+                if let device = LaunchOptions.focusDevice { send(["type": "focus", "deviceId": device]) }
+                #endif
+                onMessage(.ready(url: web?.url?.absoluteString))
                 send(["type": "mode", "mode": lastEditing ? "edit" : "view"])
             case "tap":
                 if let entityId = body["entityId"] as? String { onMessage(.tap(entityId: entityId)) }
@@ -215,6 +245,7 @@ private struct StateMessage: Encodable {
 }
 
 /// WKUserContentController retains its handlers; this breaks the cycle.
+@MainActor
 private final class WeakHandler: NSObject, WKScriptMessageHandler {
     weak var target: WKScriptMessageHandler?
     init(_ target: WKScriptMessageHandler) { self.target = target }

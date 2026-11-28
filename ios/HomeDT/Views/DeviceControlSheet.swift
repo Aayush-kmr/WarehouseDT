@@ -8,7 +8,7 @@ struct DeviceControlSheet: View {
     var body: some View {
         NavigationStack {
             Group {
-                if let s = session.client.states[entityId] {
+                if let s = session.hub.states[entityId] {
                     Form { controls(for: s) }
                 } else {
                     ContentUnavailableView(
@@ -18,7 +18,7 @@ struct DeviceControlSheet: View {
                     )
                 }
             }
-            .navigationTitle(session.client.states[entityId]?.name ?? entityId)
+            .navigationTitle(session.hub.states[entityId]?.name ?? entityId)
             .navigationBarTitleDisplayMode(.inline)
         }
     }
@@ -56,7 +56,7 @@ struct LightControls: View {
         if state.domain == "light", state.state == "on" {
             Section("Brightness") {
                 Slider(value: $brightness, in: 1...100, step: 1, onEditingChanged: { editing in
-                    if !editing { run("light", "turn_on", ["brightness_pct": Int(brightness)]) }
+                    if !editing { run("light", "turn_on", ["brightness_pct": JSONValue(Int(brightness))]) }
                 })
             }
             if supportsColor {
@@ -64,7 +64,7 @@ struct LightControls: View {
                     ColorPicker("Color", selection: $color, supportsOpacity: false)
                         .onChange(of: color) { _, c in
                             let rgb = UIColor(c).rgb
-                            run("light", "turn_on", ["rgb_color": [rgb.r, rgb.g, rgb.b]])
+                            run("light", "turn_on", ["rgb_color": [JSONValue(rgb.r), JSONValue(rgb.g), JSONValue(rgb.b)]])
                         }
                 }
             }
@@ -72,7 +72,7 @@ struct LightControls: View {
                 Section("Effect") {
                     Picker("Effect", selection: Binding(
                         get: { state.attributes["effect"]?.stringValue ?? "" },
-                        set: { run("light", "turn_on", ["effect": $0]) }
+                        set: { run("light", "turn_on", ["effect": .string($0)]) }
                     )) {
                         ForEach(effects, id: \.self) { Text($0).tag($0) }
                     }
@@ -86,8 +86,8 @@ struct LightControls: View {
         return modes.contains { ["hs", "rgb", "rgbw", "rgbww", "xy"].contains($0) }
     }
 
-    private func run(_ domain: String, _ service: String, _ data: [String: Any] = [:]) {
-        Task { try? await session.client.callService(domain, service, entityId: state.entityId, data: data) }
+    private func run(_ domain: String, _ service: String, _ data: [String: JSONValue] = [:]) {
+        Task { try? await session.hub.callService(domain, service, entityId: state.entityId, data: data) }
     }
 
     init(state: HAEntityState) {
@@ -120,14 +120,16 @@ struct GarageControls: View {
             LabeledContent("Status", value: state.state.capitalized)
             Button {
                 Task {
-                    guard await Biometrics.confirm("Open the garage door") else { denied = true; return }
-                    try? await session.client.callService("cover", "open_cover", entityId: state.entityId)
+                    // The demo has no real door to protect, and simulators fall back to a passcode prompt.
+                    let confirmed = session.isDemo ? true : await Biometrics.confirm("Open the garage door")
+                    guard confirmed else { denied = true; return }
+                    try? await session.hub.callService("cover", "open_cover", entityId: state.entityId)
                 }
             } label: { Label("Open", systemImage: "door.garage.open") }
             .disabled(state.state == "open" || state.state == "opening")
 
             Button {
-                Task { try? await session.client.callService("cover", "close_cover", entityId: state.entityId) }
+                Task { try? await session.hub.callService("cover", "close_cover", entityId: state.entityId) }
             } label: { Label("Close", systemImage: "door.garage.closed") }
             .disabled(state.state == "closed" || state.state == "closing")
         } footer: {
@@ -157,7 +159,7 @@ struct ClimateControls: View {
         if let modes = state.attributes["hvac_modes"]?.arrayValue?.compactMap(\.stringValue) {
             Section("Mode") {
                 Picker("Mode", selection: Binding(get: { state.state }, set: { mode in
-                    Task { try? await session.client.callService("climate", "set_hvac_mode", entityId: state.entityId, data: ["hvac_mode": mode]) }
+                    Task { try? await session.hub.callService("climate", "set_hvac_mode", entityId: state.entityId, data: ["hvac_mode": .string(mode)]) }
                 })) {
                     ForEach(modes, id: \.self) { Text($0.capitalized).tag($0) }
                 }
@@ -167,7 +169,7 @@ struct ClimateControls: View {
     }
 
     private func set(_ temp: Double) {
-        Task { try? await session.client.callService("climate", "set_temperature", entityId: state.entityId, data: ["temperature": temp]) }
+        Task { try? await session.hub.callService("climate", "set_temperature", entityId: state.entityId, data: ["temperature": JSONValue(temp)]) }
     }
 }
 
@@ -186,7 +188,7 @@ struct MediaControls: View {
     var body: some View {
         Section {
             Toggle("Power", isOn: Binding(get: { state.state != "off" && state.state != "standby" }, set: { on in
-                Task { try? await session.client.callService("media_player", on ? "turn_on" : "turn_off", entityId: state.entityId) }
+                Task { try? await session.hub.callService("media_player", on ? "turn_on" : "turn_off", entityId: state.entityId) }
             }))
             if let title = state.attributes["media_title"]?.stringValue {
                 LabeledContent("Playing", value: title)
@@ -196,7 +198,7 @@ struct MediaControls: View {
             Section("Volume") {
                 Slider(value: $volume, in: 0...1, onEditingChanged: { editing in
                     if !editing {
-                        Task { try? await session.client.callService("media_player", "volume_set", entityId: state.entityId, data: ["volume_level": volume]) }
+                        Task { try? await session.hub.callService("media_player", "volume_set", entityId: state.entityId, data: ["volume_level": JSONValue(volume)]) }
                     }
                 })
             }
@@ -233,6 +235,10 @@ struct CameraSnapshot: View {
     }
 
     private func load() async {
+        if let demo = session.hub as? DemoHub {
+            image = demo.cameraSnapshot(entityId)
+            return
+        }
         do {
             let t = try await session.validTokens()
             var req = URLRequest(url: t.baseURL.appending(path: "api/camera_proxy/\(entityId)"))

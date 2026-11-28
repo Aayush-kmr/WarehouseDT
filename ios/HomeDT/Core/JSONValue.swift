@@ -1,7 +1,7 @@
 import Foundation
 
 /// Any JSON value. Used for Home Assistant attributes, which have no fixed shape.
-enum JSONValue: Codable, Equatable {
+enum JSONValue: Codable, Equatable, Sendable {
     case string(String)
     case number(Double)
     case bool(Bool)
@@ -61,14 +61,33 @@ enum JSONValue: Codable, Equatable {
 
     subscript(key: String) -> JSONValue? { objectValue?[key] }
 
+    var boolValue: Bool? {
+        if case .bool(let b) = self { return b }
+        return nil
+    }
+
     /// Re-decode into a concrete Codable type.
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
         try JSONDecoder().decode(T.self, from: JSONEncoder().encode(self))
     }
 }
 
+extension JSONValue: ExpressibleByStringLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral,
+    ExpressibleByBooleanLiteral, ExpressibleByArrayLiteral, ExpressibleByDictionaryLiteral {
+    init(stringLiteral value: String) { self = .string(value) }
+    init(integerLiteral value: Int) { self = .number(Double(value)) }
+    init(floatLiteral value: Double) { self = .number(value) }
+    init(booleanLiteral value: Bool) { self = .bool(value) }
+    init(arrayLiteral elements: JSONValue...) { self = .array(elements) }
+    init(dictionaryLiteral elements: (String, JSONValue)...) {
+        self = .object(Dictionary(elements, uniquingKeysWith: { _, b in b }))
+    }
+    init(_ value: Int) { self = .number(Double(value)) }
+    init(_ value: Double) { self = .number(value) }
+}
+
 /// One Home Assistant entity state, as sent by the websocket API.
-struct HAEntityState: Codable, Identifiable, Equatable {
+struct HAEntityState: Codable, Identifiable, Equatable, Sendable {
     let entityId: String
     let state: String
     let attributes: [String: JSONValue]

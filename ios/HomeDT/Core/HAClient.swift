@@ -19,19 +19,8 @@ enum HAClientError: LocalizedError {
 /// and sends service calls. https://developers.home-assistant.io/docs/api/websocket
 @MainActor
 @Observable
-final class HAClient {
-    enum Status: Equatable {
-        case idle, connecting, connected
-        case failed(String)
-    }
-
-    enum Event {
-        case changed(HAEntityState)
-        case removed(String)
-        case reset([HAEntityState])
-    }
-
-    private(set) var status: Status = .idle
+final class HAClient: HomeHub {
+    private(set) var status: HubStatus = .idle
     private(set) var states: [String: HAEntityState] = [:]
 
     /// Supplies a valid (refreshed if needed) token before each connect.
@@ -42,7 +31,7 @@ final class HAClient {
     @ObservationIgnored private var task: URLSessionWebSocketTask?
     @ObservationIgnored private var nextID = 1
     @ObservationIgnored private var pending: [Int: CheckedContinuation<JSONValue?, Error>] = [:]
-    @ObservationIgnored private var listeners: [UUID: (Event) -> Void] = [:]
+    @ObservationIgnored private var listeners: [UUID: (HubEvent) -> Void] = [:]
     @ObservationIgnored private var shouldRun = false
     @ObservationIgnored private var attempt = 0
 
@@ -66,7 +55,7 @@ final class HAClient {
     // MARK: - Listening
 
     @discardableResult
-    func addListener(_ fn: @escaping (Event) -> Void) -> UUID {
+    func addListener(_ fn: @escaping (HubEvent) -> Void) -> UUID {
         let id = UUID()
         listeners[id] = fn
         return id
@@ -78,27 +67,27 @@ final class HAClient {
 
     // MARK: - Commands
 
-    func callService(_ domain: String, _ service: String, entityId: String, data: [String: Any] = [:]) async throws {
+    func callService(_ domain: String, _ service: String, entityId: String, data: [String: JSONValue]) async throws {
         _ = try await call([
             "type": "call_service",
-            "domain": domain,
-            "service": service,
-            "service_data": data,
-            "target": ["entity_id": entityId],
+            "domain": .string(domain),
+            "service": .string(service),
+            "service_data": .object(data),
+            "target": ["entity_id": .string(entityId)],
         ])
     }
 
     /// Sends one websocket command and waits for its result.
-    func call(_ payload: [String: Any]) async throws -> JSONValue? {
+    func call(_ payload: [String: JSONValue]) async throws -> JSONValue? {
         guard let task else { throw HAClientError.notConnected }
         let id = nextID
         nextID += 1
         var msg = payload
-        msg["id"] = id
-        let text = String(decoding: try JSONSerialization.data(withJSONObject: msg), as: UTF8.self)
+        msg["id"] = JSONValue(id)
+        let text = String(decoding: try JSONEncoder().encode(msg), as: UTF8.self)
         return try await withCheckedThrowingContinuation { cont in
             pending[id] = cont
-            task.send(.string(text)) { error in
+            task.send(.string(text)) { [weak self] error in
                 guard let error else { return }
                 Task { @MainActor [weak self] in
                     self?.pending.removeValue(forKey: id)?.resume(throwing: error)
@@ -127,7 +116,7 @@ final class HAClient {
 
             // Handshake: auth_required -> auth -> auth_ok | auth_invalid
             _ = try await receiveMessage(t)
-            let auth = try JSONSerialization.data(withJSONObject: ["type": "auth", "access_token": tokens.accessToken])
+            let auth = try JSONEncoder().encode(["type": "auth", "access_token": tokens.accessToken])
             try await t.send(.string(String(decoding: auth, as: UTF8.self)))
             let reply = try await receiveMessage(t)
             guard reply.type == "auth_ok" else { throw HAClientError.authInvalid }
@@ -203,7 +192,7 @@ final class HAClient {
         return try JSONDecoder().decode(HAMessage.self, from: data)
     }
 
-    private func emit(_ event: Event) {
+    private func emit(_ event: HubEvent) {
         for fn in listeners.values { fn(event) }
     }
 

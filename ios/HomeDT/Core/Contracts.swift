@@ -1,7 +1,7 @@
 import Foundation
 
 /// A device from contracts/devices.json. Field names follow the contract.
-struct Device: Codable, Identifiable, Equatable {
+struct Device: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var name: String
     var kind: String
@@ -20,7 +20,7 @@ struct Device: Codable, Identifiable, Equatable {
     }
 }
 
-struct DeviceFile: Codable {
+struct DeviceFile: Codable, Sendable {
     var version: Int
     var devices: [Device]
 }
@@ -32,8 +32,8 @@ enum Contracts {
         URL.applicationSupportDirectory.appending(path: "devices.json")
     }
 
-    static func loadDevices() -> [Device] {
-        if let data = try? Data(contentsOf: savedURL), let file = try? JSONDecoder().decode(DeviceFile.self, from: data) {
+    static func loadDevices(includeSaved: Bool = true) -> [Device] {
+        if includeSaved, let data = try? Data(contentsOf: savedURL), let file = try? JSONDecoder().decode(DeviceFile.self, from: data) {
             return file.devices
         }
         guard let url = Bundle.main.url(forResource: "devices", withExtension: "json"),

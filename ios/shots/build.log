@@ -1,0 +1,11 @@
+HomeDT build summary
+date:        2026-11-28T22:15:39Z
+xcode:       Xcode 27.2 Build version 27B52 
+destination: iPhone 17 Pro (iOS-27-2)
+action:      clean build-for-testing (HomeDT, HomeDTTests, HomeDTUITests)
+deployment:  iOS 26.0
+swift:       6.0, strict concurrency complete
+status:      succeeded
+errors:      0
+warnings:    0
+analyzer:    0

@@ -27,7 +27,7 @@ struct ConnectionBanner: View {
     @Environment(Session.self) private var session
 
     var body: some View {
-        switch session.client.status {
+        switch session.hub.status {
         case .connected:
             EmptyView()
         case .idle, .connecting:
