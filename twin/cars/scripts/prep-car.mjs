@@ -5,6 +5,7 @@
 // Output contract (what twin-scene can rely on):
 //   - meters, Y up, nose along +Z, footprint centered on x = z = 0, tires touching y = 0
 //   - car's right side is -X, left side is +X (nose +Z, up +Y)
+//   - lamp_head_l/r, lamp_tail_l/r: empty nodes at the lamps (outer face, per side) for real lights.
 //   - nodes: <model> > body, wheel_fl, wheel_fr, wheel_rl, wheel_rr. Each wheel node sits at the
 //     wheel center with identity rotation, so spinning it about local X turns the wheel.
 //     Geometry hangs under <wheel>_geo (it carries the mesh quantization transform).
@@ -262,6 +263,14 @@ for (const w of WHEELS) {
   targets[w] = geo;
   car.addChild(doc.createNode(w).setTranslation(wheelCenter[w]).addChild(geo));
 }
+// Lamp anchors: empty nodes where the scene can hang real lights (a lamp only reads as lit when it
+// throws light). One per side: area-weighted center of that side's lamp surface, at its outer face.
+const lamps = lampAnchors(pieces);
+for (const [name, pos] of Object.entries(lamps)) {
+  const [kind, side] = name.split('_').slice(1);
+  car.addChild(doc.createNode(name).setTranslation(pos).setExtras({ lamp: kind, side }));
+}
+if (Object.keys(lamps).length < 4) log('warn: lamp anchors found only for', Object.keys(lamps).join(', '));
 const groups = new Map();
 for (const pc of pieces) {
   const rm = roleMats[pc.role];
@@ -337,6 +346,7 @@ const entry = {
     triangles: outTris, bytes, scale: round(s, 5),
     materials: outDoc.getRoot().listMaterials().map((m) => m.getName()),
     wheels: WHEELS.filter((w) => wheelCenter[w]),
+    lamps,
     ...(recipe.fit ? { fit: { width: round(fit.x, 4), height: round(fit.y, 4), before: { width: round(m0.widthNoMirrors), height: round(m0.height) } } } : {}),
     measured,
     deltaPct: { length: pct(measured.length, recipe.spec.length), width: pct(measured.widthNoMirrors, recipe.spec.width), height: pct(measured.height, recipe.spec.height) },
@@ -427,7 +437,7 @@ async function makeRoleMaterial(role, members) {
       mat.setEmissiveFactor([0, 0, 0]);
       // Lit look: emissive * emissiveIntensity. Strong reds wash out to orange under ACES, so tails stay lower.
       mat.setExtras(role === 'headlight'
-        ? { role, emissive: [1, 0.93, 0.82], emissiveIntensity: 5 }
+        ? { role, emissive: [0.86, 0.93, 1], emissiveIntensity: 5 } // cool LED white, reads apart from paint
         : { role, emissive: [1, 0.005, 0.002], emissiveIntensity: 1.0 });
       break;
     case 'tire':
@@ -526,6 +536,30 @@ function splitPrimitive(p, classify) {
     out[i] = compactPrimitive(q);
   }
   p.dispose();
+  return out;
+}
+
+function lampAnchors(list) {
+  const out = {};
+  for (const [role, kind, outer] of [['headlight', 'head', Math.max], ['taillight', 'tail', Math.min]]) {
+    for (const [side, sgn] of [['l', 1], ['r', -1]]) {
+      let a = 0, cx = 0, cy = 0, z = null;
+      for (const pc of list) {
+        if (pc.role !== role || pc.target !== 'body') continue;
+        const pos = pc.prim.getAttribute('POSITION').getArray(), idx = pc.prim.getIndices().getArray();
+        for (let t = 0; t < idx.length; t += 3) {
+          const v = [0, 1, 2].map((j) => [0, 1, 2].map((k) => pos[idx[t + j] * 3 + k]));
+          const c = [0, 1, 2].map((k) => (v[0][k] + v[1][k] + v[2][k]) / 3);
+          if (Math.sign(c[0]) !== sgn) continue;
+          const e1 = v[1].map((x, k) => x - v[0][k]), e2 = v[2].map((x, k) => x - v[0][k]);
+          const area = Math.hypot(e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]) / 2;
+          a += area; cx += c[0] * area; cy += c[1] * area;
+          z = z === null ? c[2] : outer(z, c[2]);
+        }
+      }
+      if (a > 0) out[`lamp_${kind}_${side}`] = [round(cx / a, 3), round(cy / a, 3), round(z, 3)];
+    }
+  }
   return out;
 }
 

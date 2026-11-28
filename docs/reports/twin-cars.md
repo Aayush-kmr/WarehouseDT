@@ -15,6 +15,7 @@ Status: **done**. All four cars are built, checked and rendered, all scaled unif
 
 ## Decisions made on the way (worth a look)
 - **Taycan proportions.** Scaled uniformly to the Porsche length, the free model is 7.4% too wide and 4.8% too tall. I checked that it is the body itself (the widest point is the body side, the highest is the roof), not stray parts. An earlier build stretched it per axis to hit the spec exactly; that is reverted, so the model keeps its own shape. The recipe option `fit: { width: true, height: true }` would bring back the stretch.
+- **Lit look.** The "on" shots show real light from each lamp (floor beams, red spill on the rear bumper), plus halos that fade as a lamp turns away from the camera. The viewer exposure is 0.8 for all shots, so lit lamps stand out from white paint (the X5).
 - **Headlights.** Tinted glass over a lamp hides it, so lamp covers are dropped: the X5 and Taycan covers by material, and the M5's (part of its window mesh) by the new `lampCovers` option, which drops glass below the beltline. The whole Taycan headlight unit is `headlight`, so it glows when lit and shows the four-point lights when off. Source light parts with placeholder colors (teal on the Taycan) read as clear white or deep red when off.
 - **Bug fixed.** Untextured parts with different colors merged into one role took the largest part's color (the Taycan headlight unit went flat grey). They now keep their own colors.
 - **Tires** are plain black rubber with the source normal map kept. This removes game branding such as the X5's "Racing Master" sidewalls.
@@ -44,7 +45,7 @@ Each prep takes 3 to 10 s. The Taycan (3M source triangles) peaks at about 1.5 G
 ## Notes for twin-scene (no contract change needed)
 - Load cars with `GLTFLoader` plus `MeshoptDecoder` and `KTX2Loader`. The basis transcoder (`three/examples/jsm/libs/basis/`) must ship with the app. If that is a problem, `prep-car.mjs --no-ktx` keeps PNG and JPEG textures.
 - Cars are centered with the nose at +Z and the left side at +X. Place each at its `parking[].center` and rotate it to the bay direction.
-- Lights: `emissiveFactor` is 0. Lit color and suggested intensity are in `material.userData.emissive` and `userData.emissiveIntensity` (headlight 5, taillight 1.0, tuned for ACES).
+- Lights: `emissiveFactor` is 0. Lit color and suggested intensity are in `material.userData.emissive` and `userData.emissiveIntensity` (headlight cool white x5, taillight deep red x1, tuned for ACES). An emissive surface alone barely reads as lit, so each car also has `lamp_head_l/r` and `lamp_tail_l/r` anchor nodes. With lights on, attach a spotlight per headlight (starting just ahead of the nose, aimed at the floor), a red point light per taillight, and optionally a halo sprite. `viewer/viewer.js` has the exact setup used for the shots.
 - Wheels: `wheel_*` nodes sit at the wheel centers; rotate them about local X to spin.
 
 ## Contract requests

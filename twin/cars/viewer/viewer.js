@@ -19,7 +19,8 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffe
 renderer.setPixelRatio(q.has('w') ? 1 : Math.min(devicePixelRatio, 2));
 renderer.setSize(W, H);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
+// Exposure leaves headroom above lit paint, so lit lamps (emissive x5) read brighter than white paint.
+renderer.toneMappingExposure = 0.8;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
@@ -72,7 +73,71 @@ for (const m of materials.values()) {
   }
 }
 
-const box = new THREE.Box3().setFromObject(car);
+// Soft additive glow sprite at a lamp face. Like a real lamp it shows only while it faces the camera:
+// opacity follows how directly the lamp (pointing +Z or -Z) faces the camera, so a headlight glows
+// from the front and fades from the side, and is gone from behind. Not depth-tested, so the
+// fender doesn't clip it at 3/4 angles.
+let haloTex;
+const halos = [];
+function updateHalos() {
+  for (const h of halos) {
+    const toCam = camera.position.clone().sub(h.sprite.position).normalize();
+    const facing = Math.max(0, toCam.z * h.dir);
+    h.sprite.material.opacity = h.opacity * Math.sqrt(facing);
+    h.sprite.visible = facing > 0.05;
+  }
+}
+function halo(pos, dz, color, size, opacity) {
+  if (!haloTex) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d');
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,255,255,1)');
+    grad.addColorStop(0.2, 'rgba(255,255,255,0.55)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 128, 128);
+    haloTex = new THREE.CanvasTexture(c);
+    haloTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color, opacity, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, toneMapped: false }));
+  s.position.copy(pos).add(new THREE.Vector3(0, 0, dz));
+  s.scale.setScalar(size);
+  s.renderOrder = 10;
+  halos.push({ sprite: s, dir: Math.sign(dz), opacity });
+  return s;
+}
+
+// Lit lamps throw light: a spot per headlight onto the floor ahead, a red point light per taillight.
+// The twin scene can do the same with the lamp_* anchor nodes in each .glb.
+const lamps = {};
+car.traverse((o) => { if (o.userData.lamp) lamps[o.name] = o.position.toArray().map((v) => +v.toFixed(3)); });
+if (lightsOn) {
+  car.updateMatrixWorld(true);
+  const nose = new THREE.Box3().setFromObject(car).max.z;
+  car.traverse((o) => {
+    if (o.userData.lamp === 'head') {
+      // Beam onto the floor about 1.6 m ahead (never onto the car: washing the area around the lamp
+      // to white hides the lamp, especially on light paint) and a cool LED halo at the lamp.
+      const p = o.getWorldPosition(new THREE.Vector3());
+      const spot = new THREE.SpotLight(0xeef3ff, 90, 10, 0.62, 0.5, 2);
+      // The beam starts just past the nose: bumpers often stick out ahead of the lamps and would
+      // sit inside the cone at point-blank range.
+      spot.position.set(p.x, p.y, nose + 0.2);
+      spot.target.position.set(p.x * 1.2, 0, p.z + 1.6);
+      scene.add(spot, spot.target, halo(p, 0.08, 0xcfdfff, 0.75, 1.0));
+    } else if (o.userData.lamp === 'tail') {
+      const p = o.getWorldPosition(new THREE.Vector3());
+      const glow = new THREE.PointLight(0xff1a0a, 2.5, 3, 2);
+      glow.position.copy(p).add(new THREE.Vector3(0, 0, -0.12));
+      scene.add(glow, halo(p, -0.08, 0xff2010, 0.6, 0.8));
+    }
+  });
+}
+
+const box = new THREE.Box3();
+car.traverse((o) => { if (o.isMesh) box.expandByObject(o); });
 const size = box.getSize(new THREE.Vector3());
 const wheels = {};
 for (const w of ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr']) {
@@ -100,14 +165,16 @@ if (angle === 'top') { camera.up.set(0, 0, 1); target.set(0, 0, 0); }
 if (angle === 'frontclose') target.set(size.x * 0.25, Hh * 0.45, L * 0.45);
 camera.lookAt(target);
 
+const draw = () => { updateHalos(); renderer.render(scene, camera); };
+
 if (q.get('orbit')) {
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(target);
   controls.update();
-  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+  renderer.setAnimationLoop(() => { controls.update(); draw(); });
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); });
 }
-renderer.render(scene, camera);
+draw();
 
 window.__stats = {
   triangles,
@@ -118,8 +185,9 @@ window.__stats = {
   minY: +box.min.y.toFixed(4),
   center: box.getCenter(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)),
   wheels,
+  lamps,
   gl: renderer.getContext().getParameter(renderer.getContext().VERSION),
 };
 document.getElementById('info').textContent = q.get('orbit') ? `${model}  ${JSON.stringify(window.__stats.materials)}` : '';
 // Two frames so shadow maps and PMREM settle before the screenshot.
-requestAnimationFrame(() => requestAnimationFrame(() => { renderer.render(scene, camera); window.__ready = true; }));
+requestAnimationFrame(() => requestAnimationFrame(() => { draw(); window.__ready = true; }));
