@@ -10,7 +10,7 @@
     },
     "prep": {
       "triangles": 145493,
-      "bytes": 1407036,
+      "bytes": 1408960,
       "scale": 100.07667,
       "materials": [
         "paint",
@@ -42,7 +42,7 @@
         "height": 1.39
       }
     },
-    "bytes": 1407036,
+    "bytes": 1408960,
     "render": {
       "triangles": 145493,
       "materials": [
@@ -232,7 +232,7 @@
     },
     "prep": {
       "triangles": 148653,
-      "bytes": 1718896,
+      "bytes": 1719920,
       "scale": 0.99987,
       "materials": [
         "paint",
@@ -265,7 +265,7 @@
         "height": -2.59
       }
     },
-    "bytes": 1718896,
+    "bytes": 1719920,
     "render": {
       "triangles": 148653,
       "materials": [
@@ -344,8 +344,8 @@
       "ref": "Porsche newsroom, Taycan Turbo S technical data"
     },
     "prep": {
-      "triangles": 145881,
-      "bytes": 1157424,
+      "triangles": 145946,
+      "bytes": 1162416,
       "scale": 1.00118,
       "materials": [
         "paint",
@@ -366,29 +366,21 @@
         "wheel_rl",
         "wheel_rr"
       ],
-      "fit": {
-        "width": 0.9314,
-        "height": 0.9545,
-        "before": {
-          "width": 2.111,
-          "height": 1.444
-        }
-      },
       "measured": {
         "length": 4.962,
-        "width": 2.031,
-        "widthNoMirrors": 1.966,
-        "height": 1.378
+        "width": 2.181,
+        "widthNoMirrors": 2.111,
+        "height": 1.444
       },
       "deltaPct": {
         "length": 0,
-        "width": 0,
-        "height": 0
+        "width": 7.38,
+        "height": 4.79
       }
     },
-    "bytes": 1157424,
+    "bytes": 1162416,
     "render": {
-      "triangles": 145881,
+      "triangles": 145946,
       "materials": [
         "badge",
         "caliper",
@@ -402,38 +394,38 @@
         "tire",
         "trim"
       ],
-      "length": 4.961,
-      "width": 2.031,
-      "height": 1.378,
+      "length": 4.942,
+      "width": 2.181,
+      "height": 1.444,
       "minY": 0,
       "center": [
         0,
-        0.689,
-        0.001
+        0.722,
+        0.01
       ],
       "wheels": {
         "wheel_fl": {
           "pivot": [
-            0.805,
-            0.377,
+            0.865,
+            0.395,
             1.492
           ],
-          "pivotOffset": 0.0002,
+          "pivotOffset": 0,
           "bottom": 0
         },
         "wheel_fr": {
           "pivot": [
-            -0.805,
-            0.377,
+            -0.865,
+            0.395,
             1.492
           ],
-          "pivotOffset": 0.0004,
-          "bottom": 0.0002
+          "pivotOffset": 0.0011,
+          "bottom": 0.0003
         },
         "wheel_rl": {
           "pivot": [
-            0.805,
-            0.377,
+            0.865,
+            0.395,
             -1.425
           ],
           "pivotOffset": 0.0001,
@@ -441,17 +433,17 @@
         },
         "wheel_rr": {
           "pivot": [
-            -0.805,
-            0.377,
+            -0.865,
+            0.395,
             -1.425
           ],
           "pivotOffset": 0.0001,
-          "bottom": 0
+          "bottom": 0.0003
         }
       },
       "gl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
       "deltaPct": {
-        "length": -0.02
+        "length": -0.4
       }
     }
   },

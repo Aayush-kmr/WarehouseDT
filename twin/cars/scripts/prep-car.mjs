@@ -187,6 +187,20 @@ for (const pc of pieces) {
   transformPrimitive(pc.prim, translation(off));
 }
 for (const w of Object.keys(wheelCenter)) wheelCenter[w][1] -= groundY;
+// Lamp covers inside a shared glass mesh: windows sit above the beltline, lamp covers below it.
+// Tinted glass over a lamp hides it, so glass below recipe.lampCovers x height is dropped.
+if (recipe.lampCovers) {
+  const top = unionBounds(pieces.map((pc) => primBounds(pc.prim, IDENTITY))).max[1];
+  const cut = recipe.lampCovers * top;
+  let dropped = 0;
+  pieces = pieces.flatMap((pc) => {
+    if (pc.role !== 'glass' || pc.target !== 'body') return [pc];
+    const [keep, low] = splitPrimitive(pc.prim, (c) => (c[1] < cut ? 1 : 0));
+    if (low) { dropped += triCount(low); low.dispose(); }
+    return keep ? [{ ...pc, prim: keep }] : [];
+  });
+  log(`lamp covers: dropped ${dropped} glass triangles below ${cut.toFixed(2)} m`);
+}
 // Tire vs rim for 'wheel' parts: by distance from the axle (local X axis).
 const tireRatio = recipe.tireRatio ?? 0.8;
 pieces = pieces.flatMap((pc) => {
@@ -351,7 +365,9 @@ async function makeRoleMaterial(role, members) {
   const dominant = [...byMat.entries()].sort((a, b) => b[1] - a[1])[0][0];
   const mat = doc.createMaterial(role);
   const texKey = (m) => (m ? [m.getBaseColorTexture(), m.getNormalTexture(), m.getMetallicRoughnessTexture(), m.getOcclusionTexture()].map((t) => (t ? root.listTextures().indexOf(t) : -1)).join(',') : '');
-  const sameTextures = new Set(srcMats.map(texKey)).size === 1;
+  // "Same textures" only counts when there are textures: untextured parts with different colors
+  // must go the vertex-color route, or they all take the dominant part's color.
+  const sameTextures = new Set(srcMats.map(texKey)).size === 1 && (srcMats.length === 1 || /\d/.test(texKey(dominant).replace(/-1/g, '')));
   const textured = ['tire', 'rim', 'trim', 'interior', 'headlight', 'taillight', 'chrome'].includes(role)
     || (role === 'badge' && recipe.badges === 'keep');
   let keepUV = false;
@@ -537,6 +553,10 @@ async function finishAttributes(pc, rm) {
       }
       colors[i * 3] = f[0] * rgb[0]; colors[i * 3 + 1] = f[1] * rgb[1]; colors[i * 3 + 2] = f[2] * rgb[2];
     }
+    // Light-emitting source parts often carry a placeholder color (teal, purple); unlit they should
+    // read as a lamp: clear white in front, deep red at the back.
+    const lamp = { headlight: [0.85, 0.85, 0.85], taillight: [0.45, 0.01, 0.01] }[pc.role];
+    if (lamp && m?.getEmissiveFactor().some((v) => v > 0) && !m.getBaseColorTexture()) for (let i = 0; i < n; i++) colors.set(lamp, i * 3);
     p.setAttribute('COLOR_0', doc.createAccessor().setType('VEC3').setArray(colors).setBuffer(root.listBuffers()[0]));
   }
   if (!rm.keepUV) p.setAttribute('TEXCOORD_0', null);

@@ -2,20 +2,21 @@
 Date: 2026-11-28
 Branch / last commit: `twin/cars` (see `git log twin/cars`)
 
-Status: **done**. All four cars are built, checked and rendered. Two notes need a look: the Taycan was fitted to spec, and the BMWs have no `chrome` material (see below).
+Status: **done**. All four cars are built, checked and rendered, all scaled uniformly. Two notes: the Taycan source is 7.4% too wide and 4.8% too tall for its length (left as is), and the BMWs have no `chrome` material (see below).
 
 ## Done-when checklist
 - [x] Shortlist written and Aayush picked models and colors. M5, X5 and Revuelto use the #1 picks. The Taycan is the free mihailhamanovich model, which Aayush chose (an older generation). Colors: M5 grey / red calipers, X5 Alpine White / blue, Taycan pastel blue / navy, Revuelto orange / black.
-- [x] Four `.glb` files, each 150k triangles or fewer and 8 MB or less: `bmw_m5.glb` 145,493 / 1.34 MB, `bmw_x5.glb` 145,498 / 1.58 MB, `porsche_taycan.glb` 145,881 / 1.10 MB, `lamborghini_revuelto.glb` 148,653 / 1.64 MB (measured by three.js; `twin/cars/shots/stats.json`).
-- [x] Measured length within 3% of the cited spec: M5 5.096 / 5.096, X5 4.935 / 4.935, Taycan 4.961 / 4.962, Revuelto 4.938 / 4.947 (-0.2%). Width without mirrors and height are also within 3% for all four: worst is Revuelto height -2.6%, and the Taycan matches after fitting.
+- [x] Four `.glb` files, each 150k triangles or fewer and 8 MB or less: `bmw_m5.glb` 145,493 / 1.34 MB, `bmw_x5.glb` 145,498 / 1.58 MB, `porsche_taycan.glb` 145,946 / 1.11 MB, `lamborghini_revuelto.glb` 148,653 / 1.64 MB (measured by three.js; `twin/cars/shots/stats.json`).
+- [x] Measured length within 3% of the cited spec, with every car scaled uniformly (one factor on all axes): M5 5.096 / 5.096, X5 4.935 / 4.935, Taycan 4.942 / 4.962 (-0.4%), Revuelto 4.938 / 4.947 (-0.2%). Width without mirrors and height are within 3% for the M5, X5 and Revuelto. The Taycan is +7.4% wide and +4.8% tall: that is the free model's own shape.
 - [x] Every car uses only the exact material names, including `headlight` and `taillight`. Taycan and Revuelto have all 11. M5 and X5 have 10: there is no `chrome`, because neither source has separate chrome parts (their brightwork is baked into texture atlases, which keep that look as vertex colors).
 - [x] 32 shots plus `stats.json`: `twin/cars/shots/<model>__<front34|rear34|side|top>__<off|on>.png`.
 - [x] Licenses recorded (Aayush: they don't matter for this private app); no source files committed (`twin/cars/.gitignore` covers `source/`).
 - [x] Report at `docs/reports/twin-cars.md`.
 
 ## Decisions made on the way (worth a look)
-- **Taycan fitted to spec.** Scaled to the Porsche length, the free model's body is 7.4% too wide and 4.8% too tall. I checked that this is the body itself, not stray parts: the widest point is the body side and the highest is the roof. Its recipe sets `fit: { width, height }`: the body scales x0.931 and y0.955, and the wheels scale evenly so they stay round. Delete that line in `scripts/cars.config.mjs` to get the uniform-scale model back.
-- **Lamp covers.** The X5 and Taycan clear headlight covers were dropped, because the dark-tinted `glass` material hid the lamps. The Taycan's headlight housing is part of `headlight`, so the whole unit glows when lit.
+- **Taycan proportions.** Scaled uniformly to the Porsche length, the free model is 7.4% too wide and 4.8% too tall. I checked that it is the body itself (the widest point is the body side, the highest is the roof), not stray parts. An earlier build stretched it per axis to hit the spec exactly; that is reverted, so the model keeps its own shape. The recipe option `fit: { width: true, height: true }` would bring back the stretch.
+- **Headlights.** Tinted glass over a lamp hides it, so lamp covers are dropped: the X5 and Taycan covers by material, and the M5's (part of its window mesh) by the new `lampCovers` option, which drops glass below the beltline. The whole Taycan headlight unit is `headlight`, so it glows when lit and shows the four-point lights when off. Source light parts with placeholder colors (teal on the Taycan) read as clear white or deep red when off.
+- **Bug fixed.** Untextured parts with different colors merged into one role took the largest part's color (the Taycan headlight unit went flat grey). They now keep their own colors.
 - **Tires** are plain black rubber with the source normal map kept. This removes game branding such as the X5's "Racing Master" sidewalls.
 - **Engines.** The BMW engines are removed (hidden under the hood). The Revuelto engine is kept as `trim`, because it is visible through the engine cover.
 

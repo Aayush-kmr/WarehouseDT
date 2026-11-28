@@ -92,9 +92,12 @@ const views = {
   rear34: [-L * 0.78, Hh * 1.25, -L * 0.98],
   side: [L * 1.55, Hh * 0.62, 0],
   top: [0, L * 1.95, 0.0001],
+  // Not part of the shot set: a close look at the front lamps for checking lights.
+  frontclose: [L * 0.32, Hh * 0.75, L * 0.62],
 };
 camera.position.fromArray(views[angle] ?? views.front34);
 if (angle === 'top') { camera.up.set(0, 0, 1); target.set(0, 0, 0); }
+if (angle === 'frontclose') target.set(size.x * 0.25, Hh * 0.45, L * 0.45);
 camera.lookAt(target);
 
 if (q.get('orbit')) {

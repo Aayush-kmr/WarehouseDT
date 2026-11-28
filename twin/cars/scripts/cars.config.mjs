@@ -52,6 +52,7 @@ export const CARS = {
     ],
     wheels: /Wheel1A|Calliper/,
     tireRatio: 0.8,
+    lampCovers: 0.58, // headlight covers are part of the window mesh; drop glass below 58% of height
     badges: 'keep',
     paint: { color: '#7d8287', metallic: 0.6, roughness: 0.3 }, // grey (Brooklyn Grey metallic look)
     caliper: '#c8102e', // red
@@ -89,6 +90,9 @@ export const CARS = {
     axes: { up: '+y', nose: '+z' },
     remove: [/^pPlane47$/], // rear plate
     nodeRoles: [
+      // The whole headlight unit is the lamp (it glows when lit), minus its clear cover.
+      [/^polySurface1359$/, 'drop', /^Glass_headlight$/],
+      [/^polySurface1359$/, 'light'],
       [/^polySurface159[68]$/, 'wheel'], // wheel center caps
       [/^polySurface(1534|1597)$/, 'caliper', /^brake$/],
       [/^polySurface(1534|1597)$/, 'wheel'],
@@ -107,9 +111,6 @@ export const CARS = {
     ],
     wheels: /^polySurface(1534|1597|1596|1598)$/,
     tireRatio: 0.78,
-    // This free model is about 7% too wide and 5% too tall for its length (checked: the widest
-    // point is the body side, the highest the roof). Fit it to the Porsche figures.
-    fit: { width: true, height: true },
     badges: 'keep',
     paint: { color: '#9dbdd6', metallic: 0.5, roughness: 0.3 }, // pastel blue (Frozen Blue metallic look)
     caliper: '#1b2a4a', // navy
