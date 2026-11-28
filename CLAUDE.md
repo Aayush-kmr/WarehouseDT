@@ -18,6 +18,7 @@ Work only inside your session's folders. Need a change elsewhere? Put it in your
 
 - **Contracts are the API.** A change to `contracts/` updates both sides (twin and iOS) in the same PR and runs `npm run check:contracts` in `twin/`.
 - **Coordinates:** meters; origin at the front-left floor corner seen from outside; x along the front wall to the right, z toward the back, y up.
+- **No AI attribution:** commit messages and PRs carry no `Co-Authored-By` Claude lines and no "Generated with Claude Code" footer.
 - **Secrets never go in git:** no HA tokens, passwords, hub URLs with credentials, or `.env` files.
 - **Keep it lean:** no new docs or helper files unless they earn their place. One README per folder, plus `docs/`.
 - **User-facing copy:** short, plain, no em dashes.
