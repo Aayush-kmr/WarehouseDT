@@ -1,0 +1,25 @@
+{
+  "name": "homedt-twin-cars",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Car asset pipeline for the HomeDT twin: source model -> twin/cars/<model>.glb",
+  "scripts": {
+    "setup": "sh scripts/get-ktx.sh && npx playwright install chromium",
+    "inspect": "node scripts/inspect.mjs",
+    "prep": "node scripts/prep-car.mjs",
+    "shots": "node scripts/shots.mjs",
+    "viewer": "node scripts/shots.mjs --serve"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "draco3dgltf": "^1.5.9",
+    "meshoptimizer": "^1.3.0",
+    "playwright": "^1.65.1",
+    "sharp": "^0.35.6",
+    "three": "^0.187.0"
+  }
+}

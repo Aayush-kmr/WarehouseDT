@@ -1,0 +1,160 @@
+{
+  "test_carconcept": {
+    "source": "CarConcept.glb",
+    "sourceTriangles": 213347,
+    "spec": {
+      "length": 5.096,
+      "ref": "M5 length used as a stand-in; width and height not checked"
+    },
+    "prep": {
+      "triangles": 143025,
+      "bytes": 1013232,
+      "scale": 1.16951,
+      "materials": [
+        "paint",
+        "glass",
+        "chrome",
+        "trim",
+        "tire",
+        "rim",
+        "caliper",
+        "headlight",
+        "taillight",
+        "interior"
+      ],
+      "wheels": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "measured": {
+        "length": 5.096,
+        "width": 2.973,
+        "widthNoMirrors": 2.973,
+        "height": 1.344
+      },
+      "deltaPct": {
+        "length": 0,
+        "width": null,
+        "height": null
+      }
+    },
+    "bytes": 1013232,
+    "render": {
+      "triangles": 143025,
+      "materials": [
+        "caliper",
+        "chrome",
+        "glass",
+        "headlight",
+        "interior",
+        "paint",
+        "rim",
+        "taillight",
+        "tire",
+        "trim"
+      ],
+      "length": 5.096,
+      "width": 2.973,
+      "height": 1.344,
+      "minY": 0,
+      "center": [
+        0,
+        0.672,
+        0
+      ],
+      "wheels": {
+        "wheel_fl": {
+          "pivot": [
+            1.141,
+            0.449,
+            1.459
+          ],
+          "pivotOffset": 0.0034,
+          "bottom": 0
+        },
+        "wheel_fr": {
+          "pivot": [
+            -1.142,
+            0.449,
+            1.457
+          ],
+          "pivotOffset": 0.002,
+          "bottom": 0.0017
+        },
+        "wheel_rl": {
+          "pivot": [
+            1.152,
+            0.449,
+            -1.816
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        },
+        "wheel_rr": {
+          "pivot": [
+            -1.151,
+            0.449,
+            -1.816
+          ],
+          "pivotOffset": 0.0037,
+          "bottom": 0.0017
+        }
+      },
+      "gl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "deltaPct": {
+        "length": 0
+      }
+    }
+  },
+  "test_toycar": {
+    "source": "ToyCar.glb",
+    "sourceTriangles": 108936,
+    "spec": {
+      "length": 5.096,
+      "ref": "M5 length used as a stand-in; width and height not checked"
+    },
+    "prep": {
+      "triangles": 58199,
+      "bytes": 437928,
+      "scale": 132.77948,
+      "materials": [
+        "paint"
+      ],
+      "wheels": [],
+      "measured": {
+        "length": 5.096,
+        "width": 2.484,
+        "widthNoMirrors": 2.484,
+        "height": 1.543
+      },
+      "deltaPct": {
+        "length": 0,
+        "width": null,
+        "height": null
+      }
+    },
+    "bytes": 437928,
+    "render": {
+      "triangles": 58199,
+      "materials": [
+        "paint"
+      ],
+      "length": 5.096,
+      "width": 2.484,
+      "height": 1.543,
+      "minY": 0,
+      "center": [
+        0,
+        0.772,
+        0
+      ],
+      "wheels": {},
+      "gl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "deltaPct": {
+        "length": 0
+      }
+    }
+  }
+}
