@@ -1,4 +1,460 @@
 {
+  "bmw_m5": {
+    "source": "2025_bmw_m5_sedan.glb",
+    "sourceTriangles": 389100,
+    "spec": {
+      "length": 5.096,
+      "width": 1.97,
+      "height": 1.51,
+      "ref": "BMW Group, The all-new BMW M5: Specifications, 06/2024"
+    },
+    "prep": {
+      "triangles": 145493,
+      "bytes": 1407036,
+      "scale": 100.07667,
+      "materials": [
+        "paint",
+        "glass",
+        "trim",
+        "tire",
+        "rim",
+        "caliper",
+        "headlight",
+        "taillight",
+        "interior",
+        "badge"
+      ],
+      "wheels": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "measured": {
+        "length": 5.096,
+        "width": 2.163,
+        "widthNoMirrors": 1.993,
+        "height": 1.531
+      },
+      "deltaPct": {
+        "length": 0,
+        "width": 1.17,
+        "height": 1.39
+      }
+    },
+    "bytes": 1407036,
+    "render": {
+      "triangles": 145493,
+      "materials": [
+        "badge",
+        "caliper",
+        "glass",
+        "headlight",
+        "interior",
+        "paint",
+        "rim",
+        "taillight",
+        "tire",
+        "trim"
+      ],
+      "length": 5.096,
+      "width": 2.162,
+      "height": 1.531,
+      "minY": 0,
+      "center": [
+        0,
+        0.766,
+        0
+      ],
+      "wheels": {
+        "wheel_fl": {
+          "pivot": [
+            0.84,
+            0.369,
+            1.617
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        },
+        "wheel_fr": {
+          "pivot": [
+            -0.84,
+            0.369,
+            1.617
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        },
+        "wheel_rl": {
+          "pivot": [
+            0.825,
+            0.374,
+            -1.393
+          ],
+          "pivotOffset": 0,
+          "bottom": 0.0031
+        },
+        "wheel_rr": {
+          "pivot": [
+            -0.825,
+            0.374,
+            -1.393
+          ],
+          "pivotOffset": 0,
+          "bottom": 0.0031
+        }
+      },
+      "gl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "deltaPct": {
+        "length": 0
+      }
+    }
+  },
+  "bmw_x5": {
+    "source": "2024_bmw_x5_xdrive40i.glb",
+    "sourceTriangles": 414341,
+    "spec": {
+      "length": 4.935,
+      "width": 2.004,
+      "height": 1.765,
+      "ref": "BMW Group, The new BMW X5: Specifications, 02/2023"
+    },
+    "prep": {
+      "triangles": 145498,
+      "bytes": 1658560,
+      "scale": 100.22492,
+      "materials": [
+        "paint",
+        "glass",
+        "trim",
+        "tire",
+        "rim",
+        "caliper",
+        "headlight",
+        "taillight",
+        "interior",
+        "badge"
+      ],
+      "wheels": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "measured": {
+        "length": 4.935,
+        "width": 2.246,
+        "widthNoMirrors": 1.995,
+        "height": 1.751
+      },
+      "deltaPct": {
+        "length": 0,
+        "width": -0.45,
+        "height": -0.79
+      }
+    },
+    "bytes": 1658560,
+    "render": {
+      "triangles": 145498,
+      "materials": [
+        "badge",
+        "caliper",
+        "glass",
+        "headlight",
+        "interior",
+        "paint",
+        "rim",
+        "taillight",
+        "tire",
+        "trim"
+      ],
+      "length": 4.935,
+      "width": 2.245,
+      "height": 1.751,
+      "minY": 0,
+      "center": [
+        0,
+        0.876,
+        0
+      ],
+      "wheels": {
+        "wheel_fl": {
+          "pivot": [
+            0.837,
+            0.378,
+            1.586
+          ],
+          "pivotOffset": 0,
+          "bottom": 0.0005
+        },
+        "wheel_fr": {
+          "pivot": [
+            -0.837,
+            0.378,
+            1.586
+          ],
+          "pivotOffset": 0,
+          "bottom": 0.0003
+        },
+        "wheel_rl": {
+          "pivot": [
+            0.829,
+            0.378,
+            -1.394
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        },
+        "wheel_rr": {
+          "pivot": [
+            -0.83,
+            0.378,
+            -1.395
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        }
+      },
+      "gl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "deltaPct": {
+        "length": 0
+      }
+    }
+  },
+  "lamborghini_revuelto": {
+    "source": "source/Lamborghini Revuelto.glb",
+    "sourceTriangles": 547717,
+    "spec": {
+      "length": 4.947,
+      "width": 2.033,
+      "height": 1.16,
+      "ref": "Top Gear / CarExpert (no official page found)"
+    },
+    "prep": {
+      "triangles": 148653,
+      "bytes": 1718896,
+      "scale": 0.99987,
+      "materials": [
+        "paint",
+        "glass",
+        "chrome",
+        "trim",
+        "tire",
+        "rim",
+        "caliper",
+        "headlight",
+        "taillight",
+        "interior",
+        "badge"
+      ],
+      "wheels": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "measured": {
+        "length": 4.947,
+        "width": 2.271,
+        "widthNoMirrors": 2.032,
+        "height": 1.13
+      },
+      "deltaPct": {
+        "length": 0,
+        "width": -0.05,
+        "height": -2.59
+      }
+    },
+    "bytes": 1718896,
+    "render": {
+      "triangles": 148653,
+      "materials": [
+        "badge",
+        "caliper",
+        "chrome",
+        "glass",
+        "headlight",
+        "interior",
+        "paint",
+        "rim",
+        "taillight",
+        "tire",
+        "trim"
+      ],
+      "length": 4.938,
+      "width": 2.262,
+      "height": 1.13,
+      "minY": 0,
+      "center": [
+        0,
+        0.565,
+        0.005
+      ],
+      "wheels": {
+        "wheel_fl": {
+          "pivot": [
+            0.851,
+            0.342,
+            1.288
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        },
+        "wheel_fr": {
+          "pivot": [
+            -0.853,
+            0.342,
+            1.288
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        },
+        "wheel_rl": {
+          "pivot": [
+            0.851,
+            0.342,
+            -1.493
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        },
+        "wheel_rr": {
+          "pivot": [
+            -0.853,
+            0.342,
+            -1.493
+          ],
+          "pivotOffset": 0,
+          "bottom": 0
+        }
+      },
+      "gl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "deltaPct": {
+        "length": -0.18
+      }
+    }
+  },
+  "porsche_taycan": {
+    "source": "porshe_taycan.glb",
+    "sourceTriangles": 3007135,
+    "spec": {
+      "length": 4.962,
+      "width": 1.966,
+      "height": 1.378,
+      "ref": "Porsche newsroom, Taycan Turbo S technical data"
+    },
+    "prep": {
+      "triangles": 145881,
+      "bytes": 1157424,
+      "scale": 1.00118,
+      "materials": [
+        "paint",
+        "glass",
+        "chrome",
+        "trim",
+        "tire",
+        "rim",
+        "caliper",
+        "headlight",
+        "taillight",
+        "interior",
+        "badge"
+      ],
+      "wheels": [
+        "wheel_fl",
+        "wheel_fr",
+        "wheel_rl",
+        "wheel_rr"
+      ],
+      "fit": {
+        "width": 0.9314,
+        "height": 0.9545,
+        "before": {
+          "width": 2.111,
+          "height": 1.444
+        }
+      },
+      "measured": {
+        "length": 4.962,
+        "width": 2.031,
+        "widthNoMirrors": 1.966,
+        "height": 1.378
+      },
+      "deltaPct": {
+        "length": 0,
+        "width": 0,
+        "height": 0
+      }
+    },
+    "bytes": 1157424,
+    "render": {
+      "triangles": 145881,
+      "materials": [
+        "badge",
+        "caliper",
+        "chrome",
+        "glass",
+        "headlight",
+        "interior",
+        "paint",
+        "rim",
+        "taillight",
+        "tire",
+        "trim"
+      ],
+      "length": 4.961,
+      "width": 2.031,
+      "height": 1.378,
+      "minY": 0,
+      "center": [
+        0,
+        0.689,
+        0.001
+      ],
+      "wheels": {
+        "wheel_fl": {
+          "pivot": [
+            0.805,
+            0.377,
+            1.492
+          ],
+          "pivotOffset": 0.0002,
+          "bottom": 0
+        },
+        "wheel_fr": {
+          "pivot": [
+            -0.805,
+            0.377,
+            1.492
+          ],
+          "pivotOffset": 0.0004,
+          "bottom": 0.0002
+        },
+        "wheel_rl": {
+          "pivot": [
+            0.805,
+            0.377,
+            -1.425
+          ],
+          "pivotOffset": 0.0001,
+          "bottom": 0
+        },
+        "wheel_rr": {
+          "pivot": [
+            -0.805,
+            0.377,
+            -1.425
+          ],
+          "pivotOffset": 0.0001,
+          "bottom": 0
+        }
+      },
+      "gl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "deltaPct": {
+        "length": -0.02
+      }
+    }
+  },
   "test_carconcept": {
     "source": "CarConcept.glb",
     "sourceTriangles": 213347,
@@ -7,8 +463,8 @@
       "ref": "M5 length used as a stand-in; width and height not checked"
     },
     "prep": {
-      "triangles": 143025,
-      "bytes": 1013232,
+      "triangles": 145485,
+      "bytes": 1023452,
       "scale": 1.16951,
       "materials": [
         "paint",
@@ -40,9 +496,9 @@
         "height": null
       }
     },
-    "bytes": 1013232,
+    "bytes": 1023452,
     "render": {
-      "triangles": 143025,
+      "triangles": 145485,
       "materials": [
         "caliper",
         "chrome",
@@ -71,7 +527,7 @@
             0.449,
             1.459
           ],
-          "pivotOffset": 0.0034,
+          "pivotOffset": 0,
           "bottom": 0
         },
         "wheel_fr": {
@@ -80,7 +536,7 @@
             0.449,
             1.457
           ],
-          "pivotOffset": 0.002,
+          "pivotOffset": 0,
           "bottom": 0.0017
         },
         "wheel_rl": {
@@ -98,7 +554,7 @@
             0.449,
             -1.816
           ],
-          "pivotOffset": 0.0037,
+          "pivotOffset": 0,
           "bottom": 0.0017
         }
       },
@@ -117,7 +573,7 @@
     },
     "prep": {
       "triangles": 58199,
-      "bytes": 437928,
+      "bytes": 429000,
       "scale": 132.77948,
       "materials": [
         "paint"
@@ -135,14 +591,14 @@
         "height": null
       }
     },
-    "bytes": 437928,
+    "bytes": 429000,
     "render": {
       "triangles": 58199,
       "materials": [
         "paint"
       ],
       "length": 5.096,
-      "width": 2.484,
+      "width": 2.483,
       "height": 1.543,
       "minY": 0,
       "center": [

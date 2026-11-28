@@ -1,6 +1,6 @@
 // Source car model -> twin/cars/<model>.glb, ready for the twin scene.
 //
-//   node scripts/prep-car.mjs <model> [--no-ktx] [--keep-work]
+//   node scripts/prep-car.mjs <model> [--no-ktx] [--keep-work] [--budget=N]
 //
 // Output contract (what twin-scene can rely on):
 //   - meters, Y up, nose along +Z, footprint centered on x = z = 0, tires touching y = 0
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { Primitive } from '@gltf-transform/core';
 import { KHRMaterialsClearcoat } from '@gltf-transform/extensions';
 import {
-  convertPrimitiveToTriangles, dequantize, joinPrimitives, meshopt, normals, prune, simplifyPrimitive,
+  compactPrimitive, convertPrimitiveToTriangles, dequantize, joinPrimitives, meshopt, normals, prune,
   transformPrimitive, weld,
 } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
@@ -35,9 +35,13 @@ const recipe = CARS[id];
 if (!recipe) die(`unknown model "${id}". Known: ${Object.keys(CARS).join(', ')}`);
 const SRC_DIR = join(ROOT, 'source', id);
 
-const BUDGET = recipe.budget ?? 150_000;
+const budgetArg = args.find((a) => a.startsWith('--budget='));
+const BUDGET = budgetArg ? Number(budgetArg.split('=')[1]) : recipe.budget ?? 150_000;
 const MAX_BYTES = 8 * 1024 * 1024;
 const WHEELS = ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'];
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const SRGB = Float32Array.from({ length: 256 }, (_, i) => (i / 255 <= 0.04045 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4));
+const textureCache = new Map();
 const WORK = join(ROOT, '.work');
 mkdirSync(WORK, { recursive: true });
 const log = (...m) => console.log(`[${id}]`, ...m);
@@ -98,7 +102,12 @@ if (removed.size) log('removed:', [...removed].join(', '));
 
 function assignRole(path, matName) {
   const names = [...path].reverse().filter(Boolean);
-  for (const [re, role] of recipe.nodeRoles ?? []) if (names.some((n) => re.test(n))) return role;
+  // nodeRoles: [regex, role, materialRegex?]; regex is tried on each node name and on the full path.
+  const full = path.filter(Boolean).join('/');
+  for (const [re, role, matRe] of recipe.nodeRoles ?? []) {
+    if (matRe && !matRe.test(matName)) continue;
+    if (re.test(full) || names.some((n) => re.test(n))) return role;
+  }
   for (const [re, role] of recipe.roles ?? []) if (re.test(matName)) return role;
   for (const [re, role] of recipe.roles ?? []) if (names.some((n) => re.test(n))) return role;
   return recipe.fallbackRole;
@@ -122,46 +131,113 @@ const center = [(carB.min[0] + carB.max[0]) / 2, (carB.min[2] + carB.max[2]) / 2
 const lengthRaw = carB.max[2] - carB.min[2];
 if (carB.max[0] - carB.min[0] > lengthRaw) log('warn: model is wider than it is long; check recipe.axes.nose');
 
-// Wheels: group matching parts (not calipers) by quadrant.
-const wheelParts = Object.fromEntries(WHEELS.map((w) => [w, []]));
-if (recipe.wheels) {
-  for (const inst of instances) {
-    if (inst.role === 'caliper' || inst.role === 'interior') continue;
-    if (!inst.path.some((n) => n && recipe.wheels.test(n))) continue;
-    const cx = (inst.bounds.min[0] + inst.bounds.max[0]) / 2 - center[0];
-    const cz = (inst.bounds.min[2] + inst.bounds.max[2]) / 2 - center[1];
-    inst.wheel = `wheel_${cz > 0 ? 'f' : 'r'}${cx > 0 ? 'l' : 'r'}`; // +X is the car's left
-    wheelParts[inst.wheel].push(inst);
-  }
-  const missing = WHEELS.filter((w) => !wheelParts[w].length);
-  if (missing.length) die(`wheels regex matched nothing for ${missing.join(', ')}`);
-} else {
-  log('warn: no wheels regex in recipe; wheels stay part of the body');
-}
-const wheelInsts = instances.filter((i) => i.wheel);
-const groundY = (wheelInsts.length ? unionBounds(wheelInsts.map((i) => i.bounds)) : carB).min[1];
-
 // Scale to the official length.
 const s = recipe.spec.length / lengthRaw;
-const toCar = mul(translation([-s * center[0], -s * groundY, -s * center[1]]), mul(scaling(s), R));
-const wheelCenter = {};
-for (const w of WHEELS) {
-  if (!wheelParts[w].length) continue;
-  const b = unionBounds(wheelParts[w].map((i) => i.bounds));
-  wheelCenter[w] = [0, 1, 2].map((k) => ((b.min[k] + b.max[k]) / 2 - [center[0], groundY, center[1]][k]) * s);
-}
+const toCar = mul(translation([-s * center[0], 0, -s * center[1]]), mul(scaling(s), R));
 log(`scale ${s.toFixed(5)} (raw length ${lengthRaw.toFixed(4)} -> ${recipe.spec.length} m)`);
 
+// Wheel parts are matched by node or material name; calipers and interior never spin.
+const isWheelPart = (inst) => !!recipe.wheels && !['caliper', 'interior'].includes(inst.role)
+  && (inst.path.some((n) => n && recipe.wheels.test(n)) || recipe.wheels.test(inst.srcMat?.getName() ?? ''));
+if (!recipe.wheels) log('warn: no wheels regex in recipe; wheels stay part of the body');
+if (instances.some((i) => i.role === 'wheel' && !isWheelPart(i))) die('role "wheel" used outside the wheels regex');
+
 // --- 4. Role materials ------------------------------------------------------------------------------
+// Pseudo-roles: 'light' is split front/back into headlight/taillight, 'wheel' into tire/rim by radius.
+const PSEUDO = { headlight: 'light', taillight: 'light', tire: 'wheel', rim: 'wheel' };
 const clearcoatExt = doc.createExtension(KHRMaterialsClearcoat);
 const roleMats = {};
 for (const role of ROLE_NAMES) {
-  const members = instances.filter((i) => i.role === role);
+  const members = instances.filter((i) => i.role === role || i.role === PSEUDO[role]);
   if (!members.length) continue;
   roleMats[role] = await makeRoleMaterial(role, members);
 }
 
-// --- 5. Bake transforms, rebuild hierarchy, join per role -------------------------------------------
+// --- 5. Bake transforms, split wheels and lights, join per role ---------------------------------------
+// Every primitive is baked into car space, then wheel parts are split per triangle by quadrant
+// (sources often put two or four wheels in one mesh) and lights per triangle by front/back.
+let pieces = [];
+for (const inst of instances) {
+  const p = bakePrimitive(inst.prim);
+  if (!p) continue;
+  transformPrimitive(p, mul(toCar, inst.world));
+  const base = { srcMat: inst.srcMat, name: inst.path.filter(Boolean).at(-1) };
+  if (isWheelPart(inst)) {
+    // +X is the car's left, +Z the front.
+    splitPrimitive(p, (c) => (c[2] > 0 ? 0 : 2) + (c[0] > 0 ? 0 : 1))
+      .forEach((q, k) => q && pieces.push({ ...base, prim: q, target: WHEELS[k], role: inst.role }));
+  } else if (inst.role === 'light') {
+    splitPrimitive(p, (c) => (c[2] > 0 ? 0 : 1))
+      .forEach((q, k) => q && pieces.push({ ...base, prim: q, target: 'body', role: k ? 'taillight' : 'headlight' }));
+  } else {
+    pieces.push({ ...base, prim: p, target: 'body', role: inst.role });
+  }
+}
+const wheelCenter = {};
+const wheelPieces = pieces.filter((pc) => pc.target !== 'body');
+for (const w of WHEELS) {
+  const mine = wheelPieces.filter((pc) => pc.target === w);
+  if (!mine.length) { if (recipe.wheels) die(`wheels regex found nothing for ${w}`); continue; }
+  const b = unionBounds(mine.map((pc) => primBounds(pc.prim, IDENTITY)));
+  wheelCenter[w] = [0, 1, 2].map((k) => (b.min[k] + b.max[k]) / 2);
+}
+const groundY = unionBounds((wheelPieces.length ? wheelPieces : pieces).map((pc) => primBounds(pc.prim, IDENTITY))).min[1];
+for (const pc of pieces) {
+  const off = pc.target === 'body' ? [0, -groundY, 0] : wheelCenter[pc.target].map((v) => -v);
+  transformPrimitive(pc.prim, translation(off));
+}
+for (const w of Object.keys(wheelCenter)) wheelCenter[w][1] -= groundY;
+// Tire vs rim for 'wheel' parts: by distance from the axle (local X axis).
+const tireRatio = recipe.tireRatio ?? 0.8;
+pieces = pieces.flatMap((pc) => {
+  if (pc.role !== 'wheel') return [pc];
+  const radius = wheelCenter[pc.target][1];
+  return splitPrimitive(pc.prim, (c) => (Math.hypot(c[1], c[2]) > tireRatio * radius ? 0 : 1))
+    .map((q, k) => q && { ...pc, prim: q, role: k ? 'rim' : 'tire' }).filter(Boolean);
+});
+// Measured size (car space). Width is taken below the beltline (60% of the height) so mirrors,
+// which often sit inside shared meshes, never count; the specs are quoted without mirrors.
+const pieceBounds = (pc) => {
+  const b = primBounds(pc.prim, IDENTITY);
+  const o = pc.target === 'body' ? [0, 0, 0] : wheelCenter[pc.target];
+  return { min: b.min.map((v, k) => v + o[k]), max: b.max.map((v, k) => v + o[k]) };
+};
+function measure() {
+  const all = unionBounds(pieces.map(pieceBounds));
+  const cut = 0.6 * all.max[1];
+  let lo = Infinity, hi = -Infinity;
+  for (const pc of pieces) {
+    const o = pc.target === 'body' ? [0, 0, 0] : wheelCenter[pc.target];
+    const pos = pc.prim.getAttribute('POSITION').getArray();
+    for (let i = 0; i < pos.length; i += 3) if (pos[i + 1] + o[1] < cut) { lo = Math.min(lo, pos[i] + o[0]); hi = Math.max(hi, pos[i] + o[0]); }
+  }
+  return { all, length: all.max[2] - all.min[2], width: all.max[0] - all.min[0], widthNoMirrors: hi - lo, height: all.max[1] };
+}
+let m0 = measure();
+// Optional: a source whose proportions are off can be fitted to the spec width and height.
+// The body scales non-uniformly; wheels scale evenly in Y and Z so they stay round.
+const fit = { x: 1, y: 1 };
+if (recipe.fit) {
+  if (recipe.fit.width) fit.x = recipe.spec.width / m0.widthNoMirrors;
+  if (recipe.fit.height) fit.y = recipe.spec.height / m0.height;
+  log(`fit to spec: width x${fit.x.toFixed(4)}, height x${fit.y.toFixed(4)}`);
+  for (const pc of pieces) {
+    const sc = pc.target === 'body' ? [fit.x, fit.y, 1] : [fit.x, fit.y, fit.y];
+    transformPrimitive(pc.prim, [sc[0], 0, 0, 0, 0, sc[1], 0, 0, 0, 0, sc[2], 0, 0, 0, 0, 1]);
+  }
+  for (const w of Object.keys(wheelCenter)) wheelCenter[w] = [wheelCenter[w][0] * fit.x, wheelCenter[w][1] * fit.y, wheelCenter[w][2]];
+}
+const m1 = measure();
+const final = m1.all;
+if (process.env.DEBUG_EXTENTS) {
+  for (const [label, k, sign] of [['widest +x', 0, 1], ['highest', 1, 1], ['lowest', 1, -1], ['front', 2, 1], ['rear', 2, -1]]) {
+    const top = pieces.map((pc) => ({ pc, v: sign > 0 ? pieceBounds(pc).max[k] : -pieceBounds(pc).min[k] })).sort((a, b) => b.v - a.v).slice(0, 4);
+    log(label, top.map(({ pc, v }) => `${(sign * v).toFixed(3)} ${pc.role}/${pc.srcMat?.getName()}@${pc.name}`).join(' | '));
+  }
+}
+
+// Every source node goes; prune() alone keeps detached subtrees (and their meshes) alive.
+const oldNodes = root.listNodes();
 const car = doc.createNode(id);
 const bodyNode = doc.createNode('body').setMesh(doc.createMesh('body'));
 car.addChild(bodyNode);
@@ -173,17 +249,13 @@ for (const w of WHEELS) {
   car.addChild(doc.createNode(w).setTranslation(wheelCenter[w]).addChild(geo));
 }
 const groups = new Map();
-for (const inst of instances) {
-  const { mat, keepUV, vertexColor } = roleMats[inst.role];
-  const p = bakePrimitive(inst.prim, keepUV);
-  if (!p) continue;
-  const local = inst.wheel ? mul(translation(wheelCenter[inst.wheel].map((v) => -v)), toCar) : toCar;
-  transformPrimitive(p, mul(local, inst.world));
-  if (vertexColor) setColor(p, vertexColor.get(inst.srcMat));
-  p.setMaterial(mat);
-  const key = `${inst.wheel ?? 'body'}|${inst.role}`;
+for (const pc of pieces) {
+  const rm = roleMats[pc.role];
+  await finishAttributes(pc, rm);
+  pc.prim.setMaterial(rm.mat);
+  const key = `${pc.target}|${pc.role}`;
   if (!groups.has(key)) groups.set(key, []);
-  groups.get(key).push(p);
+  groups.get(key).push(pc.prim);
 }
 for (const [key, prims] of groups) {
   const [target] = key.split('|');
@@ -192,6 +264,7 @@ for (const [key, prims] of groups) {
   targets[target].getMesh().addPrimitive(joined);
 }
 for (const n of scene.listChildren()) scene.removeChild(n);
+for (const n of oldNodes) n.dispose();
 scene.addChild(car);
 for (const sc of root.listScenes()) if (sc !== scene) sc.dispose();
 root.setDefaultScene(scene);
@@ -207,6 +280,11 @@ await doc.transform(prune({ keepExtras: true }), weld());
 await MeshoptSimplifier.ready;
 simplifyToBudget();
 const outTris = countSceneTris(scene);
+{
+  const per = {};
+  for (const m of root.listMeshes()) for (const p of m.listPrimitives()) per[p.getMaterial().getName()] = (per[p.getMaterial().getName()] ?? 0) + triCount(p);
+  log('triangles by role:', Object.entries(per).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(', '));
+}
 log(`triangles: ${sourceTris} -> ${outTris} (budget ${BUDGET})`);
 
 // --- 7. Textures (max 2048, KTX2) and geometry compression ---------------------------------------------
@@ -237,14 +315,7 @@ if (!KEEP_WORK) rmSync(WORK, { recursive: true, force: true });
 
 // --- 8. Measure and record ---------------------------------------------------------------------------
 const bytes = statSync(outPath).size;
-const final = unionBounds(instances.map((i) => ({ min: i.bounds.min, max: i.bounds.max })));
-const noMirror = recipe.mirrors ? unionBounds(instances.filter((i) => !i.path.some((n) => n && recipe.mirrors.test(n))).map((i) => i.bounds)) : final;
-const measured = {
-  length: round((final.max[2] - final.min[2]) * s),
-  width: round((final.max[0] - final.min[0]) * s),
-  widthNoMirrors: round((noMirror.max[0] - noMirror.min[0]) * s),
-  height: round((final.max[1] - groundY) * s),
-};
+const measured = { length: round(m1.length), width: round(m1.width), widthNoMirrors: round(m1.widthNoMirrors), height: round(m1.height) };
 const pct = (a, b) => (b ? round(((a - b) / b) * 100, 2) : null);
 const entry = {
   source: recipe.source, sourceTriangles: sourceTris, spec: recipe.spec,
@@ -252,6 +323,7 @@ const entry = {
     triangles: outTris, bytes, scale: round(s, 5),
     materials: outDoc.getRoot().listMaterials().map((m) => m.getName()),
     wheels: WHEELS.filter((w) => wheelCenter[w]),
+    ...(recipe.fit ? { fit: { width: round(fit.x, 4), height: round(fit.y, 4), before: { width: round(m0.widthNoMirrors), height: round(m0.height) } } } : {}),
     measured,
     deltaPct: { length: pct(measured.length, recipe.spec.length), width: pct(measured.widthNoMirrors, recipe.spec.width), height: pct(measured.height, recipe.spec.height) },
   },
@@ -283,30 +355,32 @@ async function makeRoleMaterial(role, members) {
   const textured = ['tire', 'rim', 'trim', 'interior', 'headlight', 'taillight', 'chrome'].includes(role)
     || (role === 'badge' && recipe.badges === 'keep');
   let keepUV = false;
-  let vertexColor = null;
+  let vertexColor = false;
   const weighted = (fn) => { let t = 0, w = 0; for (const [m, n] of byMat) { t += fn(m) * n; w += n; } return t / w; };
 
   if (textured && sameTextures && dominant) {
+    // One source look (or several sharing the same textures): keep its textures.
     copyPBR(mat, dominant);
     keepUV = [mat.getBaseColorTexture(), mat.getNormalTexture(), mat.getMetallicRoughnessTexture(), mat.getOcclusionTexture(), mat.getEmissiveTexture()].some(Boolean);
-  } else if (srcMats.length > 1) {
-    // Mixed members: keep each member's look as a per-vertex color, average the rest.
-    vertexColor = new Map();
-    for (const m of srcMats) vertexColor.set(m, await averageColor(m));
+  } else if (srcMats.length > 1 || dominant?.getBaseColorTexture()) {
+    // Mixed members or texture atlases: bake each part's color (sampled from its own texture) into
+    // vertex colors so merging keeps the look; metal/rough are averaged by triangle count.
+    vertexColor = true;
     mat.setBaseColorFactor([1, 1, 1, 1]);
     mat.setMetallicFactor(weighted((m) => m?.getMetallicFactor() ?? 0));
     mat.setRoughnessFactor(weighted((m) => m?.getRoughnessFactor() ?? 0.5));
   } else if (dominant) {
-    mat.setBaseColorFactor([...(await averageColor(dominant)), 1]);
+    mat.setBaseColorFactor([...dominant.getBaseColorFactor().slice(0, 3), 1]);
     mat.setMetallicFactor(dominant.getMetallicFactor());
     mat.setRoughnessFactor(dominant.getRoughnessFactor());
   }
+  const srcAlpha = dominant?.getAlphaMode();
 
   const lin = (hex) => hexToLinear(hex);
+  const plain = () => { vertexColor = false; keepUV = false; clearTextures(mat); };
   switch (role) {
     case 'paint': {
-      vertexColor = null; keepUV = false;
-      clearTextures(mat);
+      plain();
       // color 'source' keeps the source model's paint until the owner's color is known.
       const fromSource = recipe.paint.color === 'source';
       const color = fromSource ? await averageColor(dominant) : lin(recipe.paint.color);
@@ -317,16 +391,16 @@ async function makeRoleMaterial(role, members) {
       break;
     }
     case 'glass':
-      vertexColor = null; keepUV = false; clearTextures(mat);
+      plain();
       mat.setBaseColorFactor([0.02, 0.025, 0.03, 0.45]).setMetallicFactor(0).setRoughnessFactor(0.02)
         .setAlphaMode('BLEND').setDoubleSided(true);
       break;
     case 'chrome':
-      if (!keepUV) { vertexColor = null; mat.setBaseColorFactor([0.92, 0.92, 0.94, 1]); }
+      if (!keepUV) { plain(); mat.setBaseColorFactor([0.92, 0.92, 0.94, 1]); }
       mat.setMetallicFactor(1).setRoughnessFactor(0.08);
       break;
     case 'caliper':
-      vertexColor = null; keepUV = false; clearTextures(mat);
+      plain();
       // No caliper color in the recipe keeps the source model's caliper color.
       mat.setBaseColorFactor([...(recipe.caliper ? lin(recipe.caliper) : await averageColor(dominant)), 1])
         .setMetallicFactor(0.1).setRoughnessFactor(0.35);
@@ -338,23 +412,29 @@ async function makeRoleMaterial(role, members) {
       // Lit look: emissive * emissiveIntensity. Strong reds wash out to orange under ACES, so tails stay lower.
       mat.setExtras(role === 'headlight'
         ? { role, emissive: [1, 0.93, 0.82], emissiveIntensity: 5 }
-        : { role, emissive: [1, 0.02, 0.01], emissiveIntensity: 1.6 });
+        : { role, emissive: [1, 0.005, 0.002], emissiveIntensity: 1.0 });
       break;
     case 'tire':
-      if (!keepUV && !vertexColor) mat.setBaseColorFactor([0.025, 0.025, 0.027, 1]);
-      mat.setMetallicFactor(0).setRoughnessFactor(Math.max(0.75, mat.getRoughnessFactor()));
+      // Tires are plain black rubber: drop color textures (game sidewall branding) but keep the normal map.
+      vertexColor = false;
+      mat.setBaseColorTexture(null).setMetallicRoughnessTexture(null).setOcclusionTexture(null);
+      keepUV = !!mat.getNormalTexture();
+      mat.setBaseColorFactor([0.025, 0.025, 0.027, 1]).setMetallicFactor(0).setRoughnessFactor(0.85);
       break;
     case 'badge':
-      if (recipe.badges !== 'keep') {
-        vertexColor = null; keepUV = false; clearTextures(mat);
-        mat.setBaseColorFactor([0.85, 0.85, 0.87, 1]).setMetallicFactor(1).setRoughnessFactor(0.2);
-      }
+      if (recipe.badges !== 'keep') { plain(); mat.setBaseColorFactor([0.85, 0.85, 0.87, 1]).setMetallicFactor(1).setRoughnessFactor(0.2); }
       break;
     default:
       break;
   }
   if (role !== 'headlight' && role !== 'taillight') { mat.setEmissiveFactor([0, 0, 0]); mat.setEmissiveTexture(null); }
-  if (role !== 'glass' && mat.getAlphaMode() === 'BLEND' && !keepUV) mat.setAlphaMode('OPAQUE');
+  if (role !== 'glass') {
+    // Cutouts (grilles, labels) stay as alpha masks; nothing else is transparent.
+    const cutout = keepUV && mat.getBaseColorTexture() && (srcAlpha === 'BLEND' || srcAlpha === 'MASK');
+    mat.setAlphaMode(cutout ? 'MASK' : 'OPAQUE');
+    if (cutout) mat.setAlphaCutoff(0.5);
+    else { const f = mat.getBaseColorFactor(); mat.setBaseColorFactor([f[0], f[1], f[2], 1]); }
+  }
   if (!mat.getExtras().role) mat.setExtras({ role });
   return { mat, keepUV, vertexColor };
 }
@@ -390,21 +470,19 @@ async function averageColor(mat) {
   } catch { return f.slice(0, 3); }
 }
 
-function bakePrimitive(src, keepUV) {
+function bakePrimitive(src) {
   // Every accessor is cloned first: sources often share vertex streams between instances.
+  // UVs ride along until finishAttributes() decides per role whether they stay.
   const mode = src.getMode();
   const triLike = [Primitive.Mode.TRIANGLES, Primitive.Mode.TRIANGLE_STRIP, Primitive.Mode.TRIANGLE_FAN];
   if (!triLike.includes(mode)) return null;
   const p = src.clone();
   for (const t of p.listTargets()) p.removeTarget(t);
   for (const sem of p.listSemantics()) {
-    const keep = sem === 'POSITION' || sem === 'NORMAL' || (keepUV && sem === 'TEXCOORD_0');
+    const keep = ['POSITION', 'NORMAL', 'TEXCOORD_0', 'TEXCOORD_1'].includes(sem);
     p.setAttribute(sem, keep ? p.getAttribute(sem).clone() : null);
   }
   const count = p.getAttribute('POSITION').getCount();
-  if (keepUV && !p.getAttribute('TEXCOORD_0')) {
-    p.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(count * 2)).setBuffer(root.listBuffers()[0]));
-  }
   const idx = p.getIndices();
   if (idx) p.setIndices(idx.clone());
   else p.setIndices(doc.createAccessor().setType('SCALAR').setArray(Uint32Array.from({ length: count }, (_, i) => i)).setBuffer(root.listBuffers()[0]));
@@ -412,45 +490,145 @@ function bakePrimitive(src, keepUV) {
   return p;
 }
 
-function setColor(p, rgb) {
+// Split a primitive per triangle by classify(centroid) -> class index. Returns an array by class
+// (null where empty); the input is reused when everything lands in one class.
+function splitPrimitive(p, classify) {
+  const pos = p.getAttribute('POSITION').getArray();
+  const idx = p.getIndices().getArray();
+  const lists = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const c = [0, 1, 2].map((k) => (pos[idx[t] * 3 + k] + pos[idx[t + 1] * 3 + k] + pos[idx[t + 2] * 3 + k]) / 3);
+    const cls = classify(c);
+    (lists[cls] ??= []).push(idx[t], idx[t + 1], idx[t + 2]);
+  }
+  const used = lists.map((l, i) => (l ? i : -1)).filter((i) => i >= 0);
+  const out = Array.from({ length: lists.length }, () => null);
+  if (used.length === 1) { out[used[0]] = p; return out; }
+  for (const i of used) {
+    const q = p.clone();
+    q.setIndices(doc.createAccessor().setType('SCALAR').setArray(Uint32Array.from(lists[i])).setBuffer(root.listBuffers()[0]));
+    out[i] = compactPrimitive(q);
+  }
+  p.dispose();
+  return out;
+}
+
+// Make a piece's attributes match its role material: UV0 only if textured, COLOR_0 only if baked.
+async function finishAttributes(pc, rm) {
+  const p = pc.prim;
   const n = p.getAttribute('POSITION').getCount();
-  const arr = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) arr.set(rgb, i * 3);
-  p.setAttribute('COLOR_0', doc.createAccessor().setType('VEC3').setArray(arr).setBuffer(root.listBuffers()[0]));
+  if (rm.vertexColor) {
+    const colors = new Float32Array(n * 3);
+    const m = pc.srcMat;
+    const f = m ? m.getBaseColorFactor() : [0.5, 0.5, 0.5, 1];
+    const info = m?.getBaseColorTextureInfo();
+    const img = m?.getBaseColorTexture() ? await decodeTexture(m.getBaseColorTexture()) : null;
+    const uv = img ? p.getAttribute(`TEXCOORD_${info.getTexCoord()}`) : null;
+    const tt = info?.getExtension('KHR_texture_transform');
+    const [ox, oy] = tt?.getOffset() ?? [0, 0], [sx, sy] = tt?.getScale() ?? [1, 1], rot = tt?.getRotation() ?? 0;
+    const cr = Math.cos(rot), sr = Math.sin(rot);
+    const e = [0, 0];
+    for (let i = 0; i < n; i++) {
+      let rgb = [1, 1, 1];
+      if (uv) {
+        uv.getElement(i, e);
+        const u0 = e[0] * sx, v0 = e[1] * sy;
+        rgb = sampleTexture(img, ox + cr * u0 + sr * v0, oy - sr * u0 + cr * v0);
+      }
+      colors[i * 3] = f[0] * rgb[0]; colors[i * 3 + 1] = f[1] * rgb[1]; colors[i * 3 + 2] = f[2] * rgb[2];
+    }
+    p.setAttribute('COLOR_0', doc.createAccessor().setType('VEC3').setArray(colors).setBuffer(root.listBuffers()[0]));
+  }
+  if (!rm.keepUV) p.setAttribute('TEXCOORD_0', null);
+  else if (!p.getAttribute('TEXCOORD_0')) p.setAttribute('TEXCOORD_0', doc.createAccessor().setType('VEC2').setArray(new Float32Array(n * 2)).setBuffer(root.listBuffers()[0]));
+  p.setAttribute('TEXCOORD_1', null);
+}
+
+async function decodeTexture(tex) {
+  if (!textureCache.has(tex)) {
+    textureCache.set(tex, (async () => {
+      try {
+        const { data, info } = await sharp(Buffer.from(tex.getImage())).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+        return { data, w: info.width, h: info.height, ch: info.channels };
+      } catch { return null; }
+    })());
+  }
+  return textureCache.get(tex);
+}
+function sampleTexture(img, u, v) {
+  if (!img) return [1, 1, 1];
+  // Bilinear, repeat wrap, linear output.
+  const x = (u - Math.floor(u)) * img.w - 0.5, y = (v - Math.floor(v)) * img.h - 0.5;
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+  const px = (xx, yy) => (((yy % img.h) + img.h) % img.h * img.w + (((xx % img.w) + img.w) % img.w)) * img.ch;
+  const out = [0, 0, 0];
+  for (const [dx, dy, wgt] of [[0, 0, (1 - fx) * (1 - fy)], [1, 0, fx * (1 - fy)], [0, 1, (1 - fx) * fy], [1, 1, fx * fy]]) {
+    const o = px(x0 + dx, y0 + dy);
+    for (let k = 0; k < 3; k++) out[k] += SRGB[img.data[o + k]] * wgt;
+  }
+  return out;
 }
 
 function simplifyToBudget() {
   // Spend reduction where it shows least: interior first, paint and glass last.
   // lockBorder keeps open edges (panel gaps, glass outlines, silhouettes) in place.
-  const weight = { interior: 0.25, trim: 0.5, tire: 0.6, rim: 0.7, caliper: 0.7, chrome: 0.8, badge: 0.5, headlight: 0.9, taillight: 0.9, glass: 1, paint: 1 };
+  // ratio = min(1, k * weight): with typical k ~0.3-0.5, paint and glass stay whole (reflections on
+  // a decimated body look mottled), lights lose a little, interior and trim take most of the cut.
+  const weight = { interior: 0.15, trim: 0.6, badge: 0.6, tire: 0.2, rim: 0.6, caliper: 1, chrome: 1.5, headlight: 2, taillight: 2, glass: 3, paint: 4 };
   const prims = [];
   for (const mesh of root.listMeshes()) for (const p of mesh.listPrimitives()) prims.push(p);
   const roleOf = (p) => p.getMaterial()?.getName();
   let total = prims.reduce((a, p) => a + triCount(p), 0);
-  if (total <= BUDGET) return;
-  // Water-fill: ratio_role = min(1, k * weight); find k so the sum hits the budget.
-  const tris = prims.map(triCount);
-  let lo = 0, hi = 4;
-  for (let it = 0; it < 40; it++) {
-    const k = (lo + hi) / 2;
-    const sum = prims.reduce((a, p, i) => a + tris[i] * Math.min(1, k * (weight[roleOf(p)] ?? 0.6)), 0);
-    if (sum > BUDGET * 0.97) hi = k; else lo = k;
-  }
   const errors = [0.0005, 0.001, 0.002, 0.004, 0.008, 0.015, 0.03];
-  for (let pass = 0; pass < 2 && total > BUDGET; pass++) {
+  // Paint and glass never take more than ~2 mm per meter of mesh radius: past that, reflections show
+  // dents. Whatever they can't give up, the other roles absorb in the next pass. Only the last pass
+  // relaxes this, if the budget can't be met otherwise.
+  const SMOOTH = ['paint', 'glass'];
+  // Each pass water-fills the budget over the current counts: ratio = min(1, k * weight).
+  // Pass 1 locks all open borders; passes 2-3 unlock all but paint and glass; pass 4 unlocks everything.
+  for (let pass = 0; pass < 4 && total > BUDGET; pass++) {
+    const maxError = (p) => (SMOOTH.includes(roleOf(p)) && pass < 3 ? 0.002 : 0.03);
+    const stuck = (p) => SMOOTH.includes(roleOf(p)) && pass > 0 && pass < 3; // already at its error cap
+    const tris = prims.map(triCount);
+    // Per-wheel floors keep tires round (and touching the ground) however small k gets.
+    const FLOOR = { tire: 2000, rim: 2500, caliper: 400 };
+    const ratioOf = (p, k, t) => (stuck(p) ? 1 : Math.max(Math.min(1, k * (weight[roleOf(p)] ?? 0.6)), Math.min(1, (FLOOR[roleOf(p)] ?? 0) / t)));
+    let lo = 0, hi = 50;
+    for (let it = 0; it < 50; it++) {
+      const k = (lo + hi) / 2;
+      const sum = prims.reduce((a, p, i) => a + tris[i] * ratioOf(p, k, tris[i]), 0);
+      if (sum > BUDGET * 0.97) hi = k; else lo = k;
+    }
+    if (pass === 3) log('warn: budget needs paint/glass simplified past the smooth limit');
     prims.forEach((p, i) => {
-      const ratio = Math.min(1, lo * (weight[roleOf(p)] ?? 0.6)) * (pass ? 0.85 : 1);
-      if (ratio >= 0.999) return;
-      const target = tris[i] * ratio;
-      const lockBorder = pass === 0 || ['paint', 'glass'].includes(roleOf(p));
-      for (const error of errors) {
-        simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio, error, lockBorder });
+      const target = tris[i] * ratioOf(p, lo, tris[i]);
+      if (target >= tris[i] * 0.999) return;
+      const lockBorder = pass === 0 || (pass < 3 && SMOOTH.includes(roleOf(p)));
+      for (const error of errors.filter((e) => e <= maxError(p))) {
+        // simplifyPrimitive's ratio is relative to the current count, so aim at the absolute target.
+        const ratio = Math.min(1, target / triCount(p));
+        simplifyWithNormals(p, ratio, error, lockBorder, SMOOTH.includes(roleOf(p)));
         if (triCount(p) <= target * 1.05) break;
       }
     });
     total = prims.reduce((a, p) => a + triCount(p), 0);
     log(`simplify pass ${pass + 1}: ${total} triangles`);
   }
+}
+
+// meshopt simplification that also weighs vertex normals, so shading on curved panels survives
+// (position-only simplification leaves long triangles whose normals read as dents in reflections).
+function simplifyWithNormals(p, ratio, error, lockBorder, smooth) {
+  const indices = Uint32Array.from(p.getIndices().getArray());
+  const pos = p.getAttribute('POSITION').getArray();
+  const nrm = p.getAttribute('NORMAL')?.getArray() ?? new Float32Array(pos.length);
+  const target = Math.floor((indices.length / 3) * ratio) * 3;
+  const flags = [...(lockBorder ? ['LockBorder'] : []), ...(smooth ? ['RegularizeLight'] : [])];
+  const w = smooth ? 1 : 0.3;
+  const [out] = MeshoptSimplifier.simplifyWithAttributes(indices, Float32Array.from(pos), 3, Float32Array.from(nrm), 3, [w, w, w], null, target, error, flags);
+  if (out.length === indices.length) return;
+  p.setIndices(doc.createAccessor().setType('SCALAR').setArray(Uint32Array.from(out)).setBuffer(root.listBuffers()[0]));
+  compactPrimitive(p);
 }
 
 async function resizeTextures(max) {

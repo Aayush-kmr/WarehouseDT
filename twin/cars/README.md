@@ -1,6 +1,19 @@
 # twin/cars
 
-The four cars in the warehouse, as `twin/cars/<model>.glb`, ready for the twin scene: true to scale, at most 150k triangles and 8 MB each, with materials the scene can animate. This folder has its own `package.json`. Bought source files go in `source/<model>/`, which git ignores.
+The four cars in the warehouse, as `twin/cars/<model>.glb`, ready for the twin scene: true to scale, at most 150k triangles and 8 MB each, with materials the scene can animate. This folder has its own `package.json`. Downloaded source files go in `source/<model>/`, which git ignores.
+
+## Results
+
+From `shots/stats.json` (the render numbers are measured by three.js on the final `.glb`):
+
+| Model id | Triangles | Size | Length (spec) | Width w/o mirrors (spec) | Height (spec) | Shots |
+| --- | --- | --- | --- | --- | --- | --- |
+| `bmw_m5` | 145,493 | 1.34 MB | 5.096 (5.096) | 1.993 (1.970), +1.2% | 1.531 (1.510), +1.4% | `shots/bmw_m5__*` |
+| `bmw_x5` | 145,498 | 1.58 MB | 4.935 (4.935) | 1.995 (2.004), -0.5% | 1.751 (1.765), -0.8% | `shots/bmw_x5__*` |
+| `porsche_taycan` | 145,881 | 1.10 MB | 4.961 (4.962) | 1.966 (1.966), fitted | 1.378 (1.378), fitted | `shots/porsche_taycan__*` |
+| `lamborghini_revuelto` | 148,653 | 1.64 MB | 4.938 (4.947), -0.2% | 2.032 (2.033) | 1.13 (1.16), -2.6% | `shots/lamborghini_revuelto__*` |
+
+All four have every role material except `chrome` on the BMWs (their sources have no separate chrome parts), all four `wheel_*` pivots within 8 mm of the wheel center, and tires within 3 mm of y = 0. The Taycan source (a free, older-generation model) is about 7% too wide and 5% too tall for its length, so its recipe fits the body to the Porsche width and height; the wheels stay round.
 
 ```bash
 npm install && npm run setup             # deps, local KTX tool (.tools/), headless Chrome
@@ -22,21 +35,23 @@ npm run viewer                           # http://localhost:5180/viewer/?model=b
 
 ## Pipeline (`scripts/prep-car.mjs`)
 
-Each car has a recipe in `scripts/cars.config.mjs`: the source file, official specs, source axes, junk to remove, regex rules that map source materials and nodes to the roles above, a wheel regex, paint and caliper colors, and the badge policy. Steps:
+Each car has a recipe in `scripts/cars.config.mjs`: official specs, source axes, junk to remove, regex rules that map source materials and nodes (or node + material) to the roles above, a wheel regex, paint and caliper colors, and the badge policy. The source file is found automatically in `source/<model>/` (a Sketchfab zip is unpacked). Two pseudo-roles help with game exports: `light` is split per triangle into `headlight` (front half) and `taillight` (rear half), and `wheel` is split into `tire` and `rim` by distance from the axle. Steps:
 
 1. Load the source. FBX, OBJ and .blend go through Blender headless (`scripts/blender/to-glb.py`), which can also run a per-car fix script, for example to split light meshes out of the body.
 2. Orient the model to Y up with the nose at +Z, center the footprint, and put the lowest tire point at y = 0.
-3. Scale uniformly to the official overall length, then report width (without mirrors) and height against spec. Anything more than 3% off is flagged.
+3. Scale uniformly to the official overall length, then report width and height against spec. Width is measured below the beltline (60% of the height), so mirrors never count even when they sit inside shared meshes. Anything more than 3% off is flagged. A recipe can opt in to `fit` the body to the spec width and height when the source's proportions are wrong (the Taycan).
 4. Remove junk: nodes the recipe lists (engine, LODs, plates, props), default patterns (`LOD1`, `shadow`, `ground`, `backdrop`, `studio`, `turntable`), flat ground planes found by shape, and cameras, lights and animations.
-5. Build one material per role. Paint, glass, caliper and lights are rebuilt from the values above. Other roles keep the source textures when every merged part shares them. Otherwise each part's average color goes into vertex colors, so merging doesn't flatten the look. Textures on a second UV set (usually baked AO) are dropped.
-6. Bake transforms into the geometry and merge per role, so each wheel and the body end up with about one draw call per material. The wheel parts in each corner become `wheel_xx`.
-7. Simplify with meshoptimizer to the budget. Interior is cut hardest; paint and glass are cut least. Open borders (panel gaps, glass edges, silhouettes) are locked, and the original vertex normals are kept, so reflections on the body stay smooth.
+5. Build one material per role. Paint, glass, caliper, tires (plain black rubber, normal map kept) and lights are rebuilt from the values above. Other roles keep the source textures when every merged part shares them. Otherwise each part's color is sampled from its own texture at every vertex and stored as a vertex color, so merging atlases and mixed parts doesn't flatten the look. Textures on a second UV set (usually baked AO) are dropped. Cutout textures become alpha masks; nothing but glass is transparent.
+6. Bake transforms into the geometry and merge per role, so each wheel and the body end up with about one draw call per material. Wheel parts are sorted into `wheel_fl/fr/rl/rr` per triangle, since sources often keep a pair or all four wheels in one mesh.
+7. Simplify with meshoptimizer to the budget, weighing vertex normals so curved panels keep their shading. Interior, trim and tire tread take most of the cut; paint and glass are only simplified within about 2 mm per meter, because past that reflections show dents. Tires, rims and calipers keep a minimum count per wheel so they stay round. Open borders (panel gaps, glass edges) are locked in the first pass.
 8. Textures: max 2048 px; KTX2 UASTC for normal and ORM maps, ETC1S for color and emissive.
 9. Write `<model>.glb` and merge a `prep` entry (triangles, bytes, materials, wheels, measured size, % off spec) into `shots/stats.json`. The process exits with code 2 if any check fails.
 
 `scripts/shots.mjs` loads each `.glb` with three.js in headless Chrome, using the twin's render style (ACES tone mapping, `#0e0e12` background, room environment, dark floor). It renders `shots/<model>__<front34|rear34|side|top>__<off|on>.png` and adds an independent `render` measurement to `stats.json`.
 
-Pipeline test (no purchased models yet): Khronos `CarConcept` (CC BY 4.0, Eric Chadwick / Darmstadt Graphics Group) went from 213k to 143k triangles at 0.97 MB, with all 10 roles and 4 wheel pivots within 4 mm of each wheel's center. `ToyCar` (CC0) tests junk removal. Shots are in `shots/test_*`.
+Pipeline tests: Khronos `CarConcept` (CC BY 4.0, Eric Chadwick / Darmstadt Graphics Group) and `ToyCar` (CC0, junk removal). Shots are in `shots/test_*`.
+
+Debugging a recipe: `npm run inspect -- <file> --match <regex>` lists matching parts with their centers; `DEBUG_EXTENTS=1 npm run prep -- <model>` prints which parts set the length, width and height; `--budget=5000000` skips simplification to compare against the source.
 
 ## Specs (overall length is what the model is scaled to)
 
@@ -44,7 +59,7 @@ Pipeline test (no purchased models yet): Khronos `CarConcept` (CC BY 4.0, Eric C
 | --- | --- | --- | --- | --- |
 | `bmw_m5` | 5.096 m | 1.970 m | 1.510 m | BMW Group, "The all-new BMW M5: Specifications" 06/2024 (G90): [PDF](https://newsroom.bmwgroup.com/global/download/da7b4645-6bba-4eee-912f-12fbf3814c20/20260723090047316-978.pdf), [page](https://newsroom.bmwgroup.com/global/the-all-new-bmw-m5) |
 | `bmw_x5` | 4.935 m | 2.004 m | 1.765 m | BMW Group, "The new BMW X5: Specifications" 02/2023 (G05 LCI, xDrive40i / M60i): [PDF](https://newsroom.bmwgroup.com/global/download/ada63747-78b4-4f5f-a233-18962859c9ce/20260723065825719-108.pdf), [page](https://newsroom.bmwgroup.com/global/the-new-bmw-x5-and-the-new-bmw-x6). The brief's 4.92 m is the pre-2023 car |
-| `porsche_taycan` | 4.962 m | 1.966 m | 1.378 m | Porsche newsroom, Taycan Turbo S technical data (2025 facelift): [PDF](https://newsroom.porsche.com/dam/jcr:36531be5-a8a3-46ec-b146-27272996361d/pag-taycan-turbo-s-td-en.pdf.PDF). The 4S is 4.963 / 1.966 / 1.379 ([PDF](https://newsroom.porsche.com/dam/jcr:6f919575-99ea-4d5d-8063-dc466e7dfd87/pag-taycan-4s-td-en.pdf.PDF)) |
+| `porsche_taycan` | 4.962 m | 1.966 m | 1.378 m | Porsche newsroom, Taycan Turbo S technical data (2025 facelift; the pre-facelift car the model shows differs by about 1 mm in length): [PDF](https://newsroom.porsche.com/dam/jcr:36531be5-a8a3-46ec-b146-27272996361d/pag-taycan-turbo-s-td-en.pdf.PDF). The 4S is 4.963 / 1.966 / 1.379 ([PDF](https://newsroom.porsche.com/dam/jcr:6f919575-99ea-4d5d-8063-dc466e7dfd87/pag-taycan-4s-td-en.pdf.PDF)) |
 | `lamborghini_revuelto` | 4.947 m | 2.033 m | 1.160 m | No official page found (the Lamborghini press release now redirects). Figures agree across [Top Gear](https://www.topgear.com/car-reviews/103175/LAMBORGHINI/REVUELTO%20COUPE/6.5%20V12%201015%20PHEV%202dr%20DCT/spec) and [CarExpert](https://www.carexpert.com.au/lamborghini/revuelto/2025/dimensions) |
 
 ## Shortlist (step 1)
@@ -115,18 +130,18 @@ From Aayush, 2026-11-28. Hex values are my picks for each named color; adjust th
 | --- | --- | --- |
 | `bmw_m5` | grey, metallic `#7d8287` (Brooklyn Grey look) | red `#c8102e` |
 | `bmw_x5` | Alpine White, solid `#f2f2ee` | blue `#1f4aa8` |
-| `porsche_taycan` | pastel blue, metallic `#9dbdd6` (Frozen Blue look). Variant: Turbo S, matching the model | navy `#1b2a4a` |
+| `porsche_taycan` | pastel blue, metallic `#9dbdd6` (Frozen Blue look) | navy `#1b2a4a` |
 | `lamborghini_revuelto` | orange, metallic `#ee5f12` (Arancio Borealis look) | black `#141414` |
 
 ## Licenses of chosen models
 
-Picked 2026-11-28: the #1 pick for each car. Aayush: licenses don't matter for this private app, so all four `.glb` files are committed.
+Picked 2026-11-28: the #1 pick for the M5, X5 and Revuelto; for the Taycan Aayush downloaded shortlist #3 instead. Aayush: licenses don't matter for this private app, so all four `.glb` files are committed.
 
 | Model id | Title / author | Link | License | Price | `.glb` in git? |
 | --- | --- | --- | --- | --- | --- |
 | `bmw_m5` | 2025 BMW M5 Sedan / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/4ab34c43bada482b8e467be97ebaeba3) | CC BY-NC-SA 4.0 as labeled; the author says it is based on a CSR2 game model | free | yes (private app) |
 | `bmw_x5` | 2024 Bmw X5 xDrive40i / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/b453ba441ff04f9290955d09c3d46b9f) | CC BY-NC-SA 4.0 as labeled; based on a Racing Master game model | free | yes (private app) |
-| `porsche_taycan` | 2025 Porsche Taycan Turbo S / HKV Studios | [RenderHub](https://www.renderhub.com/hkv-studios/2025-porsche-taycan-turbo-s) | RenderHub Extended Use (IP Restricted), Editorial | $149 list | yes (private app) |
+| `porsche_taycan` | Porshe Taycan / mihailhamanovich (2020 to 2024 body) | [Sketchfab](https://sketchfab.com/3d-models/c6004141452e4d3ab048bf0fee52666d) | CC BY 4.0 | free | yes, with credit |
 | `lamborghini_revuelto` | Lamborghini Revuelto / Anatolian Studios | [Sketchfab](https://sketchfab.com/3d-models/099b60042519463ead19ce054d479724) | CC BY 4.0 | free | yes, with credit |
 | `test_carconcept` (pipeline test) | Car Concept / Eric Chadwick, Darmstadt Graphics Group | [Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | CC BY 4.0 | free | no (regenerated) |
 | `test_toycar` (pipeline test) | Toy Car / Guido Odendahl, Eric Chadwick | [Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar) | CC0 | free | no (regenerated) |
