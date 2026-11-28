@@ -3,7 +3,7 @@ body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0e0e12;
+  background: #05070c;
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif;
   -webkit-user-select: none;
   user-select: none;
@@ -49,9 +49,15 @@ body.edit-mode canvas {
   left: 12px;
   bottom: 12px;
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
   max-width: calc(100% - 24px);
+}
+
+.mock-panel .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .mock-panel button {

@@ -1,7 +1,10 @@
-// Implements contracts/bridge-protocol.md (version 1).
+// Implements contracts/bridge-protocol.md (version 1.1; all 1.1 messages are additive).
 import type { DeviceFile, HAState, Layout, Vec3 } from './types';
 
 export const BRIDGE_VERSION = 1;
+
+export type CameraPreset = 'overview' | 'man_cave' | 'garage' | 'parking';
+export type Tab = 'devices' | 'glow' | 'moods' | 'climate';
 
 export type Inbound =
   | { type: 'init'; states?: HAState[]; devices?: DeviceFile; layout?: Layout; entityOverrides?: Record<string, string> }
@@ -9,13 +12,19 @@ export type Inbound =
   | { type: 'state'; state: HAState }
   | { type: 'mode'; mode: 'view' | 'edit' }
   | { type: 'place'; deviceId: string }
-  | { type: 'focus'; deviceId: string };
+  | { type: 'focus'; deviceId: string }
+  | { type: 'tab'; tab: Tab }
+  | { type: 'camera'; preset: CameraPreset }
+  | { type: 'select'; deviceId: string | null }
+  | { type: 'mood'; name: string; color: [number, number, number] }
+  | { type: 'layer'; security: boolean };
 
 export type Outbound =
   | { type: 'ready'; version: number }
   | { type: 'tap'; deviceId: string; entityId: string }
   | { type: 'placed'; deviceId: string; position: Vec3 }
-  | { type: 'log'; level: 'debug' | 'info' | 'warn' | 'error'; message: string };
+  | { type: 'log'; level: 'debug' | 'info' | 'warn' | 'error'; message: string }
+  | { type: 'anchors'; anchors: Record<string, [number, number, boolean]> };
 
 interface WebkitWindow {
   webkit?: { messageHandlers?: { homedt?: { postMessage(msg: unknown): void } } };

@@ -1,11 +1,10 @@
 import { defineConfig } from 'vite';
-import { viteSingleFile } from 'vite-plugin-singlefile';
 
-// One self-contained index.html so WKWebView can load it from the app bundle
-// (file:// pages cannot load separate module scripts).
+// Builds a folder (dist/) that the iOS app serves from homedt://twin/. Everything is local: models
+// and env come from public/, the KTX2 transcoder is emitted by Vite from three's KTX2Loader
+// (new URL(..., import.meta.url)), and the meshopt decoder is bundled into the JS.
 export default defineConfig({
   base: './',
-  plugins: [viteSingleFile()],
   server: { fs: { allow: ['..'] }, host: true },
-  build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 2000, assetsInlineLimit: 0 },
 });

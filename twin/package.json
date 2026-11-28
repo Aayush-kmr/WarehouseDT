@@ -6,18 +6,31 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "build:ios": "tsc --noEmit && vite build --outDir ../ios/HomeDT/Resources/twin --emptyOutDir",
+    "build:ios": "npm run build && node scripts/build-ios.mjs",
     "typecheck": "tsc --noEmit",
-    "check:contracts": "node scripts/check-contracts.mjs"
+    "check:contracts": "node scripts/check-contracts.mjs",
+    "model": "cd .. && blender -b -P twin/model/build_warehouse.py -- --layout contracts/layout.json --out twin/public/models/warehouse.glb",
+    "shots": "node scripts/shots.mjs",
+    "record": "node scripts/record.mjs",
+    "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
+    "postprocessing": "^6.39.6",
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@types/three": "^0.187.0",
     "ajv": "^8.17.1",
+    "ktx2-encoder": "^0.6.0",
+    "meshoptimizer": "^1.3.0",
+    "playwright": "^1.65.1",
+    "pngjs": "^7.0.0",
     "typescript": "^5.9.0",
     "vite": "^7.0.0",
-    "vite-plugin-singlefile": "^2.3.0"
+    "webm-muxer": "^5.1.4"
   }
 }
