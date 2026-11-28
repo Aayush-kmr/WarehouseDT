@@ -1,14 +1,20 @@
 # hub report
 Date: 2026-11-28
-Branch / last commit: `hub/dev-parity` (see `git log`); status: **blocked on Aayush** (token, test user)
+Branch / last commit: `hub/dev-parity` (see `git log`); status: **done**, every Done-when item passes
 
 ## Done-when checklist
 - [x] Dev hub runs with Mosquitto and the simulator; `demo:` removed. `docker compose ps` shows `homedt-dev-ha`, `homedt-dev-mqtt`, `homedt-dev-sim` up; simulator log: `Loaded 12 devices ... Announced 19 entities`. Garage OPEN over MQTT produced `opening` and positions 2..100; camera topic delivers a 640x360 JPEG.
-- [ ] `verify.sh` passes every entity and all three service checks; `verify.log` committed. Not run yet: the Keychain item `homedt-ha-token` holds 128 characters with one dot, and HA returns `401: Unauthorized`. An HA token is a JWT (two dots, about 180 characters), so it was cut short, most likely by the interactive `security ... -w` prompt, which stops at 128 characters. The MQTT integration is also not added yet (needs the API or the UI).
-- [ ] `check_config.log` clean; each HomeDT automation fired once. `check_config.log` is clean (exit 0, `packages/homedt.yaml` loaded; the three blueprint files listed are HA's unused defaults). Automations not fired yet: needs a working token and MQTT entities.
-- [ ] Test user with two-factor exists. Not yet: `.storage/auth` has one non-system user (the owner, username `king`) and there is no `auth_module.totp` file, so nobody has two-factor set up. Checked by reading usernames and enrollment keys only.
+- [x] `verify.sh` passes every entity and all three service checks; `verify.log` committed. `RESULT  PASS  (37 checks)`: all 16 contract entities (12 devices plus 4 related) exist, are available and have their key attributes (including the camera snapshot, and `volume_level` on both media players after turning them on). Strip toggle, garage open (then reaches open) and thermostat target all changed within 10 s. Devices are restored afterward. The token is not in the log (grep for its first 20 characters: 0 matches).
+- [x] `check_config.log` clean; each HomeDT automation fired once. `check_config.log` exits 0 with `packages/homedt.yaml` loaded (the three blueprint files listed are HA's unused defaults). Automations, with alert minutes at 5 and checked through the websocket `persistent_notification/get`:
+  - `homedt_co_high`: CO spike button pressed, then CO at 45 ppm and notification "Carbon monoxide detected | CO is 45 ppm. Check the Kidde app and ventilate now." (23:03:44 UTC)
+  - `homedt_motion_while_away`: Away on and motion triggered, then notification "Motion in the warehouse | Motion detected at 6:03 PM while Away mode is on." (23:03:45 UTC)
+  - `homedt_garage_left_open`: garage opened at about 23:03:50 UTC, then notification "Garage door open | The garage door has been open for 5 minutes." at 23:08:51 UTC (5 min later)
+  - `homedt_garage_closed` (clear): garage closed, then `homedt_garage_open` dismissed (23:09:42 UTC)
+  - Motion while Away also fired again from the simulator's natural motion cycle (6:08 and 6:09 PM), not only from the manual trigger.
+  - Afterward: garage closed, Away off. The CO and motion notifications are left in HA for you to see; dismiss them when done.
+- [x] Test user with two-factor exists: username **`homedt-test`**, administrator, active, enrolled in the Authenticator app (TOTP) module. Checked in `.storage/auth` and `auth_module.totp` (usernames and enrollment keys only, no secrets). Ready for ios-foundation item 7.
 - [x] Contract request below: empty `contracts/devices.dev.json` overrides.
-- [x] Report at `docs/reports/hub.md` (this file; updated once the blocked items run).
+- [x] Report at `docs/reports/hub.md`.
 
 ## What changed
 - `hub/dev/docker-compose.yml`: adds `mosquitto` (eclipse-mosquitto:2, `127.0.0.1:1883`) and `simulator` (built from `hub/dev/simulator/`, mounts `contracts/devices.json` read-only).
@@ -17,6 +23,7 @@ Branch / last commit: `hub/dev-parity` (see `git log`); status: **blocked on Aay
 - `hub/dev/config/configuration.yaml`: `demo:` removed; `media_player.samsung_tv` and `media_player.soundbar` are universal media players over `switch.<id>_power` and `number.<id>_volume` (on/off, `volume_level` 0 to 1 when on).
 - `hub/dev/verify.sh`: checks the brief's attributes per entity, plus the camera snapshot and media `volume_level` (turns a player on if needed, then back off). Service checks: strip toggle, garage open (and reaches open), thermostat target. Restores every device afterward. The token goes through a process-substitution header, never into argv, the log or disk. Bash 3.2 compatible (stock macOS).
 - `hub/dev/check_config.log`: HA config check output.
+- `hub/dev/verify.log`: passing `verify.sh` run.
 - `hub/README.md`: dev hub start, MQTT setup, simulated devices, CO spike, token and `verify.sh`.
 
 ## How to rerun the proof
@@ -39,6 +46,8 @@ OrbStack's `docker` was not on PATH on this Mac; it lives at `/Applications/OrbS
 - Note for the real hub: the dev hub adds helper entities the contract doesn't list (`switch.samsung_tv_power`, `switch.soundbar_power`, `number.samsung_tv_volume`, `number.soundbar_volume`, `button.kidde_simulate_co_spike`). The app should ignore entities outside `devices.json`.
 
 ## Blockers and questions for Aayush
-1. **Re-store the token** (or make a new one and store that). Copy it from HA, then run: `security add-generic-password -U -s homedt-ha-token -a "$USER" -w "$(pbpaste)"`. It should be about 180 characters with two dots.
-2. **Create the test user with two-factor:** Settings > People > Users > add `homedt-test` (or any name), administrator. Log in as it, then profile > Multi-factor authentication > Authenticator app, and scan the code. Then tell the hub session the username; ios-foundation item 7 waits on it.
-3. Assumption: Kidde indoor air quality is published as a 0 to 100 score with unit `IAQ` (lower is better). Change it if the real Kidde-HomeSafe sensor differs.
+None blocking.
+1. Assumption: Kidde indoor air quality is published as a 0 to 100 score with unit `IAQ` (lower is better). Change it if the real Kidde-HomeSafe sensor differs.
+2. HA shows a "Login attempt failed" notification from the earlier cut-short token (401s from 192.168.97.1, the Docker host). It's harmless; dismiss it in HA.
+3. The MQTT integration was added through the API (config flow: broker `mosquitto`, port 1883, MQTT 5). On a fresh dev hub, add it once through the UI as described in `hub/README.md`.
+4. Tell ios-foundation the test user is ready: `homedt-test`, administrator, two-factor through an authenticator app.
