@@ -24,30 +24,35 @@ export const ROLE_NAMES = [
 ];
 
 export const CARS = {
-  // --- Real cars: filled in once Aayush picks the source models ---------------------------------
+  // --- Real cars ----------------------------------------------------------------------------------
+  // Picked 2026-11-28 (Aayush: "go with your recommendations; M5 is Alpine White").
+  // source: null = auto-detect the model file (or Sketchfab zip) in source/<id>/.
+  // Roles, wheels and axes get filled in from `npm run inspect` once each file is downloaded.
+  // paint.color 'source' and no caliper = keep the source model's colors until the owner's are known.
   bmw_m5: {
-    source: null, // set after purchase, e.g. 'bmw_m5.glb'
-    spec: { length: 5.096, width: 1.970, height: 1.510, ref: 'see README' },
-    paint: { color: '#f2f2ee', metallic: 0.0, roughness: 0.3 }, // Alpine White (solid)
-    caliper: '#c8102e',
+    model: { title: '2025 BMW M5 Sedan', author: 'ddiaz-design', url: 'https://sketchfab.com/3d-models/4ab34c43bada482b8e467be97ebaeba3', license: 'CC BY-NC-SA 4.0 (labeled; based on a CSR2 game model)', price: 'free' },
+    source: null,
+    spec: { length: 5.096, width: 1.970, height: 1.510, ref: 'BMW Group, The all-new BMW M5: Specifications, 06/2024' },
+    paint: { color: '#f2f2ee', metallic: 0.0, roughness: 0.3 }, // Alpine White (solid), confirmed by Aayush
+    caliper: '#c8102e', // red
   },
   bmw_x5: {
+    model: { title: '2024 Bmw X5 xDrive40i', author: 'ddiaz-design', url: 'https://sketchfab.com/3d-models/b453ba441ff04f9290955d09c3d46b9f', license: 'CC BY-NC-SA 4.0 (labeled; based on a Racing Master game model)', price: 'free' },
     source: null,
-    spec: { length: 4.935, width: 2.004, height: 1.765, ref: 'see README' },
-    paint: { color: '#20252b', metallic: 0.6, roughness: 0.3 }, // placeholder until Aayush picks
-    caliper: '#3a3d42',
+    spec: { length: 4.935, width: 2.004, height: 1.765, ref: 'BMW Group, The new BMW X5: Specifications, 02/2023' },
+    paint: { color: 'source' }, // color not given yet
   },
   porsche_taycan: {
+    model: { title: '2025 Porsche Taycan Turbo S', author: 'HKV Studios', url: 'https://www.renderhub.com/hkv-studios/2025-porsche-taycan-turbo-s', license: 'RenderHub Extended Use (IP Restricted), Editorial', price: '$149 (sale price varies)' },
     source: null,
-    spec: { length: 4.963, width: 1.966, height: 1.379, ref: 'see README' },
-    paint: { color: '#8a8f94', metallic: 0.6, roughness: 0.3 }, // placeholder
-    caliper: '#3a3d42',
+    spec: { length: 4.962, width: 1.966, height: 1.378, ref: 'Porsche newsroom, Taycan Turbo S technical data (2025 facelift)' },
+    paint: { color: 'source' }, // color not given yet
   },
   lamborghini_revuelto: {
+    model: { title: 'Lamborghini Revuelto', author: 'Anatolian Studios', url: 'https://sketchfab.com/3d-models/099b60042519463ead19ce054d479724', license: 'CC BY 4.0', price: 'free' },
     source: null,
-    spec: { length: 4.947, width: 2.033, height: 1.160, ref: 'see README' },
-    paint: { color: '#3d8f3a', metallic: 0.6, roughness: 0.3 }, // placeholder
-    caliper: '#1c1c1c',
+    spec: { length: 4.947, width: 2.033, height: 1.160, ref: 'Top Gear / CarExpert (no official page found)' },
+    paint: { color: 'source' }, // color not given yet
   },
 
   // --- Pipeline tests on free models (Khronos glTF-Sample-Assets) -------------------------------

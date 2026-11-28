@@ -2,10 +2,10 @@
 Date: 2026-11-28
 Branch / last commit: `twin/cars` (see `git log twin/cars`)
 
-Status: **stopped at Step 1 as the brief asks**. The shortlist is written and the pipeline is built and tested on free models. Waiting for Aayush to pick models and paint colors.
+Status: **models picked, waiting on downloads**. Aayush picked the recommended models (2026-11-28) and confirmed Alpine White for the M5. Blocked until the four source files are in `twin/cars/source/<model>/`.
 
 ## Done-when checklist
-- [ ] Shortlist written and Aayush picked models and colors. The shortlist is in `twin/cars/README.md` (2 or 3 candidates per car, a recommendation for each, and specs with sources). Picks and colors are still needed.
+- [x] Shortlist written and Aayush picked the models (the recommendations in `twin/cars/README.md`). M5 color confirmed. X5, Taycan and Revuelto colors are still open; they keep the source model's paint until given (a one-line change in `scripts/cars.config.mjs`).
 - [ ] Four `.glb` files, each 150k triangles or fewer and 8 MB or less. Blocked on the source models. The pipeline meets both limits on the test model: CarConcept went from 213k to 143k triangles at 0.97 MB (`twin/cars/shots/stats.json`).
 - [ ] Measured length within 3% of the cited spec. The pipeline scales to the spec length exactly (0.00% on the test). Width and height are checked against spec, and anything more than 3% off is flagged.
 - [ ] Every car has the exact material names, including `headlight` and `taillight`. Done on the test: `paint glass chrome trim tire rim caliper headlight taillight interior`.
@@ -43,14 +43,10 @@ ToyCar reports missing light, glass and wheel materials. That is expected: it is
 None. Optional: `layout.json` `parking[].color` exists only for car_1 ("white"). Once Aayush picks colors, the lead may want to add the other three, but the pipeline reads colors from its own config.
 
 ## Blockers and questions for Aayush
-1. **Pick a model per car.** See the shortlist in `twin/cars/README.md`. The licensing landscape is the main problem:
-   - The Sketchfab Store has closed. Nearly every paid model of a real branded car is sold under an Editorial license (news and commentary).
-   - The most accurate free M5 (G90) and X5 (LCI) are game rips (CSR2, Racing Master), so their CC labels are not valid.
-   - Clean, accurate picks exist only for the Revuelto (Anatolian Studios, free, CC BY).
-   - Taycan: the HKV Studios 2025 Turbo S is the best fit ($149, Editorial, FBX).
-   - M5: ddiaz-design #1 (accurate, game origin) or JUSTGAME #2 (CC BY, needs wheel and stance fixes).
-   - X5: ddiaz-design #1 (accurate LCI, game origin).
-   - TurboSquid and CGTrader block automated access. A quick browser search there (Hum3D, Squir) may find paid G90 and LCI X5 models.
-2. **Colors.** X5, Taycan and Revuelto paint and caliper colors. Confirm the M5 white (Alpine White, solid, assumed). Also the Taycan variant (4, 4S, Turbo, Turbo S, Turbo GT), since body details differ.
-3. **Downloads.** Put each file in `twin/cars/source/<model>/`. Sketchfab downloads need your login; choose the glTF/GLB option.
-4. **Worktree note.** This worktree started out empty, with every file staged as deleted (it looks like the checkout never finished). Restoring it was blocked by permissions, so I wrote only `twin/cars/` and this report, and committed with a pathspec so those deletions are not in any commit. To fix it, run `git restore --staged --worktree .` in `WarehouseDT-cars`.
+1. **Download the picks** into `twin/cars/source/<model>/` (any file name; a Sketchfab zip is fine, and `prep-car.mjs` finds and unpacks it):
+   - `bmw_m5`: [ddiaz-design 2025 BMW M5 Sedan](https://sketchfab.com/3d-models/4ab34c43bada482b8e467be97ebaeba3), Download 3D Model > GLB.
+   - `bmw_x5`: [ddiaz-design 2024 Bmw X5 xDrive40i](https://sketchfab.com/3d-models/b453ba441ff04f9290955d09c3d46b9f), GLB.
+   - `lamborghini_revuelto`: [Anatolian Studios Lamborghini Revuelto](https://sketchfab.com/3d-models/099b60042519463ead19ce054d479724), GLB.
+   - `porsche_taycan`: buy [HKV Studios 2025 Porsche Taycan Turbo S](https://www.renderhub.com/hkv-studios/2025-porsche-taycan-turbo-s) and put the FBX (with its textures folder) in `source/porsche_taycan/`. Its `.glb` is gitignored because the license is paid and Editorial; build it locally.
+2. **Colors.** Paint and calipers for the X5, Taycan and Revuelto.
+3. **Worktree note.** This worktree started out empty, with every file staged as deleted (it looks like the checkout never finished). Restoring it was blocked by permissions, so I wrote only `twin/cars/` and this report, and committed with a pathspec so those deletions are not in any commit. To fix it, run `git restore --staged --worktree .` in `WarehouseDT-cars`.

@@ -44,7 +44,7 @@ Pipeline test (no purchased models yet): Khronos `CarConcept` (CC BY 4.0, Eric C
 | --- | --- | --- | --- | --- |
 | `bmw_m5` | 5.096 m | 1.970 m | 1.510 m | BMW Group, "The all-new BMW M5: Specifications" 06/2024 (G90): [PDF](https://newsroom.bmwgroup.com/global/download/da7b4645-6bba-4eee-912f-12fbf3814c20/20260723090047316-978.pdf), [page](https://newsroom.bmwgroup.com/global/the-all-new-bmw-m5) |
 | `bmw_x5` | 4.935 m | 2.004 m | 1.765 m | BMW Group, "The new BMW X5: Specifications" 02/2023 (G05 LCI, xDrive40i / M60i): [PDF](https://newsroom.bmwgroup.com/global/download/ada63747-78b4-4f5f-a233-18962859c9ce/20260723065825719-108.pdf), [page](https://newsroom.bmwgroup.com/global/the-new-bmw-x5-and-the-new-bmw-x6). The brief's 4.92 m is the pre-2023 car |
-| `porsche_taycan` | 4.963 m | 1.966 m | 1.379 m | Porsche newsroom, Taycan 4S technical data (MY 2025 facelift): [PDF](https://newsroom.porsche.com/dam/jcr:6f919575-99ea-4d5d-8063-dc466e7dfd87/pag-taycan-4s-td-en.pdf.PDF). Turbo S is 4.962 / 1.966 / 1.378 ([PDF](https://newsroom.porsche.com/dam/jcr:36531be5-a8a3-46ec-b146-27272996361d/pag-taycan-turbo-s-td-en.pdf.PDF)) |
+| `porsche_taycan` | 4.962 m | 1.966 m | 1.378 m | Porsche newsroom, Taycan Turbo S technical data (2025 facelift): [PDF](https://newsroom.porsche.com/dam/jcr:36531be5-a8a3-46ec-b146-27272996361d/pag-taycan-turbo-s-td-en.pdf.PDF). The 4S is 4.963 / 1.966 / 1.379 ([PDF](https://newsroom.porsche.com/dam/jcr:6f919575-99ea-4d5d-8063-dc466e7dfd87/pag-taycan-4s-td-en.pdf.PDF)) |
 | `lamborghini_revuelto` | 4.947 m | 2.033 m | 1.160 m | No official page found (the Lamborghini press release now redirects). Figures agree across [Top Gear](https://www.topgear.com/car-reviews/103175/LAMBORGHINI/REVUELTO%20COUPE/6.5%20V12%201015%20PHEV%202dr%20DCT/spec) and [CarExpert](https://www.carexpert.com.au/lamborghini/revuelto/2025/dimensions) |
 
 ## Shortlist (step 1)
@@ -111,16 +111,22 @@ Also seen: AlphaGroup [Revuelto 2024](https://www.renderhub.com/alphagroup/lambo
 
 | Model id | Paint | Calipers | Status |
 | --- | --- | --- | --- |
-| `bmw_m5` | white (Alpine White assumed, solid, `#f2f2ee`) | red | confirm the exact white (Alpine White, or a metallic or matte BMW Individual white?) |
-| `bmw_x5` | ? | ? | **needed** |
-| `porsche_taycan` | ? | ? | **needed**, plus the variant (Taycan, 4, 4S, Turbo, Turbo S, Turbo GT) |
-| `lamborghini_revuelto` | ? | ? | **needed** |
+| `bmw_m5` | Alpine White, solid, `#f2f2ee` | red `#c8102e` | confirmed |
+| `bmw_x5` | source model's color | source model's | **color needed** |
+| `porsche_taycan` | source model's color | source model's | **color needed** (variant set to Turbo S, per the recommended model) |
+| `lamborghini_revuelto` | source model's color | source model's | **color needed** |
+
+"Source model's color" is a placeholder (`paint.color: 'source'` in the recipe). Changing a color later means editing one line in `scripts/cars.config.mjs` and rerunning `npm run prep -- <model>`.
 
 ## Licenses of chosen models
 
-None bought yet. For each model: title, author, link, license, price, and whether the processed `.glb` may be committed. If a license forbids redistributing even the processed file, the `.glb` goes in `.gitignore` here and must be built locally with `npm run prep`.
+Picked 2026-11-28 (the recommendations above). The `.glb` files are only for this private app; the lead decides before Round 1 merges whether they get committed.
 
 | Model id | Title / author | Link | License | Price | `.glb` in git? |
 | --- | --- | --- | --- | --- | --- |
+| `bmw_m5` | 2025 BMW M5 Sedan / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/4ab34c43bada482b8e467be97ebaeba3) | CC BY-NC-SA 4.0 as labeled; the author says it is based on a CSR2 game model | free | yes, private use with credit (game-origin caveat) |
+| `bmw_x5` | 2024 Bmw X5 xDrive40i / ddiaz-design | [Sketchfab](https://sketchfab.com/3d-models/b453ba441ff04f9290955d09c3d46b9f) | CC BY-NC-SA 4.0 as labeled; based on a Racing Master game model | free | yes, private use with credit (game-origin caveat) |
+| `porsche_taycan` | 2025 Porsche Taycan Turbo S / HKV Studios | [RenderHub](https://www.renderhub.com/hkv-studios/2025-porsche-taycan-turbo-s) | RenderHub Extended Use (IP Restricted), Editorial | $149 list | **no**: a paid license; built locally with `npm run prep -- porsche_taycan` |
+| `lamborghini_revuelto` | Lamborghini Revuelto / Anatolian Studios | [Sketchfab](https://sketchfab.com/3d-models/099b60042519463ead19ce054d479724) | CC BY 4.0 | free | yes, with credit |
 | `test_carconcept` (pipeline test) | Car Concept / Eric Chadwick, Darmstadt Graphics Group | [Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | CC BY 4.0 | free | no (regenerated) |
 | `test_toycar` (pipeline test) | Toy Car / Guido Odendahl, Eric Chadwick | [Khronos](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar) | CC0 | free | no (regenerated) |

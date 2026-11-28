@@ -6,3 +6,6 @@ node_modules/
 
 # pipeline test outputs (sources are free models; regenerate with prep-car.mjs)
 test_*.glb
+
+# paid license: build locally with npm run prep -- porsche_taycan
+porsche_taycan.glb

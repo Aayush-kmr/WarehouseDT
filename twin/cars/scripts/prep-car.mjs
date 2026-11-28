@@ -12,8 +12,8 @@
 //     their lit color is in material extras.emissive (three.js: material.userData.emissive).
 //   - EXT_meshopt_compression + KHR_mesh_quantization geometry, KHR_texture_basisu textures.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs';
-import { dirname, extname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, rmSync } from 'node:fs';
+import { dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Primitive } from '@gltf-transform/core';
 import { KHRMaterialsClearcoat } from '@gltf-transform/extensions';
@@ -33,7 +33,7 @@ const NO_KTX = args.includes('--no-ktx');
 const KEEP_WORK = args.includes('--keep-work');
 const recipe = CARS[id];
 if (!recipe) die(`unknown model "${id}". Known: ${Object.keys(CARS).join(', ')}`);
-if (!recipe.source) die(`${id}: no source yet. Download it into twin/cars/source/${id}/ and set "source" in scripts/cars.config.mjs`);
+const SRC_DIR = join(ROOT, 'source', id);
 
 const BUDGET = recipe.budget ?? 150_000;
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -43,8 +43,10 @@ mkdirSync(WORK, { recursive: true });
 const log = (...m) => console.log(`[${id}]`, ...m);
 
 // --- 1. Load (non-glTF sources go through Blender) ----------------------------------------------
-let inPath = join(ROOT, 'source', id, recipe.source);
+// Source: recipe.source if set, else the one model file found in source/<id>/ (a Sketchfab zip is unpacked).
+let inPath = recipe.source ? join(SRC_DIR, recipe.source) : findSource(SRC_DIR);
 if (!existsSync(inPath)) die(`missing ${inPath}`);
+recipe.source = relative(SRC_DIR, inPath);
 if (!['.glb', '.gltf'].includes(extname(inPath).toLowerCase())) {
   const out = join(WORK, `${id}.blender.glb`);
   log('converting with Blender:', recipe.source);
@@ -305,8 +307,12 @@ async function makeRoleMaterial(role, members) {
     case 'paint': {
       vertexColor = null; keepUV = false;
       clearTextures(mat);
-      mat.setBaseColorFactor([...lin(recipe.paint.color), 1]).setMetallicFactor(recipe.paint.metallic)
-        .setRoughnessFactor(recipe.paint.roughness ?? 0.3);
+      // color 'source' keeps the source model's paint until the owner's color is known.
+      const fromSource = recipe.paint.color === 'source';
+      const color = fromSource ? await averageColor(dominant) : lin(recipe.paint.color);
+      const metallic = recipe.paint.metallic ?? (fromSource ? dominant?.getMetallicFactor() ?? 0.5 : 0);
+      mat.setBaseColorFactor([...color, 1]).setMetallicFactor(metallic).setRoughnessFactor(recipe.paint.roughness ?? 0.3);
+      if (fromSource) log('paint: keeping source color', color.map((c) => c.toFixed(3)).join(','), 'metallic', metallic);
       mat.setExtension('KHR_materials_clearcoat', clearcoatExt.createClearcoat().setClearcoatFactor(1).setClearcoatRoughnessFactor(0.05));
       break;
     }
@@ -321,7 +327,9 @@ async function makeRoleMaterial(role, members) {
       break;
     case 'caliper':
       vertexColor = null; keepUV = false; clearTextures(mat);
-      mat.setBaseColorFactor([...lin(recipe.caliper ?? '#3a3d42'), 1]).setMetallicFactor(0.1).setRoughnessFactor(0.35);
+      // No caliper color in the recipe keeps the source model's caliper color.
+      mat.setBaseColorFactor([...(recipe.caliper ? lin(recipe.caliper) : await averageColor(dominant)), 1])
+        .setMetallicFactor(0.1).setRoughnessFactor(0.35);
       break;
     case 'headlight':
     case 'taillight':
@@ -508,4 +516,22 @@ function srgbToLinear(c) { return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.05
 function hexToLinear(hex) { return [1, 3, 5].map((i) => srgbToLinear(parseInt(hex.slice(i, i + 2), 16) / 255)); }
 function round(v, d = 3) { return Math.round(v * 10 ** d) / 10 ** d; }
 function sortKeys(o) { return Object.fromEntries(Object.keys(o).sort().map((k) => [k, o[k]])); }
+function findSource(dir) {
+  const MODEL = /\.(glb|gltf|fbx|obj|blend)$/i;
+  const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)]));
+  if (!existsSync(dir)) die(`${id}: no source yet. Download it into twin/cars/source/${id}/`);
+  let files = walk(dir).filter((f) => MODEL.test(f));
+  const zip = walk(dir).find((f) => /\.zip$/i.test(f));
+  if (!files.length && zip) {
+    log('unzipping', relative(dir, zip));
+    execFileSync('unzip', ['-o', '-q', zip, '-d', join(dir, 'unzipped')]);
+    files = walk(dir).filter((f) => MODEL.test(f));
+  }
+  // Prefer glTF over the rest; Sketchfab zips hold scene.gltf next to textures/.
+  const rank = (f) => ['.glb', '.gltf', '.fbx', '.blend', '.obj'].indexOf(extname(f).toLowerCase());
+  files.sort((a, b) => rank(a) - rank(b) || a.length - b.length);
+  if (!files.length) die(`${id}: no .glb/.gltf/.fbx/.obj/.blend (or .zip) in ${dir}`);
+  if (files.length > 1) log('several model files found; using', relative(dir, files[0]), '(set "source" in the recipe to pick another)');
+  return files[0];
+}
 function die(msg) { console.error(`prep-car: ${msg}`); process.exit(1); }
