@@ -27,6 +27,8 @@ struct LightsView: View {
                             Task { try? await session.hub.callService("light", on ? "turn_on" : "turn_off", entityId: s.entityId) }
                         }))
                         .labelsHidden()
+                        .accessibilityLabel(s.name)
+                        .accessibilityIdentifier("toggle.\(s.entityId)")
                     }
                 }
             }

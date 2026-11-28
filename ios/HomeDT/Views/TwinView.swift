@@ -28,7 +28,7 @@ struct TwinView: View {
             .ignoresSafeArea(edges: .bottom)
             .overlay(alignment: .top) { ConnectionBanner().padding(.top, 4) }
             .overlay(alignment: .topLeading) {
-                if LaunchOptions.uiTest, let loadedURL {
+                if LaunchOptions.testMarkers, let loadedURL {
                     Text("Twin ready")
                         .font(.system(size: 1))
                         .foregroundStyle(.clear)

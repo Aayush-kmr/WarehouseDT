@@ -118,6 +118,7 @@ struct GarageControls: View {
     var body: some View {
         Section {
             LabeledContent("Status", value: state.state.capitalized)
+                .accessibilityIdentifier("garage.status")
             Button {
                 Task {
                     // The demo has no real door to protect, and simulators fall back to a passcode prompt.
