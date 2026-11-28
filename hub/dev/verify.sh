@@ -120,7 +120,8 @@ while IFS=$'\t' read -r eid kind role; do
     camera.*)
       ctype=$(curl -sS -m 10 -o /dev/null -w '%{content_type} %{size_download}' \
         -H @<(printf 'Authorization: Bearer %s\n' "$HA_TOKEN") "$HA_URL/api/camera_proxy/$eid")
-      check "$eid" "snapshot ($ctype bytes)" "$(case "$ctype" in image/*\ [1-9]*) echo 0 ;; *) echo 1 ;; esac)" ;;
+      [[ $ctype =~ ^image/.*\ [1-9][0-9]*$ ]]; rc=$?
+      check "$eid" "snapshot ($ctype bytes)" $rc ;;
   esac
 done <<< "$entities"
 
