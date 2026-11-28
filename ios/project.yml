@@ -1,0 +1,55 @@
+# XcodeGen spec. Generate the Xcode project on the Mac:
+#   brew install xcodegen && cd ios && xcodegen
+# HomeDT.xcodeproj is generated and gitignored; edit this file instead.
+name: HomeDT
+options:
+  bundleIdPrefix: com.aayushkumar
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: "" # set your Apple team ID here or in Xcode
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  HomeDT:
+    type: application
+    platform: iOS
+    sources:
+      - path: HomeDT
+        excludes:
+          - "Resources/twin"
+          - "Resources/twin/**"
+      - path: HomeDT/Resources/twin
+        type: folder
+        buildPhase: resources
+      - path: ../contracts/devices.json
+        buildPhase: resources
+      - path: ../contracts/devices.dev.json
+        buildPhase: resources
+    info:
+      path: HomeDT/Info.plist
+      properties:
+        CFBundleDisplayName: HomeDT
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSFaceIDUsageDescription: Confirm it's you before opening the garage.
+        NSLocalNetworkUsageDescription: Connect to the Home Assistant hub on your network.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aayushkumar.homedt
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: 0.1.0
+        CURRENT_PROJECT_VERSION: 1
+    preBuildScripts:
+      - name: Check twin bundle
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ ! -f "${SRCROOT}/HomeDT/Resources/twin/index.html" ]; then
+            echo "error: 3D twin not built. Run: cd twin && npm install && npm run build:ios"
+            exit 1
+          fi

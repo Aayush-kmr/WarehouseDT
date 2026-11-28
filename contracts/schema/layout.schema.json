@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "layout.schema.json",
+  "title": "Warehouse layout",
+  "type": "object",
+  "required": [
+    "version",
+    "units",
+    "building",
+    "openings",
+    "zones",
+    "parking",
+    "furniture"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "units": {
+      "const": "m"
+    },
+    "estimated": {
+      "type": "boolean"
+    },
+    "note": {
+      "type": "string"
+    },
+    "building": {
+      "type": "object",
+      "required": [
+        "width",
+        "length",
+        "height"
+      ],
+      "properties": {
+        "width": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "length": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "height": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "openings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "wall",
+          "from",
+          "to",
+          "height"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "wall": {
+            "enum": [
+              "front",
+              "back",
+              "left",
+              "right"
+            ]
+          },
+          "from": {
+            "type": "number",
+            "minimum": 0
+          },
+          "to": {
+            "type": "number",
+            "minimum": 0
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "zones": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "rect",
+          "style"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rect": {
+            "$ref": "#/$defs/rect"
+          },
+          "style": {
+            "enum": [
+              "rug",
+              "room",
+              "none"
+            ]
+          },
+          "wallHeight": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "parking": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "center",
+          "size"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "center": {
+            "$ref": "#/$defs/vec2"
+          },
+          "size": {
+            "$ref": "#/$defs/vec2"
+          },
+          "model": {
+            "enum": [
+              "bmw_m5",
+              "bmw_x5",
+              "porsche_taycan",
+              "lamborghini_revuelto"
+            ],
+            "description": "Car model id; the twin loads twin/cars/<model>.glb"
+          },
+          "color": {
+            "type": "string",
+            "description": "Paint color name or hex"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "furniture": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "type"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "tv_stand",
+              "u_couch",
+              "table",
+              "speaker"
+            ]
+          },
+          "center": {
+            "$ref": "#/$defs/vec2"
+          },
+          "size": {
+            "$ref": "#/$defs/vec2"
+          },
+          "rect": {
+            "$ref": "#/$defs/rect"
+          },
+          "height": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "open": {
+            "enum": [
+              "-x",
+              "+x",
+              "-z",
+              "+z"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "vec2": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "rect": {
+      "description": "[x0, z0, x1, z1] in meters",
+      "type": "array",
+      "items": {
+        "type": "number"
+      },
+      "minItems": 4,
+      "maxItems": 4
+    }
+  }
+}

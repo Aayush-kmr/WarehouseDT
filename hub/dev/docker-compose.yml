@@ -1,0 +1,14 @@
+# Dev Home Assistant with demo devices, for building the app before the real hub exists.
+# Run on the Mac:  cd hub/dev && docker compose up -d   then open http://localhost:8123
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homedt-dev-ha
+    restart: unless-stopped
+    ports:
+      - "8123:8123"
+    volumes:
+      - ./config:/config
+      - ../packages:/config/packages:ro
+    environment:
+      - TZ=America/New_York

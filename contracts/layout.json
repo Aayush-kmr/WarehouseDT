@@ -1,0 +1,97 @@
+{
+  "$schema": "./schema/layout.schema.json",
+  "version": 1,
+  "units": "m",
+  "estimated": true,
+  "note": "Dimensions are placeholders until measured. Origin is the front-left floor corner seen from outside; x runs along the front wall to the right, z runs from the front wall toward the back, y is up.",
+  "building": {
+    "width": 12,
+    "length": 18,
+    "height": 5
+  },
+  "openings": [
+    {
+      "id": "garage_door",
+      "wall": "front",
+      "from": 0.6,
+      "to": 6.6,
+      "height": 4.2
+    }
+  ],
+  "zones": [
+    {
+      "id": "man_cave",
+      "name": "Man cave",
+      "rect": [7.2, 0, 12, 4.8],
+      "style": "rug"
+    },
+    {
+      "id": "bathroom",
+      "name": "Bathroom",
+      "rect": [0, 14.0, 3.9, 18],
+      "style": "room",
+      "wallHeight": 2.6
+    },
+    {
+      "id": "parking",
+      "name": "Parking",
+      "rect": [0, 0, 12, 18],
+      "style": "none"
+    }
+  ],
+  "parking": [
+    {
+      "id": "car_1",
+      "center": [3.6, 3.2],
+      "size": [2.0, 4.9],
+      "model": "bmw_m5",
+      "color": "white"
+    },
+    {
+      "id": "car_2",
+      "center": [3.6, 9.2],
+      "size": [2.0, 4.9],
+      "model": "bmw_x5"
+    },
+    {
+      "id": "car_3",
+      "center": [9.6, 8.0],
+      "size": [2.0, 4.9],
+      "model": "porsche_taycan"
+    },
+    {
+      "id": "car_4",
+      "center": [9.6, 13.6],
+      "size": [2.0, 4.9],
+      "model": "lamborghini_revuelto"
+    }
+  ],
+  "furniture": [
+    {
+      "id": "tv_stand",
+      "type": "tv_stand",
+      "center": [7.75, 2.4],
+      "size": [0.45, 1.8],
+      "height": 0.55
+    },
+    {
+      "id": "u_couch",
+      "type": "u_couch",
+      "rect": [9.0, 0.6, 11.8, 4.2],
+      "open": "-x"
+    },
+    {
+      "id": "coffee_table",
+      "type": "table",
+      "center": [8.7, 2.4],
+      "size": [0.6, 1.2],
+      "height": 0.45
+    },
+    {
+      "id": "speaker_stand",
+      "type": "speaker",
+      "center": [8.3, 4.4],
+      "height": 1.6
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "name": "homedt-twin",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:ios": "tsc --noEmit && vite build --outDir ../ios/HomeDT/Resources/twin --emptyOutDir",
+    "typecheck": "tsc --noEmit",
+    "check:contracts": "node scripts/check-contracts.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "ajv": "^8.17.1",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

@@ -1,0 +1,78 @@
+# HomeDT package: helpers and alerts the app relies on.
+# Loaded by both the real hub and the dev hub (packages: !include_dir_named packages).
+# Alerts use persistent notifications, which the app reads and shows in-app.
+# Entity IDs below are placeholders until the real hub is set up (see contracts/devices.json).
+
+input_number:
+  homedt_garage_alert_minutes:
+    name: Garage open alert after
+    icon: mdi:garage-alert
+    min: 5
+    max: 120
+    step: 5
+    unit_of_measurement: min
+
+input_boolean:
+  homedt_away_mode:
+    name: Away mode
+    icon: mdi:shield-home
+
+automation:
+  - id: homedt_garage_left_open
+    alias: "HomeDT: garage left open"
+    triggers:
+      - trigger: state
+        entity_id: cover.garage_door
+        to: "open"
+        for:
+          minutes: "{{ states('input_number.homedt_garage_alert_minutes') | int(15) }}"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: homedt_garage_open
+          title: Garage door open
+          message: >-
+            The garage door has been open for
+            {{ states('input_number.homedt_garage_alert_minutes') | int(15) }} minutes.
+
+  - id: homedt_garage_closed
+    alias: "HomeDT: clear garage alert"
+    triggers:
+      - trigger: state
+        entity_id: cover.garage_door
+        to: "closed"
+    actions:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: homedt_garage_open
+
+  - id: homedt_co_high
+    alias: "HomeDT: CO high"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.kidde_co_level
+        above: 30
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: homedt_co_high
+          title: Carbon monoxide detected
+          message: >-
+            CO is {{ states('sensor.kidde_co_level') }} ppm. Check the Kidde app and ventilate now.
+
+  - id: homedt_motion_while_away
+    alias: "HomeDT: motion while away"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.parking_motion
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.homedt_away_mode
+        state: "on"
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: homedt_motion_away
+          title: Motion in the warehouse
+          message: "Motion detected at {{ now().strftime('%-I:%M %p') }} while Away mode is on."

@@ -1,0 +1,53 @@
+# Running parallel sessions
+
+Five workstreams, each in its own Claude Code session, its own git worktree and its own branch. They meet only through `contracts/`, so they can run at the same time.
+
+| Session | Owns | Runs where | Needs |
+| --- | --- | --- | --- |
+| **lead** | `contracts/`, `docs/`, verifying each round | Claude (this project) | Nothing local |
+| **design** | Mockups and `docs/design.md` | Claude (this project), Claude Design | Nothing local |
+| **hub** | `hub/` | Claude Code on the Mac | Docker (Docker Desktop or OrbStack) |
+| **twin-scene** | `twin/` except `twin/cars/` | Claude Code on the Mac | Node 22+, Blender |
+| **twin-cars** | `twin/cars/`, car scripts in `twin/scripts/` | Claude Code on the Mac | Node 22+, licensed car models |
+| **ios** | `ios/` | Claude Code on the Mac | Xcode 16+, XcodeGen |
+
+## One-time setup on the Mac
+
+```bash
+cd ~/Documents/GitHub
+git clone https://github.com/Aayush-kmr/WarehouseDT.git
+cd WarehouseDT
+
+# One worktree per parallel session (siblings of the main checkout)
+git worktree add ../WarehouseDT-hub  -b hub/dev-parity
+git worktree add ../WarehouseDT-twin -b twin/scene
+git worktree add ../WarehouseDT-cars -b twin/cars
+git worktree add ../WarehouseDT-ios  -b ios/foundation
+```
+
+Open each folder in its own terminal and run `claude` there. Each session reads `CLAUDE.md` automatically.
+
+## Order
+
+1. **hub** and **twin** can start now.
+2. **ios** can start now too, but its first real test needs the dev hub running (hub step 1).
+3. **lead** merges PRs, keeps `contracts/` and `docs/STATUS.md` current, and starts the next round of prompts.
+
+## Handoff protocol
+
+- Start: read `docs/prompts/<round>/README.md`, your brief, and `docs/STATUS.md`.
+- End: write `docs/reports/<session>.md`, commit on your branch. Never push; Aayush reviews and pushes. The lead folds reports into STATUS and DECISIONS.
+- Need something from another workstream: write it under Blockers in your report. Don't edit their folders.
+- Contract change: request it in your report; the lead applies it to `contracts/` and both consumers between rounds.
+
+## Kickoff prompts
+
+Each session gets a one-line kickoff that points at its full brief in `docs/prompts/round1/`:
+
+| Session | Where | Kickoff |
+| --- | --- | --- |
+| design | New chat in the HomeDT Claude project | Paste the whole of `docs/prompts/round1/design.md` |
+| twin-scene | `WarehouseDT-twin` | `Read docs/prompts/round1/README.md and docs/prompts/round1/twin-scene.md, then do the brief.` |
+| twin-cars | `WarehouseDT-cars` | `Read docs/prompts/round1/README.md and docs/prompts/round1/twin-cars.md, then do the brief.` |
+| ios-foundation | `WarehouseDT-ios` | `Read docs/prompts/round1/README.md and docs/prompts/round1/ios-foundation.md, then do the brief.` |
+| hub | `WarehouseDT-hub` | `Read docs/prompts/round1/README.md and docs/prompts/round1/hub.md, then do the brief.` |

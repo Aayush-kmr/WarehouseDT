@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "devices.schema.json",
+  "title": "Device map",
+  "type": "object",
+  "required": ["version", "devices"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "const": 1 },
+    "note": { "type": "string" },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "kind", "entity_id", "position"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+          "name": { "type": "string" },
+          "kind": {
+            "enum": [
+              "light",
+              "light_strip",
+              "garage_door",
+              "tv",
+              "soundbar",
+              "thermostat",
+              "air_quality",
+              "temp_sensor",
+              "camera",
+              "motion_sensor",
+              "contact_sensor",
+              "switch"
+            ]
+          },
+          "entity_id": { "type": "string", "pattern": "^[a-z_]+\\.[a-z0-9_]+$" },
+          "related": {
+            "description": "Extra entities this device reads, keyed by role",
+            "type": "object",
+            "additionalProperties": { "type": "string", "pattern": "^[a-z_]+\\.[a-z0-9_]+$" }
+          },
+          "zone": { "type": "string" },
+          "position": {
+            "description": "[x, y, z] in meters, layout coordinates",
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "facing": {
+            "description": "[x, z] direction the device faces, layout coordinates",
+            "type": "array",
+            "items": { "type": "number" },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "length": { "type": "number", "exclusiveMinimum": 0 },
+          "axis": { "enum": ["x", "z"] },
+          "placeholder": { "type": "boolean" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
