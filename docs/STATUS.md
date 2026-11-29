@@ -12,14 +12,19 @@ The lead updates this between rounds from `docs/reports/`. Newest information wi
 | **twin-cars** | `prep-car` pipeline; BMW M5 (grey, red calipers), BMW X5 (white), Porsche Taycan (pastel blue, free older-generation model), Lamborghini Revuelto (orange); named light materials, wheel pivots, lit head and taillights | `twin/cars/shots/` (32 shots), `stats.json`: 145k to 149k triangles and 1.1 to 1.7 MB per car, length within 0.4% of spec | Taycan source is 7.4% wide and 4.8% tall for its length (kept uniform). BMWs have no separate `chrome` material |
 | **ios-foundation** | Clean build (0 errors, 0 warnings, iOS 26 target, Swift 6 strict), `HomeHub` protocol + `DemoHub`, `homedt://twin/` scheme handler, DesignSystem skeleton, screenshot and record scripts, real dev hub test | `ios/shots/` (14 demo screens + realhub shots, 3 recordings), `build.log`; `RealHubTests` pass: 2FA sign-in, live updates, lights, garage behind Face ID | UI is still v1 (Lights, Scenes, Security tabs); twin takes 3 to 6 s to first frame with a black web view |
 
-## Round 2: in progress
+## Round 2: passed (2026-11-28)
+
+| Session | Done | Proof | Carried into Round 3 |
+| --- | --- | --- | --- |
+| **ios-screens** | The design.md app: Find My layout, glass sheet with detents, pins from anchors, all 4 tabs, 11 device cards, Moods run in the app, Climate with the Kidde note, garage accessory with Face ID, banners, new login with `Welcome, {username}`, Settings in the sheet, bridge 1.2, accessibility. Home screen name `SmarterHomes`; no app name in the UI | `ios/shots/check.log` PASS (0 warnings, 52 tests); 41 screenshots and 13 recordings; real hub: sign-in, live updates, lights, garage behind Face ID | `realhub.sh` username check needs a fresh sign-in on the new screen; iPhone recording waits on a team ID; app still bundles the Round 1 model until rebuilt |
+| **twin-integration** | Four real cars, nose out, lit lamps and car rigs; framing in the band above the sheet (92% fill at every detent); bridge 1.2; tab and action looks; cozy man cave (couch, cushions, throw, rug, plants, string lights, lamp, print) | `npm run verify` PASS, 43 bridge tests; 25 shots, 8 clips; 189 draw calls, 935k triangles, 10.9 MB; first frame 1.0 to 1.5 s on the Mac | iPhone first-frame time not measured yet |
+
+## Round 3: next
 
 | Session | Branch | Brief | Goal |
 | --- | --- | --- | --- |
-| **ios-screens** | `ios/screens` | `docs/prompts/round2/ios-screens.md` | The design.md app: Find My layout, sheet, pins, cards, Moods, Climate, Garage accessory, login with `Welcome, {username}`, every motion |
-| **twin-integration** | `twin/integration` | `docs/prompts/round2/twin-integration.md` | Real cars in the scene, portrait framing in the visible band, bridge 1.2, tab and mood looks from design.md section 5, first frame under 2 s |
-
-Contracts changed by the lead for Round 2: `layout.json` parking colors; `devices.dev.json` overrides emptied; bridge protocol 1.2 (`viewport`, `prefs`, `status`, `top` preset, `shown`).
+| **ios-play** | `ios/play` | `docs/prompts/round3/ios-play.md` | Model on top, sheet drives zoom, touches reach the model, previews, haptics, tilt, shake, premium motion pass |
+| **twin-play** | `twin/play` | `docs/prompts/round3/twin-play.md` | Interactive viewport, play gestures, tab camera moves, previews, four easter eggs, premium motion pass |
 
 ## Later
 

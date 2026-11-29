@@ -4,6 +4,11 @@ Newest first. One line of why per decision.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-11-28 | Round 3 "play": model on top, sheet drives zoom, play gestures, tab camera moves, live previews, four easter eggs (car rev, comfy couch, shake for party, toy diorama); bridge 1.3 | Aayush wants the model to feel premium and fun, and the menu and model to feel like one surface |
+| 2026-11-28 | Easter eggs and previews are visual only and never call a service | Play must never open the garage or change a light by accident |
+| 2026-11-28 | Cars park nose out, facing the garage door | Aayush's call |
+| 2026-11-28 | Art direction: cute, cozy, comfy over exact scale; layout stays estimated | No measurements available; the model should feel like a warm hangout |
+| 2026-11-28 | Home screen name `SmarterHomes`; still no app name inside the app | Aayush's call |
 | 2026-11-28 | No AI attribution in commits or PRs (no `Co-Authored-By` Claude lines) | Aayush's call; history was rewritten before pushing |
 | 2026-11-28 | Bridge 1.2: `viewport` insets, `prefs.reduceMotion`, `status`, `top` preset, `shown` first-frame message | The model must frame inside the band above the sheet, follow Reduce Motion, show offline, and let the app hold a native loading state |
 | 2026-11-28 | Moods run in the app as service-call sequences (design.md 6.5), not as HA scripts | Works on the dev hub and the real hub with no hub changes; can move to HA scripts later |

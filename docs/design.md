@@ -693,3 +693,84 @@ See 4.2. Read `accessibilityReduceMotion` in SwiftUI and the same flag in the 3D
 - Garage has no stop control in this round. If the door reports `stop` support, add a "Stop" button in the moving states.
 - The mockups still show the old "HomeDT" wordmark on Login and the footer; this file wins. Round 2 builds the greeting and naming rule above.
 - Bridge 1.2 (Round 2 lead): the app sends `viewport` insets for motion 3 and card framing, `prefs.reduceMotion` for 7.3, and `status` for the offline look; the twin sends `shown` so the app can hold a native loading state until the first frame.
+
+---
+
+## 9. Play, previews and easter eggs (Round 3)
+
+Added after Aayush tried the Round 2 build. Goal: the model feels like a premium toy you want to touch, and the sheet and the model feel like one surface. Everything here follows Reduce Motion (simplified versions noted) and **never changes a real device**: play and easter eggs are visual only.
+
+### 9.1 Model on top
+
+- The model always lives in the band above the sheet (bridge `viewport`). The app launches at `peek`, so the warehouse sits in the upper two thirds of the screen, never behind glass.
+- Cars park nose out, facing the garage door.
+
+### 9.2 Sheet drives zoom
+
+- While the sheet is dragged, the app sends `viewport` with `interactive: true` every frame. The model rescales and recenters with the sheet top 1:1, so dragging up shrinks the model into the top band and dragging down grows it.
+- Pulling below `peek` (rubber band) zooms the model in up to 1.15x around its center, like pulling a photo.
+- On release the sheet snaps (motion 2) and the model settles with spring (0.6, 0.9) (motion 3).
+- Reduce Motion: the model follows the drag but settles with (0.3, 1.0), no overshoot.
+
+### 9.3 Play gestures
+
+In the band above the sheet, on empty model space (pins and the sheet keep their own touches):
+
+| Gesture | Result | Feel |
+| --- | --- | --- |
+| One-finger drag | Pan within the building's bounds | Momentum after release, decays over about 0.6 s; soft edge resistance |
+| Pinch | Zoom 6 m to the diorama threshold (9.6) | Momentum; rubber band past the limits; rigid haptic once at each limit |
+| Two-finger rotate | Azimuth | Momentum; light haptic every 90 degrees |
+| Two-finger vertical drag | Tilt, elevation 20 to 70 degrees | Rubber band at the ends |
+| Double tap on a zone | Frame that zone (0.9 s camera curve) | light haptic |
+| Double tap on empty floor | Back to the tab's default framing | light haptic |
+
+- Recenter (floating button) shows only while the twin reports `cameraMoved: true`, fading in and out over 0.2 s.
+- Parallax: while the app is active and Reduce Motion is off, the camera shifts up to ±2 degrees with the phone's tilt (`tilt`), eased over 0.3 s. It never moves anchors more than 6 pt, so pins stay put.
+
+### 9.4 Tabs move the camera
+
+Each tab glides the camera (0.9 s, cubic-bezier(0.32, 0.72, 0, 1)) at the same time as its look from 5.2:
+
+| Tab | Camera |
+| --- | --- |
+| Devices | Overview (whole building) |
+| Glow | Man cave: couch, TV stand strip and string lights fill the band |
+| Moods | Overview pulled back 10%, slow drift of ±8 degrees azimuth on a 12 s loop |
+| Climate | Thermostat and air monitor area, with enough floor to show the haze |
+
+If the user moved the camera on a tab, switching away and back returns to that tab's default.
+
+### 9.5 Live previews
+
+While a control is being dragged, the model shows the result before Home Assistant confirms it (`preview`), then hands over to the real state.
+
+| Control | Preview in the model |
+| --- | --- |
+| Garage slide (accessory or card) | Door lifts up to 15% following the knob; light from outside leaks under it. Release short: door drops back with a small bounce. Past the threshold and confirmed: the real position takes over |
+| Brightness pill | Light intensity follows the finger (no 150 ms throttle in the model) |
+| Color wheel, swatches | Strip color follows the thumb; the sweep (motion 17) plays on release |
+| Warmth slider | Color temperature follows the thumb |
+| Thermostat dial | Heater glow and, in Climate, the shimmer strength follow the target |
+| TV and soundbar volume | Soundbar line pulses at the new level |
+
+If the call fails, the preview clears and the model returns to the last real state with motion 13's timing.
+
+### 9.6 Easter eggs
+
+None of these appear in any menu. All are visual only, all respect Reduce Motion, and each sends `egg` when it starts and ends.
+
+| Egg | Trigger | What happens | Haptic | Reduce Motion |
+| --- | --- | --- | --- | --- |
+| **Car rev** (`car_rev`) | Tap the same car 3 times within 1.2 s | Headlights flash twice, the body squats 2 degrees and rebounds on a spring, taillights glow, a puff of exhaust at the rear. Each car has a flavor: Revuelto adds an orange flame flicker, the Taycan is silent with a blue light sweep along its light bar, the BMWs get a double flash. 3 s cooldown per car | `heavy` x3, 90 ms apart (Taycan: `soft` x2) | Lights flash only |
+| **Comfy couch** (`comfy_couch`) | Long press 0.6 s on the couch | Cushions bounce one after another (60 ms stagger, spring (0.35, 0.5)), string lights twinkle in a wave, plants wiggle, a few warm sparkles drift up | `soft` | String lights twinkle only |
+| **Shake for party** (`party`) | Shake the phone | A disco ball lowers from the ceiling over the man cave (1.2 s), spins and throws moving light spots across walls, floor and car paint; model lights and the strip run a rainbow chase for 8 s; the ball rises. Shake again to end early | `success` on start | Ball appears and disappears with a fade; spots don't move |
+| **Toy diorama** (`diorama`) | Pinch out past the overview and hold for 0.5 s | The building lifts off the canvas like a toy: a soft contact shadow appears under it, the background gets a subtle tilt-shift blur, and the model floats and tilts up to ±8 degrees with the phone (`want` tilt). Tap anywhere or pinch in to drop it back with a bounce | `light` on lift, `rigid` on landing | Lifts without float or tilt |
+
+### 9.7 Premium motion pass
+
+- Every camera move eases in and out (no linear starts); flights add a slight overshoot-free settle.
+- Lights never pop: on/off ramps from motion 12 apply to bloom and floor pools too.
+- The login hand-off (motion 41) becomes one continuous shot: the camera starts high and wide behind the glass card and dollies down into the Devices framing as the card fades.
+- Pins appear with a staggered pop (30 ms apart, spring (0.35, 0.6)) the first time the model shows, and whenever the tab's pin set changes.
+- Sheet glass picks up a faint tint of the dominant light color in the model (accent at 6%) so the menu feels lit by the room.

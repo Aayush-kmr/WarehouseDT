@@ -65,3 +65,17 @@ cd ~/Documents/GitHub/WarehouseDT-twin && git switch -c twin/integration main
 | --- | --- | --- |
 | ios-screens | `WarehouseDT-ios` | `Read docs/prompts/round2/README.md and docs/prompts/round2/ios-screens.md, then do the brief.` |
 | twin-integration | `WarehouseDT-twin` | `Read docs/prompts/round2/README.md and docs/prompts/round2/twin-integration.md, then do the brief.` |
+
+## Round 3
+
+After Round 2 is merged into `main`:
+
+```bash
+cd ~/Documents/GitHub/WarehouseDT-ios  && git switch -c ios/play main
+cd ~/Documents/GitHub/WarehouseDT-twin && git switch -c twin/play main
+```
+
+| Session | Where | Kickoff |
+| --- | --- | --- |
+| ios-play | `WarehouseDT-ios` | `Read docs/prompts/round3/README.md and docs/prompts/round3/ios-play.md, then do the brief.` |
+| twin-play | `WarehouseDT-twin` | `Read docs/prompts/round3/README.md and docs/prompts/round3/twin-play.md, then do the brief.` |
