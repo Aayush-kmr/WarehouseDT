@@ -1,6 +1,42 @@
 # twin-play report (Round 3)
-Date: 2026-11-28, follow-up 2026-11-29
-Branch: `twin/play` (commits on this branch only; nothing pushed)
+Date: 2026-11-28, follow-up 2026-11-29, speckle fix 2026-11-29
+Branch: `twin/play` (commits on this branch only; nothing pushed); speckle fix on `twin/fix`
+
+## Fix: colored speckles in WebKit (ios-play Blockers 1, branch `twin/fix`)
+- [x] **Cause confirmed.** The twin uploaded `radialTexture()` from a 2D-canvas radial gradient. WebKit dithers that gradient per channel. When WebGL un-premultiplies the faint edge on upload, the dither turns into texels like `255,255,0,1`, `0,0,255,1` and `255,0,255,1`. Chromium reads the same texels back as `0,0,0,1`, so headless Chrome never showed the dots.
+- [x] **No texture is drawn on a 2D canvas with transparency any more.** New helpers in `src/scene/fx.ts`:
+  - `computedTexture(w, h, texel)` fills a `DataTexture` from a function. It uploads byte for byte, with linear filtering and mipmaps.
+  - `softRectTexture(...)` computes a blurred rounded rectangle: coverage, then a separable Gaussian blur.
+  - The alpha textures keep one color in every texel (white or black). Straight alpha then filters and mips exactly like premultiplied, with no fringe, and no material or shader had to change.
+- [x] **Every canvas-made texture checked:**
+
+  | Texture | Was | Now |
+  | --- | --- | --- |
+  | `radialTexture()` (`fx.ts`): lamp pool, floor light pools, car light pools and glow, diorama table, party sparkles | radial gradient to transparent (**the bug**) | `computedTexture`, same falloff curve |
+  | `blobShadow()` (`fx.ts`): car contact shadows | canvas `filter: blur(14px)`, transparent | `softRectTexture`, one shared texture per strength (it used to make one per car) |
+  | `shadowTexture()` (`eggs.ts`): diorama shadow | canvas `filter: blur(22px)`, transparent | `softRectTexture` |
+  | `gradientTexture('wash' / 'apron')` (`garage.ts`): garage light wash, amber, apron | linear gradients to transparent plus a `destination-out` edge fade | `computedTexture`, same stops |
+  | `gradientTexture('sky')` (`garage.ts`) | opaque gradient | `computedTexture` too, so the function has one path |
+  | `backgroundTexture()` (`main.ts`) | opaque gradient | unchanged: it is opaque, so there is nothing to un-premultiply. The check below reads it back clean. |
+- [x] **Chromium look unchanged.** All 32 shots, diffed against the previous commit: mean difference 0.004 to 0.032 levels, max 26 levels on a few edge pixels.
+- [x] **Verified in WebKit:**
+  - **New `npm run check:webkit`, also part of `npm run verify`.**
+    - Lists every texture in the scene through the new `debug.textures()` hook. Uploads each one through WebKit's WebGL the way three.js does, reads it back, and fails on any faint texel (alpha 16 or less) with saturated color.
+    - On the old code it fails: `radialTexture` has 5 speckle texels (`255,255,0,1 0,0,255,1 255,0,255,1`). On the new code, 8 textures read back with 0 speckles. The 34 KTX2 textures are skipped, since compressed data never goes through a canvas.
+    - It writes `shots/webkit/textures.json` and `shots/webkit/preset-overview.png` (no page errors).
+  - **Full-scene shots don't catch it:** Playwright's WebKit renders the old build without visible dots (it dithers far less than iOS Safari). The texture readback does catch it.
+  - **iOS Simulator Safari** (iPhone 17 Pro, iOS 27.2), old and new builds side by side, same overview camera, mock panel hidden:
+    - `shots/webkit/sim-before.png` and `sim-after.png` are the full screens.
+    - `sim-lamp-before-after.png` (street lamp pool) and `sim-cars-before-after.png` (car pools and contact shadows; old on top) amplify color 10x. The red and green dots in the old build are gone in the new one.
+- [x] **`npm run verify` passes:**
+  - 80/80 tests.
+  - WebKit textures clean.
+  - Draw calls max 188 of 200 (184 with the party running).
+  - Triangles max 950k.
+  - `dist/` is 11.0 MB.
+  - `shownMs` 1.11 s headless.
+- **Setup change:** `npm run verify` now needs WebKit too: `npx playwright install chromium webkit` (README updated). `TWIN_BROWSER=webkit` switches the shared Playwright launcher in `scripts/lib.mjs` to WebKit.
+- **Still visible but not this bug:** faint concentric rings in the lamp pool (8-bit alpha banding). They show in Chromium too, and are only noticeable with the 10x color boost.
 
 ## Follow-up from Aayush (2026-11-29)
 - [x] **One-finger drag orbits; no panning.**
@@ -170,8 +206,8 @@ New tests (in `npm run verify`):
 
 ## How to rerun the proof
 ```bash
-cd twin && npm install && npx playwright install chromium
-npm run verify      # typecheck, build, contracts, 80 tests, 32 shots, budgets incl. the party (about 2.5 min)
+cd twin && npm install && npx playwright install chromium webkit
+npm run verify      # typecheck, build, contracts, 80 tests, WebKit textures, 32 shots, budgets incl. the party (about 2.5 min)
 npm run record      # all 19 clips (Round 2 and 3) into shots/motion/ (about 1.5 min)
 npm run record -- egg-party gestures   # one or more clips by name
 npm run build:ios   # folder for the app

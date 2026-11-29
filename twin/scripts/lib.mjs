@@ -1,6 +1,6 @@
-// Shared helpers for shots, record, test and verify: serve dist/ and drive headless Chrome.
+// Shared helpers for shots, record, test and verify: serve dist/ and drive headless Chrome (or WebKit).
 import { preview } from 'vite';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +21,9 @@ export async function serveDist() {
   return { url, close: () => new Promise((r) => server.httpServer.close(r)) };
 }
 
+/** Headless Chrome, or WebKit (the engine the app's web view uses) with TWIN_BROWSER=webkit. */
 export async function launch() {
+  if (process.env.TWIN_BROWSER === 'webkit') return webkit.launch({ headless: true });
   return chromium.launch({
     headless: true,
     args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],

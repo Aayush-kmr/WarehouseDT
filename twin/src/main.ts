@@ -939,6 +939,8 @@ const ready = load().then(() => {
 const debug = {
   ready,
   stats: () => renderer.stats(),
+  /** Every texture the scene uses, keyed by where (check:webkit reads each one back through WebGL). */
+  textures: () => sceneTextures(),
   frameFit: () => rig.frameFit(),
   projectedBounds: () => rig.projectedBounds(),
   setTime: (s: number) => clock.setTime(s),
@@ -1102,6 +1104,24 @@ if (SHOTS) clock.pause();
 loop();
 
 // --- Helpers -----------------------------------------------------------------------
+function sceneTextures(): { where: string; texture: THREE.Texture }[] {
+  const found = new Map<THREE.Texture, string>();
+  const add = (v: unknown, where: string) => {
+    if ((v as THREE.Texture | null)?.isTexture && !found.has(v as THREE.Texture)) found.set(v as THREE.Texture, where);
+  };
+  add(scene.background, 'scene.background');
+  add(scene.environment, 'scene.environment');
+  scene.traverse((o) => {
+    const mats = (o as THREE.Mesh).material;
+    if (!mats) return;
+    for (const m of Array.isArray(mats) ? mats : [mats]) {
+      for (const [k, v] of Object.entries(m)) add(v, `${o.name || o.type}.${k}`);
+      for (const [k, u] of Object.entries((m as THREE.ShaderMaterial).uniforms ?? {})) add(u?.value, `${o.name || o.type}.${k}`);
+    }
+  });
+  return [...found].map(([texture, where]) => ({ where, texture }));
+}
+
 function backgroundTexture(): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = 16;

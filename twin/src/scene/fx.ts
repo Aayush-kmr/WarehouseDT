@@ -6,24 +6,76 @@ import * as THREE from 'three';
 const FLOOR_Y = 0.012;
 let radial: THREE.Texture | undefined;
 
+type RGBA = readonly [number, number, number, number];
+
+/**
+ * Texture computed in code: `texel(u, v)` returns straight RGBA in 0..1 at each texel center, v = 0 at
+ * the bottom like UVs. No 2D canvas on purpose: WebKit dithers canvas gradients and blurs per channel,
+ * and the un-premultiply on upload turns that dither in near-transparent texels into saturated dots.
+ * A typed array uploads byte for byte. The alpha textures here keep one color for every texel, so
+ * straight alpha filters and mips exactly like premultiplied, with no fringe.
+ */
+export function computedTexture(width: number, height: number, texel: (u: number, v: number) => RGBA, colorSpace: THREE.ColorSpace = THREE.NoColorSpace): THREE.DataTexture {
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const c = texel((x + 0.5) / width, (y + 0.5) / height);
+      for (let k = 0; k < 4; k++) data[(y * width + x) * 4 + k] = Math.round(Math.min(1, Math.max(0, c[k])) * 255);
+    }
+  }
+  const t = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
+  t.colorSpace = colorSpace;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** Soft radial falloff, white center to transparent edge. */
 export function radialTexture(): THREE.Texture {
-  if (radial) return radial;
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  for (let i = 0; i <= 10; i++) {
-    const t = i / 10;
-    const a = Math.pow(1 - t, 2.2) * (1 - t * 0.2);
-    grad.addColorStop(t, `rgba(255,255,255,${a.toFixed(3)})`);
-  }
-  g.fillStyle = grad;
-  g.fillRect(0, 0, size, size);
-  radial = new THREE.CanvasTexture(c);
-  radial.colorSpace = THREE.NoColorSpace;
+  radial ??= computedTexture(128, 128, (u, v) => {
+    const t = Math.min(1, Math.hypot(u - 0.5, v - 0.5) * 2);
+    return [1, 1, 1, Math.pow(1 - t, 2.2) * (1 - t * 0.2)];
+  });
   return radial;
+}
+
+/**
+ * Black rounded rectangle with a Gaussian blur, in texels of a size x size square (x from the left,
+ * y from the top): the old canvas `roundRect` + `filter: blur(sigma px)`, computed in code.
+ */
+export function softRectTexture(size: number, rect: { x: number; y: number; w: number; h: number; r: number }, sigma: number, alpha: number): THREE.DataTexture {
+  // Coverage of the rounded rect (1 texel of antialiasing), then a separable Gaussian blur.
+  const cover = new Float32Array(size * size);
+  const hx = rect.w / 2, hy = rect.h / 2, cx = rect.x + hx, cy = rect.y + hy;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const qx = Math.abs(x + 0.5 - cx) - hx + rect.r, qy = Math.abs(y + 0.5 - cy) - hy + rect.r;
+      const d = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - rect.r;
+      cover[y * size + x] = Math.min(1, Math.max(0, 0.5 - d));
+    }
+  }
+  const radius = Math.ceil(sigma * 3);
+  const kernel = Array.from({ length: radius * 2 + 1 }, (_, i) => Math.exp(-((i - radius) ** 2) / (2 * sigma * sigma)));
+  const sum = kernel.reduce((a, b) => a + b, 0);
+  const blur = (src: Float32Array, dx: number, dy: number) => {
+    const dst = new Float32Array(size * size);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        let a = 0;
+        for (let k = -radius; k <= radius; k++) {
+          const sx = x + k * dx, sy = y + k * dy;
+          if (sx >= 0 && sx < size && sy >= 0 && sy < size) a += src[sy * size + sx] * kernel[k + radius];
+        }
+        dst[y * size + x] = a / sum;
+      }
+    }
+    return dst;
+  };
+  const field = blur(blur(cover, 1, 0), 0, 1);
+  // Canvas rows run top down; texture rows bottom up (a canvas texture flips on upload).
+  return computedTexture(size, size, (u, v) => [0, 0, 0, alpha * field[Math.floor((1 - v) * size) * size + Math.floor(u * size)]]);
 }
 
 /** Additive floor light pool. Color carries the strength (HDR values are fine). */
@@ -47,17 +99,11 @@ export function lightPool(width: number, depth: number): THREE.Mesh<THREE.PlaneG
 }
 
 /** Soft dark contact shadow under cars and furniture. */
+const blobTextures = new Map<number, THREE.Texture>();
+
 export function blobShadow(width: number, depth: number, strength = 0.75): THREE.Mesh {
-  const size = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  g.filter = 'blur(14px)';
-  g.fillStyle = `rgba(0,0,0,${strength})`;
-  g.beginPath();
-  g.roundRect(26, 20, size - 52, size - 40, 18);
-  g.fill();
-  const tex = new THREE.CanvasTexture(c);
+  let tex = blobTextures.get(strength);
+  if (!tex) blobTextures.set(strength, (tex = softRectTexture(128, { x: 26, y: 20, w: 76, h: 88, r: 18 }, 14, strength)));
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(width * 1.35, depth * 1.2),
     new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }),

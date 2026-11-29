@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Layout } from '../types';
 import { clock, linear, smooth, smoother, Spring } from '../clock';
 import { P } from './coords';
+import { computedTexture } from './fx';
 
 const FULL_TRAVEL_S = 5; // closed to open, when the door reports no position
 const UPDATE_S = 1.0; // motion 31: each reported position is reached over 1 s, linear
@@ -421,36 +422,31 @@ function flatDecal(map: THREE.Texture, w: number, d: number) {
   return m;
 }
 
-function gradientTexture(kind: 'wash' | 'apron' | 'sky'): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const g = c.getContext('2d')!;
-  if (kind === 'sky') {
-    const grad = g.createLinearGradient(0, 0, 0, 128);
-    grad.addColorStop(0, '#6f8fbf');
-    grad.addColorStop(0.55, '#c9d9ee');
-    grad.addColorStop(1, '#e9eef5');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 64, 128);
-  } else {
-    // Flat planes: canvas top (v = 1) points into the building, so the wash is bright at the bottom.
-    const grad = g.createLinearGradient(0, kind === 'wash' ? 128 : 0, 0, kind === 'wash' ? 0 : 128);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.35, 'rgba(255,255,255,0.45)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    g.fillStyle = grad;
-    g.fillRect(0, 0, 64, 128);
-    const side = g.createLinearGradient(0, 0, 64, 0);
-    side.addColorStop(0, 'rgba(0,0,0,1)');
-    side.addColorStop(0.18, 'rgba(0,0,0,0)');
-    side.addColorStop(0.82, 'rgba(0,0,0,0)');
-    side.addColorStop(1, 'rgba(0,0,0,1)');
-    g.globalCompositeOperation = 'destination-out';
-    g.fillStyle = side;
-    g.fillRect(0, 0, 64, 128);
+/** Piecewise linear through [t, value] stops (t ascending), like a canvas gradient. */
+function ramp(stops: readonly (readonly [number, number])[], t: number): number {
+  if (t <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) {
+    const [t1, v1] = stops[i];
+    if (t <= t1) {
+      const [t0, v0] = stops[i - 1];
+      return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
+    }
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  return stops[stops.length - 1][1];
+}
+
+/** Sky stops from the top down (sRGB bytes): deep blue, pale at 55 %, near white at the bottom. */
+const SKY = [[0, [0x6f, 0x8f, 0xbf]], [0.55, [0xc9, 0xd9, 0xee]], [1, [0xe9, 0xee, 0xf5]]] as const;
+const FADE = [[0, 1], [0.35, 0.45], [1, 0]] as const;
+const EDGES = [[0, 0], [0.18, 1], [0.82, 1], [1, 0]] as const;
+
+/** Computed in code, not on a 2D canvas (see computedTexture in fx.ts). */
+function gradientTexture(kind: 'wash' | 'apron' | 'sky'): THREE.Texture {
+  if (kind === 'sky') {
+    const sky = [0, 1, 2].map((k) => SKY.map(([t, c]) => [t, c[k] / 255] as const));
+    return computedTexture(64, 128, (_u, v) => [ramp(sky[0], 1 - v), ramp(sky[1], 1 - v), ramp(sky[2], 1 - v), 1], THREE.SRGBColorSpace);
+  }
+  // Flat planes: v = 1 points into the building, so the wash is bright at v = 0; the apron at v = 1.
+  // The sides fade out over the outer 18 %.
+  return computedTexture(64, 128, (u, v) => [1, 1, 1, ramp(FADE, kind === 'wash' ? v : 1 - v) * ramp(EDGES, u)], THREE.SRGBColorSpace);
 }
