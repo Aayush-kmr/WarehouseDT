@@ -76,7 +76,9 @@ vec3 hsv2rgb(vec3 c) {
 }`;
 
 /** LED strip pattern: 0 solid, 1 rainbow, 2 pulse, 3 chase. u runs 0..1 along the strip. A color
- * change sweeps from one end (uSweepDir 1 from u = 0, -1 from u = 1) or cross-fades (0). */
+ * change sweeps from one end (uSweepDir 1 from u = 0, -1 from u = 1) or cross-fades (0). uPulse (0..1,
+ * negative when idle) runs a bright band along the strip after a previewed color is confirmed (9.5).
+ * uParty mixes in the party egg's rainbow chase (9.6) on top of whatever the strip shows. */
 export const STRIP_PATTERN = /* glsl */ `
 uniform float uTime;
 uniform float uLevel;
@@ -85,6 +87,9 @@ uniform vec3 uColor;
 uniform vec3 uColorPrev;
 uniform float uSweep;
 uniform float uSweepDir;
+uniform float uPulse;
+uniform float uParty;
+uniform float uPartyTime;
 ${HSV}
 vec3 baseColor(float u) {
   float uu = uSweepDir > 0.5 ? u : 1.0 - u;
@@ -98,7 +103,17 @@ vec3 stripColor(float u) {
   else if (uMode < 1.5) c = hsv2rgb(vec3(fract(u * 0.9 - uTime * 0.22), 0.85, 1.0));
   else if (uMode < 2.5) c = base * (0.25 + 0.75 * (0.5 + 0.5 * sin(uTime * 2.6 - u * 4.0)));
   else c = base * (0.08 + 1.4 * exp(-fract(u * 1.5 - uTime * 0.8) * 9.0));
-  return c * uLevel;
+  if (uPulse >= 0.0) {
+    float uu = uSweepDir < -0.5 ? 1.0 - u : u;
+    float x = (uu - (uPulse * 1.3 - 0.15)) / 0.09;
+    c *= 1.0 + 1.6 * exp(-x * x);
+  }
+  c *= uLevel;
+  if (uParty > 0.001) {
+    vec3 p = hsv2rgb(vec3(fract(u * 1.4 - uPartyTime * 0.55), 0.9, 1.0)) * (0.3 + 1.1 * exp(-fract(u * 3.0 - uPartyTime * 1.3) * 4.0));
+    c = mix(c, p, uParty);
+  }
+  return c;
 }`;
 
 export function stripUniforms() {
@@ -110,6 +125,9 @@ export function stripUniforms() {
     uColorPrev: { value: new THREE.Color(1, 1, 1) },
     uSweep: { value: 1 },
     uSweepDir: { value: 0 },
+    uPulse: { value: -1 },
+    uParty: { value: 0 },
+    uPartyTime: { value: 0 },
   };
 }
 

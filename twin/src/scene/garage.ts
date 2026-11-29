@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import type { Layout } from '../types';
-import { clock, linear, smooth, smoother } from '../clock';
+import { clock, linear, smooth, smoother, Spring } from '../clock';
 import { P } from './coords';
 
 const FULL_TRAVEL_S = 5; // closed to open, when the door reports no position
 const UPDATE_S = 1.0; // motion 31: each reported position is reached over 1 s, linear
 const LAYER_GROWTH = 0.045; // coil radius growth per turn
+const PREVIEW_MAX = 0.15; // design 9.5: the garage slide lifts the door up to 15% before Face ID
+const PREVIEW_FOLLOW = { response: 0.15, damping: 1 }; // follows the knob (interactive spring)
+const PREVIEW_DROP = { response: 0.32, damping: 0.55 }; // release short: drops back with a small bounce
 
 interface Slat {
   pivot: THREE.Group;
@@ -199,10 +202,49 @@ export class GarageDoor {
     this.group.add(light);
   }
 
-  /** 0 closed .. 1 open. */
+  /** Live preview (garage slide): a spring toward the knob's lift; `drop` once released short. */
+  private pv?: { spring: Spring; drop: boolean; t0: number };
+
+  /** 0 closed .. 1 open, as shown (the preview wins while it lasts). */
   value(now = clock.now): number {
+    const real = this.realValue(now);
+    const pv = this.pv;
+    if (!pv) return real;
+    let x = pv.spring.value(now);
+    if (pv.drop) {
+      // The door lands on its real position and bounces off it, never through it.
+      if (x < real) x = real + (real - x);
+      if (Math.abs(x - real) < 1e-3 && now - pv.t0 > 0.25) {
+        this.pv = undefined;
+        return real;
+      }
+    }
+    return x;
+  }
+
+  private realValue(now: number): number {
     if (this.dur <= 0) return this.to;
     return this.from + (this.to - this.from) * this.ease((now - this.t0) / this.dur);
+  }
+
+  get previewing(): boolean {
+    return !!this.pv && !this.pv.drop;
+  }
+
+  /** Design 9.5: lift to `f` (clamped to 15%) while the slide is dragged; null drops it back. */
+  preview(f: number | null, now = clock.now): void {
+    if (f === null) {
+      if (!this.pv || this.pv.drop) return;
+      const shown = this.value(now);
+      this.pv.spring = new Spring(shown);
+      this.pv.spring.set(this.to, PREVIEW_DROP.response, PREVIEW_DROP.damping, now);
+      this.pv.drop = true;
+      this.pv.t0 = now;
+      return;
+    }
+    const target = Math.max(this.to, THREE.MathUtils.clamp(f, 0, PREVIEW_MAX));
+    if (!this.pv || this.pv.drop) this.pv = { spring: new Spring(this.value(now)), drop: false, t0: now };
+    this.pv.spring.set(target, PREVIEW_FOLLOW.response, PREVIEW_FOLLOW.damping, now);
   }
 
   get target(): number {
@@ -213,8 +255,14 @@ export class GarageDoor {
    * open or close runs at the door's full-travel speed. */
   setTarget(f: number, reported = false, now = clock.now): void {
     f = THREE.MathUtils.clamp(f, 0, 1);
-    if (f === this.to) return;
+    if (f === this.to) {
+      // A real state replaces the preview: unchanged position means the door drops back.
+      if (this.pv && !this.pv.drop) this.preview(null, now);
+      return;
+    }
+    // The real position takes over from wherever the preview left the door.
     this.from = this.value(now);
+    this.pv = undefined;
     this.to = f;
     this.t0 = now;
     this.dur = reported ? UPDATE_S : Math.max(0.6, Math.abs(f - this.from) * FULL_TRAVEL_S);
@@ -227,6 +275,7 @@ export class GarageDoor {
   snap(f: number): void {
     this.from = this.to = f;
     this.dur = 0;
+    this.pv = undefined;
   }
 
   update(camera: THREE.Camera, now = clock.now): void {
@@ -298,7 +347,8 @@ export class GarageDoor {
 
     // Daylight follows the open height.
     const open = THREE.MathUtils.clamp(f * 1.15, 0, 1);
-    const k = Math.pow(open, 0.8);
+    // A low curve so light leaks in under a door that is barely up (9.5 garage preview).
+    const k = Math.pow(open, 0.6);
     this.wash.visible = this.apron.visible = k > 0.001;
     this.wash.material.color.setRGB(0.42, 0.5, 0.62).multiplyScalar(k * 0.4);
     this.wash.scale.set(1, 0.35 + 0.65 * k, 1);

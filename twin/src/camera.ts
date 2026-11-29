@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { Layout } from './types';
-import type { CameraPreset } from './bridge';
-import { clock, cubicBezier, Spring } from './clock';
+import type { CameraPreset, HapticStyle, Tab } from './bridge';
+import { clock, cubicBezier, smooth, Spring } from './clock';
 import { P } from './scene/coords';
 
-// Framing rules (docs/design.md 2.2, 2.4, 4 and 5.1).
+// Framing rules (docs/design.md 2.2, 2.4, 4, 5.1 and 9).
 export const MARGIN = 0.04; // of the visible band, kept clear on every side
 const LIMIT = 1 - 2 * MARGIN; // NDC half-extent the fitted box may reach, relative to the band
 export const FOV = 40; // vertical, full web view
@@ -15,13 +15,28 @@ const DEFAULT_EL = 38 * DEG;
 export const EL_MIN = 20 * DEG;
 export const EL_MAX = 70 * DEG;
 const ZOOM_MIN = 6; // meters, as seen through the 40 degree lens
-const ZOOM_MAX = 40;
+/** Pinch-out limit, relative to the overview distance: past it (and held) the toy diorama lifts. */
+export const DIORAMA_ZOOM = 1.15;
 const DEVICE_SHARE = 0.4; // a focused device fills about 40% of the band height
 const FLY_S = 0.9;
 const RETURN_S = 0.7;
-const ease = cubicBezier(0.32, 0.72, 0, 1);
+const LOGIN_S = 1.7; // 9.7: one continuous shot from the login pose into the Devices framing
+const bez = cubicBezier(0.32, 0.72, 0, 1);
+/** 9.7: flights ease in (no linear start) and settle on the 0.9 s curve. */
+const flightEase = (t: number) => bez(t) * smooth(t / 0.22);
+const loginEase = cubicBezier(0.45, 0, 0.18, 1);
 const REFRAME = { response: 0.6, damping: 0.9 };
-const REFRAME_REDUCED = { response: 0.6, damping: 1 };
+const REFRAME_REDUCED = { response: 0.3, damping: 1 }; // 9.2 Reduce Motion: no overshoot
+const PULL_MAX = 0.15; // 9.2: up to 1.15x when the sheet is pulled below peek
+const PEEK_BOTTOM = 266; // peek bottom inset on the 402 x 874 frame (design 2.2), until the app sends one
+const MOMENTUM_TAU = 0.15; // s; momentum is gone after about 0.6 s (9.3)
+const EDGE_TAU = 0.09; // s; soft bounds and rubber bands spring back
+const PARALLAX_MAX = 2 * DEG; // 9.3
+const PARALLAX_TILT = 0.35; // rad of phone tilt for the full parallax
+const PARALLAX_PIN_PT = 6; // anchors never move more than this
+const TILT_TAU = 0.1; // s; eased over about 0.3 s
+const MOODS_DRIFT = 8 * DEG; // 9.4: +-8 degrees of azimuth on a 12 s loop
+const MOODS_PULL = 1.1; // overview pulled back 10%
 
 /** Orbit view: the camera sits `dist` from `target` at azimuth `az` (0 = in front of the front wall,
  * positive toward +x) and elevation `el`, with vertical field of view `fov` (degrees). */
@@ -35,6 +50,8 @@ export interface View {
 
 export type Intent =
   | { kind: 'preset'; name: CameraPreset }
+  | { kind: 'tab'; tab: Tab }
+  | { kind: 'login' }
   | { kind: 'device'; point: THREE.Vector3; extent: number; az: number; el: number }
   | { kind: 'box'; box: THREE.Box3; az: number; el: number }
   | { kind: 'view'; view: View }
@@ -45,6 +62,7 @@ interface Flight {
   to: Intent;
   t0: number;
   dur: number;
+  ease: (t: number) => number;
 }
 
 export interface Band {
@@ -69,25 +87,58 @@ export class BandCamera extends THREE.PerspectiveCamera {
 
 const cloneView = (v: View): View => ({ target: v.target.clone(), az: v.az, el: v.el, dist: v.dist, fov: v.fov });
 
+/** Rubber band resistance: deltas pushing further past a limit shrink, so the overshoot stays under `c`. */
+const resist = (over: number, c: number) => (over <= 0 ? 1 : 1 / Math.pow(1 + over / c, 2));
+
 /**
- * Camera framing, presets, flights and touch gestures. Flights and the sheet reframe spring are pure
- * functions of the animation clock, so frozen-time shots land exactly where they should.
+ * Camera framing, presets, tab cameras, flights and touch play. Flights, the sheet reframe spring,
+ * momentum and parallax are functions of the animation clock, so frozen-time shots and stepped
+ * recordings land exactly where they should.
  */
 export class CameraRig {
   readonly view: View = { target: new THREE.Vector3(), az: DEFAULT_AZ, el: DEFAULT_EL, dist: 40, fov: FOV };
-  private intent: Intent = { kind: 'preset', name: 'overview' };
+  private intent: Intent = { kind: 'tab', tab: 'devices' };
   private flight?: Flight;
   private layout!: Layout;
   private building = new THREE.Box3();
   private insetTop = new Spring(0);
   private insetBottom = new Spring(0);
+  private peekBottom = -1;
+  private pull = new Spring(1);
   private restore?: Intent;
+  tab: Tab = 'devices';
   reduceMotion = false;
   /** Called for a camera change under Reduce Motion: the new framing is applied behind a dissolve. */
   onCut?: (apply: () => void, seconds: number) => void;
-  /** Double tap at CSS point (x, y). */
+  onTap?: (x: number, y: number) => void;
   onDoubleTap?: (x: number, y: number) => void;
-  private gesture = new Gestures(this);
+  onLongPress?: (x: number, y: number) => void;
+  onHaptic?: (style: HapticStyle) => void;
+  /** The camera left (true) or returned to (false) the tab's default framing. */
+  onMoved?: (moved: boolean) => void;
+  /** Pinched out past the limit and held 0.5 s (toy diorama). */
+  onDioramaHold?: () => void;
+  /** While the diorama is up: a pinch in drops it. */
+  onDioramaPinchIn?: () => void;
+  /** Set by the diorama egg: gestures only land it. */
+  diorama = false;
+  readonly gesture = new Gestures(this);
+  // Momentum (free camera after a gesture): target m/s, log zoom /s, azimuth and elevation rad/s.
+  readonly vel = { pan: new THREE.Vector3(), zoom: 0, az: 0, el: 0 };
+  private moved = false;
+  private azRef = 0;
+  private quarter = 0;
+  private limit: 'lo' | 'hi' | null = null;
+  // Parallax (9.3): phone tilt targets and the eased offset, in radians.
+  private tiltTarget = { pitch: 0, roll: 0 };
+  private tiltNow = { pitch: 0, roll: 0 };
+  parallax = false;
+  /** Pin anchor points (world) currently on screen: they bound the parallax to 6 pt. */
+  pinPoints: THREE.Vector3[] = [];
+  /** Model pose (toy diorama): the camera and ground take its inverse, so the model appears moved. */
+  private pose?: THREE.Matrix4;
+  private poseInv = new THREE.Matrix4();
+  private lastUpdate = 0;
 
   constructor(
     readonly camera: BandCamera,
@@ -123,6 +174,10 @@ export class CameraRig {
     return this.intent;
   }
 
+  get isMoved(): boolean {
+    return this.moved;
+  }
+
   // --- Visible band ------------------------------------------------------------------------------
 
   /** Insets in CSS points; eased with the sheet spring (motion 3) unless `instant`. */
@@ -135,6 +190,29 @@ export class CameraRig {
       this.insetTop.set(top, s.response, s.damping);
       this.insetBottom.set(bottom, s.response, s.damping);
     }
+  }
+
+  /**
+   * Sheet drag (9.2). Interactive insets apply at once; below peek the model zooms in up to 1.15x
+   * around its center (rubber band). The final message settles everything with the sheet spring.
+   */
+  viewport(top: number, bottom: number, interactive: boolean): void {
+    const s = this.reduceMotion ? REFRAME_REDUCED : REFRAME;
+    if (interactive) {
+      this.setInsets(top, bottom, true);
+      const peek = this.peekBottom > 0 ? this.peekBottom : (PEEK_BOTTOM * window.innerHeight) / 874;
+      const below = Math.max(0, peek - bottom);
+      this.pull.snap(1 + PULL_MAX * Math.tanh(below / 70));
+    } else {
+      this.setInsets(top, bottom);
+      if (bottom > 0) this.peekBottom = this.peekBottom > 0 ? Math.min(this.peekBottom, bottom) : bottom;
+      this.pull.set(1, s.response, s.damping);
+    }
+  }
+
+  /** Current pull-below-peek zoom factor (1 at rest). */
+  pullZoom(now = clock.now): number {
+    return this.pull.value(now);
   }
 
   /** Current (animated) band in CSS points. */
@@ -156,11 +234,18 @@ export class CameraRig {
   // --- Shots ---------------------------------------------------------------------------------------
 
   /** Resolve an intent to a view for the given band. */
-  resolve(intent: Intent, b: Band = this.band()): View {
+  resolve(intent: Intent, b: Band = this.band(), now = clock.now): View {
     const { half } = this.bandNdc(b);
     switch (intent.kind) {
       case 'preset':
         return this.presetView(intent.name, half);
+      case 'tab':
+        return this.tabView(intent.tab, half, now);
+      case 'login': {
+        // 9.7: high and wide behind the login card; the first `camera` message dollies down from here.
+        const v = this.presetView('overview', half);
+        return { ...v, az: v.az - 28 * DEG, el: 63 * DEG, dist: v.dist * 1.9 };
+      }
       case 'device': {
         const tanBand = Math.tan((FOV * DEG) / 2) * half;
         const dist = intent.extent / (2 * DEVICE_SHARE * tanBand);
@@ -173,6 +258,39 @@ export class CameraRig {
       case 'free':
         return cloneView(this.view);
     }
+  }
+
+  /** Each tab's default camera (design 9.4). */
+  tabView(tab: Tab, half = this.bandNdc(this.band()).half, now = clock.now): View {
+    const { width: W, length: L } = this.layout.building;
+    const zone = (id: string) => this.layout.zones.find((z) => z.id === id);
+    switch (tab) {
+      case 'devices':
+        return this.presetView('overview', half);
+      case 'glow': {
+        // Couch, TV stand strip and string lights (up to 2.75 m) fill the band.
+        const r = zone('man_cave')?.rect ?? [W * 0.6, 0, W, L * 0.27];
+        return this.fit(new THREE.Box3().setFromPoints([P(r[0], 0, r[1]), P(r[2], 2.9, r[3])]), -18 * DEG, 40 * DEG, FOV, half);
+      }
+      case 'moods': {
+        const v = this.presetView('overview', half);
+        v.dist *= MOODS_PULL;
+        if (!this.reduceMotion) v.az += MOODS_DRIFT * Math.sin((now / 12) * Math.PI * 2);
+        return v;
+      }
+      case 'climate': {
+        // Thermostat (right wall) and air monitor (back wall), with the floor between them for the haze.
+        const pts = this.layout ? this.climatePoints() : [];
+        const box = new THREE.Box3().setFromPoints(pts.length ? pts : [P(5, 0, 8), P(W, 2.4, L)]);
+        return this.fit(box, -38 * DEG, 42 * DEG, FOV, half);
+      }
+    }
+  }
+
+  /** Corners of the Climate framing: the back-right quarter of the building, floor to 2.4 m. */
+  private climatePoints(): THREE.Vector3[] {
+    const { width: W, length: L } = this.layout.building;
+    return [P(W * 0.45, 0, L * 0.42), P(W, 2.4, L)];
   }
 
   presetView(name: CameraPreset, half = this.bandNdc(this.band()).half): View {
@@ -250,6 +368,29 @@ export class CameraRig {
     this.go({ kind: 'preset', name }, instant, FLY_S);
   }
 
+  /** The tab's default camera (9.4). Switching tabs always lands on the default, even after play. */
+  goTab(tab: Tab, instant = false, opts: { login?: boolean } = {}): void {
+    this.tab = tab;
+    this.restore = undefined;
+    if (opts.login) this.go({ kind: 'tab', tab }, instant, LOGIN_S, loginEase);
+    else this.go({ kind: 'tab', tab }, instant, FLY_S);
+  }
+
+  /** Back to the current tab's default (Recenter, double tap on empty floor). */
+  recenter(instant = false): void {
+    this.goTab(this.tab, instant, { login: this.intent.kind === 'login' });
+  }
+
+  /** 9.7: start high and wide behind the login card (first `init`). */
+  goLogin(): void {
+    this.restore = undefined;
+    this.go({ kind: 'login' }, true, 0);
+  }
+
+  get atLogin(): boolean {
+    return this.intent.kind === 'login';
+  }
+
   /** Distance at which a device of this size fills 40% of the band height. */
   deviceDistance(extent: number, b: Band = this.band()): number {
     const tanBand = Math.tan((FOV * DEG) / 2) * this.bandNdc(b).half;
@@ -272,7 +413,7 @@ export class CameraRig {
   /** Back to the framing before the fly-to (motion 8). */
   unfocus(instant = false): void {
     if (this.intent.kind !== 'device' && !this.flight) return;
-    const back = this.restore ?? { kind: 'preset', name: 'overview' };
+    const back = this.restore ?? { kind: 'tab', tab: this.tab };
     this.restore = undefined;
     this.go(back, instant, RETURN_S);
   }
@@ -280,16 +421,18 @@ export class CameraRig {
   /** Double tap on a zone: frame its box from the current side. */
   frameBox(box: THREE.Box3, instant = false): void {
     this.restore = undefined;
-    const el = this.isTop ? Math.PI / 2 : this.view.el;
+    const el = this.isTop ? Math.PI / 2 : THREE.MathUtils.clamp(this.view.el, EL_MIN, EL_MAX);
     if (this.isTop) this.go({ kind: 'view', view: { ...this.fit(box, this.view.az, el, TOP_FOV, this.bandNdc(this.band()).half) } }, instant, FLY_S);
     else this.go({ kind: 'box', box, az: this.view.az, el }, instant, FLY_S);
   }
 
-  private go(intent: Intent, instant: boolean, dur: number): void {
+  private go(intent: Intent, instant: boolean, dur: number, ease = flightEase): void {
+    this.stopMomentum();
     if (instant) {
       this.flight = undefined;
       this.intent = intent;
       Object.assign(this.view, this.resolve(intent));
+      this.checkMoved();
       return;
     }
     if (this.reduceMotion && this.onCut) {
@@ -297,64 +440,217 @@ export class CameraRig {
       this.onCut(() => {
         this.intent = intent;
         Object.assign(this.view, this.resolve(intent));
+        this.checkMoved();
       }, 0.25);
       return;
     }
-    this.flight = { from: cloneView(this.view), to: intent, t0: clock.now, dur };
+    this.flight = { from: cloneView(this.view), to: intent, t0: clock.now, dur, ease };
     this.intent = intent;
+    this.checkMoved();
   }
 
   /** The user moved the camera: keep the view where it is from now on. */
   grab(): void {
+    if (this.intent.kind !== 'free') {
+      this.azRef = this.view.az;
+      this.quarter = 0;
+      this.limit = null;
+    }
     this.flight = undefined;
     this.restore = undefined;
     this.intent = { kind: 'free' };
+    this.checkMoved();
+  }
+
+  stopMomentum(): void {
+    this.vel.pan.set(0, 0, 0);
+    this.vel.zoom = this.vel.az = this.vel.el = 0;
+  }
+
+  /** Is this intent the current tab's default framing? A fly-to counts as where it will return. */
+  private isDefault(i: Intent): boolean {
+    if (i.kind === 'device') return this.restore ? this.isDefault(this.restore) : true;
+    if (i.kind === 'login') return true;
+    if (i.kind === 'tab') return i.tab === this.tab;
+    if (i.kind === 'preset') return i.name === 'overview' && this.tab === 'devices';
+    return false;
+  }
+
+  private checkMoved(): void {
+    const moved = !this.isDefault(this.intent);
+    if (moved !== this.moved) {
+      this.moved = moved;
+      this.onMoved?.(moved);
+    }
+  }
+
+  // --- Parallax and pose -----------------------------------------------------------------------------
+
+  /** Phone tilt (radians, relative to when tilt started). */
+  setTilt(pitch: number, roll: number): void {
+    this.tiltTarget.pitch = Number.isFinite(pitch) ? pitch : 0;
+    this.tiltTarget.roll = Number.isFinite(roll) ? roll : 0;
+  }
+
+  /** Eased phone tilt, normalized to -1..1 at 0.35 rad (shared by parallax and the diorama). */
+  tiltAmount(): { pitch: number; roll: number } {
+    const n = (v: number) => THREE.MathUtils.clamp(v / PARALLAX_TILT, -1, 1);
+    return { pitch: n(this.tiltNow.pitch), roll: n(this.tiltNow.roll) };
+  }
+
+  /** Model pose (toy diorama), or undefined for none. */
+  setPose(m: THREE.Matrix4 | undefined): void {
+    this.pose = m;
+    if (m) this.poseInv.copy(m).invert();
+  }
+
+  /** Inverse model pose: the ground and contact shadow take it so they stay put while the model moves. */
+  get groundMatrix(): THREE.Matrix4 {
+    return this.pose ? this.poseInv : IDENTITY;
+  }
+
+  /** Largest parallax angle that keeps every on-screen pin within 6 pt. */
+  private parallaxLimit(): number {
+    const cam = this.camera;
+    const f = window.innerHeight / 2 / Math.tan((cam.fov * DEG) / 2);
+    let worst = 0;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    for (const p of this.pinPoints) {
+      const r = p.distanceTo(this.view.target);
+      const depth = Math.max(0.5, p.clone().sub(cam.position).dot(fwd));
+      worst = Math.max(worst, (r * f) / depth);
+    }
+    return worst > 0 ? Math.min(PARALLAX_MAX, (0.8 * PARALLAX_PIN_PT) / worst) : PARALLAX_MAX;
   }
 
   // --- Per frame -----------------------------------------------------------------------------------
 
   update(now = clock.now): void {
+    const dt = Math.max(0, Math.min(0.1, now - this.lastUpdate));
+    this.lastUpdate = now;
     const b = this.band(now);
     const f = this.flight;
     if (f) {
-      const to = this.resolve(f.to, b);
-      const raw = (now - f.t0) / f.dur;
+      const to = this.resolve(f.to, b, now);
+      const raw = (now - f.t0) / Math.max(1e-6, f.dur);
       if (raw >= 1) {
         this.flight = undefined;
         Object.assign(this.view, to);
       } else {
-        Object.assign(this.view, lerpView(f.from, to, ease(Math.max(0, raw))));
+        Object.assign(this.view, lerpView(f.from, to, f.ease(Math.max(0, raw))));
       }
     } else if (this.intent.kind !== 'free' && this.intent.kind !== 'view') {
-      Object.assign(this.view, this.resolve(this.intent, b));
+      Object.assign(this.view, this.resolve(this.intent, b, now));
     }
-    this.clampTarget();
-    this.apply(b);
+    if (this.intent.kind === 'free') this.play(dt);
+    else this.clampTarget();
+    this.gesture.update(now);
+    // Parallax eases toward the phone tilt (0.3 s).
+    const k = 1 - Math.exp(-dt / TILT_TAU);
+    this.tiltNow.pitch += (this.tiltTarget.pitch - this.tiltNow.pitch) * k;
+    this.tiltNow.roll += (this.tiltTarget.roll - this.tiltNow.roll) * k;
+    this.apply(b, now);
   }
 
-  /** Write the view into the camera. */
-  private apply(b: Band): void {
+  /** Free camera after a gesture: momentum, soft bounds, rubber bands springing back, haptics. */
+  private play(dt: number): void {
+    const v = this.view;
+    const g = this.gesture;
+    const touching = g.active;
+    if (!touching && dt > 0) {
+      v.target.addScaledVector(this.vel.pan, dt);
+      v.az += this.vel.az * dt;
+      v.el += this.vel.el * dt;
+      if (this.vel.zoom) v.dist *= Math.exp(this.vel.zoom * dt);
+      const decay = Math.exp(-dt / MOMENTUM_TAU);
+      this.vel.pan.multiplyScalar(decay);
+      this.vel.az *= decay;
+      this.vel.el *= decay;
+      this.vel.zoom *= decay;
+      if (this.vel.pan.lengthSq() < 1e-6 && Math.abs(this.vel.az) < 1e-4 && Math.abs(this.vel.el) < 1e-4 && Math.abs(this.vel.zoom) < 1e-4) this.stopMomentum();
+      // Soft bounds: anything past a limit springs back, and momentum into the limit dies.
+      const back = 1 - Math.exp(-dt / EDGE_TAU);
+      const t = v.target;
+      const bt = this.targetBounds();
+      const clamped = t.clone().clamp(bt.min, bt.max);
+      if (!clamped.equals(t)) {
+        t.lerp(clamped, back);
+        this.vel.pan.multiplyScalar(Math.exp(-dt / 0.04));
+      }
+      if (!this.isTop) {
+        const el = THREE.MathUtils.clamp(v.el, EL_MIN, EL_MAX);
+        if (el !== v.el) {
+          v.el += (el - v.el) * back;
+          this.vel.el = 0;
+        }
+      }
+      const [lo, hi] = this.zoomLimits();
+      const eq = this.equivalentDistance();
+      const ceq = THREE.MathUtils.clamp(eq, lo, hi);
+      if (Math.abs(ceq - eq) > 1e-6) {
+        v.dist *= Math.exp(Math.log(ceq / eq) * back);
+        this.vel.zoom = 0;
+      }
+    }
+    // Rigid haptic once at each zoom limit; light haptic every 90 degrees of rotation.
+    const [lo, hi] = this.zoomLimits();
+    const eq = this.equivalentDistance();
+    const lim = eq >= hi * 0.999 ? 'hi' : eq <= lo * 1.001 ? 'lo' : null;
+    if (lim && lim !== this.limit) this.onHaptic?.('rigid');
+    this.limit = lim;
+    const q = Math.trunc((v.az - this.azRef) / (Math.PI / 2));
+    if (q !== this.quarter) this.onHaptic?.('light');
+    this.quarter = q;
+  }
+
+  /** Where the orbit target may go: the building plus a meter. */
+  targetBounds(): THREE.Box3 {
+    if (!this.layout) return new THREE.Box3(new THREE.Vector3(-1e3, 0, -1e3), new THREE.Vector3(1e3, 50, 1e3));
+    const { width: W, length: L, height: H } = this.layout.building;
+    return new THREE.Box3(new THREE.Vector3(-1, 0, -L - 1), new THREE.Vector3(W + 1, H, 1));
+  }
+
+  /** Write the view into the camera, plus the transient sheet pull, parallax and model pose. */
+  private apply(b: Band, now: number): void {
     const v = this.view;
     const cam = this.camera;
-    cam.quaternion.copy(orientation(v.az, v.el));
+    let az = v.az;
+    let el = v.el;
+    if (this.parallax && !this.isTop) {
+      // Measure with the plain view first, then turn by at most the angle that keeps pins within 6 pt.
+      cam.quaternion.copy(orientation(az, el));
+      cam.position.copy(v.target).addScaledVector(new THREE.Vector3(0, 0, 1).applyQuaternion(cam.quaternion), v.dist);
+      const lim = this.parallaxLimit();
+      const t = this.tiltAmount();
+      const len = Math.hypot(t.pitch, t.roll);
+      const s = len > 1 ? 1 / len : 1;
+      az -= t.roll * s * lim;
+      el += t.pitch * s * lim;
+    }
+    const dist = v.dist / this.pull.value(now);
+    cam.quaternion.copy(orientation(az, el));
     const back = new THREE.Vector3(0, 0, 1).applyQuaternion(cam.quaternion);
-    cam.position.copy(v.target).addScaledVector(back, v.dist);
+    cam.position.copy(v.target).addScaledVector(back, dist);
     cam.fov = v.fov;
-    cam.near = Math.max(0.1, v.dist - 45);
-    cam.far = v.dist + 90;
+    cam.near = Math.max(0.1, dist - 45);
+    cam.far = dist + 90;
     cam.aspect = window.innerWidth / Math.max(1, window.innerHeight);
     cam.shiftY = this.bandNdc(b).c;
     cam.updateProjectionMatrix();
+    if (this.pose) {
+      cam.updateMatrix();
+      const m = new THREE.Matrix4().multiplyMatrices(this.poseInv, cam.matrix);
+      m.decompose(cam.position, cam.quaternion, cam.scale);
+      cam.near = Math.max(0.1, cam.near - 4);
+      cam.far += 8;
+      cam.updateProjectionMatrix();
+    }
     cam.updateMatrixWorld(true);
   }
 
   private clampTarget(): void {
     if (!this.layout) return;
-    const { width: W, length: L, height: H } = this.layout.building;
-    const t = this.view.target;
-    t.x = THREE.MathUtils.clamp(t.x, -1, W + 1);
-    t.z = THREE.MathUtils.clamp(t.z, -L - 1, 1);
-    t.y = THREE.MathUtils.clamp(t.y, 0, H);
+    this.view.target.clamp(this.targetBounds().min, this.targetBounds().max);
   }
 
   /** Equivalent orbit distance through the 40 degree lens (zoom limits work in this unit). */
@@ -362,9 +658,10 @@ export class CameraRig {
     return (v.dist * Math.tan((v.fov * DEG) / 2)) / Math.tan((FOV * DEG) / 2);
   }
 
+  /** 6 m in; out to just past the overview (the toy diorama threshold, 9.3 and 9.6). */
   zoomLimits(): [number, number] {
     const overview = this.equivalentDistance(this.presetView('overview'));
-    return [ZOOM_MIN, Math.max(ZOOM_MAX, overview * 1.1)];
+    return [ZOOM_MIN, Math.max(40, overview * DIORAMA_ZOOM)];
   }
 
   // --- Fit checks ------------------------------------------------------------------------------------
@@ -401,6 +698,8 @@ export class CameraRig {
   }
 }
 
+const IDENTITY = new THREE.Matrix4();
+
 export function orientation(az: number, el: number): THREE.Quaternion {
   return new THREE.Quaternion().setFromEuler(new THREE.Euler(-el, az, 0, 'YXZ'));
 }
@@ -430,81 +729,153 @@ export function boxCorners(b: THREE.Box3): THREE.Vector3[] {
   return out;
 }
 
+interface Sample {
+  t: number;
+  target: THREE.Vector3;
+  leq: number;
+  az: number;
+  el: number;
+}
+
+const TAP_S = 0.45;
+const DOUBLE_TAP_S = 0.32;
+const LONG_PRESS_S = 0.6; // 9.6 comfy couch
+const DIORAMA_HOLD_S = 0.5; // 9.6 toy diorama
+const ZOOM_RUBBER = 0.1; // log units past a zoom limit (about 10%)
+const EL_RUBBER = 6 * DEG;
+const PAN_RUBBER = 1.2; // meters past the soft bounds
+
 /**
- * Touch and mouse: one-finger pan, pinch zoom, two-finger twist (azimuth) and two-finger vertical drag
- * (elevation, 20 to 70 degrees), double tap. Mouse: drag pans, wheel zooms, right drag rotates.
- * Ignored while a flight is in progress, so gestures never fight a fly-to.
+ * Touch and mouse play (design 9.3): one-finger pan, pinch zoom, two-finger twist (azimuth) and
+ * two-finger vertical drag (elevation), each with momentum and rubber bands; taps, double taps and
+ * long presses go to the rig's callbacks. Mouse: drag pans, wheel zooms, right drag rotates.
+ * Time is the animation clock, so scripted touches (`input`) replay identically. Ignored while a
+ * flight is in progress, so gestures never fight a fly-to.
  */
-class Gestures {
+export class Gestures {
   private pts = new Map<number, { x: number; y: number }>();
   private ignore = false;
   private rotateDrag = false;
   private lastTap = { t: -1e9, x: 0, y: 0 };
   private down = { x: 0, y: 0, t: 0 };
   private moved = false;
+  private longFired = false;
+  private samples: Sample[] = [];
+  private pinchStart = 0;
+  private pinchedIn = false;
+  private pastHiSince = -1;
+  private dioramaFired = false;
   private ray = new THREE.Raycaster();
 
   constructor(private rig: CameraRig) {}
 
+  get active(): boolean {
+    return this.pts.size > 0;
+  }
+
   attach(dom: HTMLElement): void {
-    dom.addEventListener('pointerdown', (e) => this.onDown(e));
-    dom.addEventListener('pointermove', (e) => this.onMove(e));
-    dom.addEventListener('pointerup', (e) => this.onUp(e));
-    dom.addEventListener('pointercancel', (e) => this.onUp(e));
+    const capture = (e: PointerEvent) => {
+      try {
+        (e.target as Element).setPointerCapture?.(e.pointerId);
+      } catch {
+        /* synthetic pointers */
+      }
+    };
+    dom.addEventListener('pointerdown', (e) => {
+      capture(e);
+      this.input('down', e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey));
+    });
+    dom.addEventListener('pointermove', (e) => this.input('move', e.pointerId, e.clientX, e.clientY));
+    dom.addEventListener('pointerup', (e) => this.input('up', e.pointerId, e.clientX, e.clientY));
+    dom.addEventListener('pointercancel', (e) => this.input('up', e.pointerId, e.clientX, e.clientY, false, true));
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     dom.addEventListener(
       'wheel',
       (e) => {
         e.preventDefault();
+        if (this.rig.diorama) {
+          if (e.deltaY < 0) this.rig.onDioramaPinchIn?.();
+          return;
+        }
         if (this.rig.flying) return;
-        this.zoom(Math.exp(e.deltaY * 0.0015));
+        this.wheel(Math.exp(e.deltaY * 0.0015));
       },
       { passive: false },
     );
   }
 
-  private onDown(e: PointerEvent): void {
-    (e.target as Element).setPointerCapture?.(e.pointerId);
+  /** One pointer event, from the DOM or a script (debug.touch). */
+  input(phase: 'down' | 'move' | 'up', id: number, x: number, y: number, rotate = false, cancel = false): void {
+    if (phase === 'down') this.onDown(id, x, y, rotate);
+    else if (phase === 'move') this.onMove(id, x, y);
+    else this.onUp(id, x, y, cancel);
+  }
+
+  private onDown(id: number, x: number, y: number, rotate: boolean): void {
+    const now = clock.now;
     if (this.pts.size === 0) {
       this.ignore = this.rig.flying;
       this.moved = false;
-      this.down = { x: e.clientX, y: e.clientY, t: performance.now() };
-      this.rotateDrag = e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey);
+      this.longFired = false;
+      this.dioramaFired = false;
+      this.pastHiSince = -1;
+      this.down = { x, y, t: now };
+      this.rotateDrag = rotate;
+      this.samples = [];
+      if (!this.ignore) this.rig.stopMomentum();
     }
-    this.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    this.pts.set(id, { x, y });
+    if (this.pts.size === 2) {
+      const [a, b] = [...this.pts.values()];
+      this.pinchStart = Math.hypot(b.x - a.x, b.y - a.y);
+      this.pinchedIn = false;
+    }
   }
 
-  private onMove(e: PointerEvent): void {
-    const prev = this.pts.get(e.pointerId);
+  private onMove(id: number, x: number, y: number): void {
+    const prev = this.pts.get(id);
     if (!prev) return;
-    const cur = { x: e.clientX, y: e.clientY };
-    if (Math.hypot(cur.x - this.down.x, cur.y - this.down.y) > 6) this.moved = true;
-    if (this.ignore || this.rig.flying || !this.moved) {
-      this.pts.set(e.pointerId, cur);
+    const cur = { x, y };
+    if (Math.hypot(cur.x - this.down.x, cur.y - this.down.y) > 6 || this.pts.size > 1) this.moved = true;
+    const rig = this.rig;
+    if (rig.diorama) {
+      this.pts.set(id, cur);
+      if (this.pts.size >= 2 && !this.pinchedIn) {
+        const [a, b] = [...this.pts.values()];
+        if (Math.hypot(b.x - a.x, b.y - a.y) < this.pinchStart * 0.88) {
+          this.pinchedIn = true;
+          rig.onDioramaPinchIn?.();
+        }
+      }
       return;
     }
-    const v = this.rig.view;
+    if (this.ignore || rig.flying || !this.moved) {
+      this.pts.set(id, cur);
+      return;
+    }
+    const v = rig.view;
     if (this.pts.size === 1) {
-      this.rig.grab();
+      rig.grab();
       if (this.rotateDrag) {
         v.az -= (cur.x - prev.x) * 0.006;
-        if (!this.rig.isTop) v.el = THREE.MathUtils.clamp(v.el + (cur.y - prev.y) * 0.004, EL_MIN, EL_MAX);
+        if (!rig.isTop) this.tilt((cur.y - prev.y) * 0.004);
       } else {
         this.pan(prev, cur);
       }
-      this.pts.set(e.pointerId, cur);
+      this.pts.set(id, cur);
+      this.sample();
       return;
     }
     // Two fingers: compare the pair before and after this pointer moved.
     const ids = [...this.pts.keys()].slice(0, 2);
-    if (!ids.includes(e.pointerId)) return;
-    const before = ids.map((id) => this.pts.get(id)!);
-    this.pts.set(e.pointerId, cur);
-    const after = ids.map((id) => this.pts.get(id)!);
-    this.rig.grab();
+    if (!ids.includes(id)) return;
+    const before = ids.map((i) => this.pts.get(i)!);
+    this.pts.set(id, cur);
+    const after = ids.map((i) => this.pts.get(i)!);
+    rig.grab();
     const d0 = Math.hypot(before[1].x - before[0].x, before[1].y - before[0].y);
     const d1 = Math.hypot(after[1].x - after[0].x, after[1].y - after[0].y);
-    if (d0 > 1 && d1 > 1) this.zoom(d0 / d1);
+    if (d0 > 1 && d1 > 1) this.pinch(d0 / d1);
     const a0 = Math.atan2(before[1].y - before[0].y, before[1].x - before[0].x);
     const a1 = Math.atan2(after[1].y - after[0].y, after[1].x - after[0].x);
     let da = a1 - a0;
@@ -513,27 +884,97 @@ class Gestures {
     v.az += da;
     const m0 = { x: (before[0].x + before[1].x) / 2, y: (before[0].y + before[1].y) / 2 };
     const m1 = { x: (after[0].x + after[1].x) / 2, y: (after[0].y + after[1].y) / 2 };
-    if (!this.rig.isTop) v.el = THREE.MathUtils.clamp(v.el + (m1.y - m0.y) * 0.004, EL_MIN, EL_MAX);
+    if (!rig.isTop) this.tilt((m1.y - m0.y) * 0.004);
     else this.pan(m0, m1);
+    this.sample();
   }
 
-  private onUp(e: PointerEvent): void {
-    if (!this.pts.has(e.pointerId)) return;
-    this.pts.delete(e.pointerId);
-    if (this.pts.size > 0) return;
-    const now = performance.now();
-    const tap = !this.moved && now - this.down.t < 350;
+  private onUp(id: number, x: number, y: number, cancel: boolean): void {
+    if (!this.pts.has(id)) return;
+    this.pts.delete(id);
+    if (this.pts.size > 0) {
+      this.samples = []; // the remaining finger starts a fresh sample run
+      return;
+    }
+    const now = clock.now;
+    if (this.moved && !this.rig.diorama && !this.ignore) this.release(now);
+    const tap = !cancel && !this.moved && !this.longFired && now - this.down.t < TAP_S;
     if (!tap) return;
-    const near = Math.hypot(e.clientX - this.lastTap.x, e.clientY - this.lastTap.y) < 30;
-    if (now - this.lastTap.t < 320 && near) {
+    this.rig.onTap?.(x, y);
+    const near = Math.hypot(x - this.lastTap.x, y - this.lastTap.y) < 30;
+    if (now - this.lastTap.t < DOUBLE_TAP_S && near) {
       this.lastTap.t = -1e9;
-      if (!this.rig.flying) this.rig.onDoubleTap?.(e.clientX, e.clientY);
+      if (!this.rig.flying) this.rig.onDoubleTap?.(x, y);
     } else {
-      this.lastTap = { t: now, x: e.clientX, y: e.clientY };
+      this.lastTap = { t: now, x, y };
     }
   }
 
-  private zoom(factor: number): void {
+  /** Long press and the diorama hold run on the clock between pointer events. */
+  update(now: number): void {
+    if (this.pts.size === 1 && !this.moved && !this.longFired && now - this.down.t >= LONG_PRESS_S) {
+      this.longFired = true;
+      this.rig.onLongPress?.(this.down.x, this.down.y);
+    }
+    if (this.pts.size >= 2 && !this.rig.diorama && !this.dioramaFired) {
+      const [, hi] = this.rig.zoomLimits();
+      const past = this.rig.equivalentDistance() > hi * 1.01;
+      if (!past) this.pastHiSince = -1;
+      else if (this.pastHiSince < 0) this.pastHiSince = now;
+      else if (now - this.pastHiSince >= DIORAMA_HOLD_S) {
+        this.dioramaFired = true;
+        this.rig.onDioramaHold?.();
+      }
+    }
+  }
+
+  private sample(): void {
+    const v = this.rig.view;
+    this.samples.push({ t: clock.now, target: v.target.clone(), leq: Math.log(this.rig.equivalentDistance()), az: v.az, el: v.el });
+    if (this.samples.length > 24) this.samples.shift();
+  }
+
+  /** Fling: velocity over the last ~0.1 s of samples carries on as momentum. */
+  private release(now: number): void {
+    const s = this.samples;
+    const last = s[s.length - 1];
+    if (!last || now - last.t > 0.12) return; // held still before letting go
+    let first = last;
+    for (let i = s.length - 1; i >= 0 && last.t - s[i].t <= 0.1; i--) first = s[i];
+    const dt = last.t - first.t;
+    if (dt < 1 / 120) return;
+    const vel = this.rig.vel;
+    const cap = (x: number, m: number) => THREE.MathUtils.clamp(x, -m, m);
+    vel.pan.copy(last.target).sub(first.target).divideScalar(dt);
+    if (vel.pan.length() > 60) vel.pan.setLength(60);
+    vel.zoom = cap((last.leq - first.leq) / dt, 4);
+    vel.az = cap((last.az - first.az) / dt, 8);
+    vel.el = this.rig.isTop ? 0 : cap((last.el - first.el) / dt, 3);
+    // No momentum past a rubber band: those spring back instead.
+    const [lo, hi] = this.rig.zoomLimits();
+    const eq = this.rig.equivalentDistance();
+    if (eq >= hi || eq <= lo) vel.zoom = 0;
+  }
+
+  private tilt(d: number): void {
+    const v = this.rig.view;
+    const over = d > 0 ? v.el - EL_MAX : EL_MIN - v.el;
+    v.el += d * resist(over, EL_RUBBER);
+  }
+
+  /** Pinch: zoom with rubber bands past 6 m and past the diorama threshold. */
+  private pinch(factor: number): void {
+    const rig = this.rig;
+    const [lo, hi] = rig.zoomLimits();
+    const leq = Math.log(rig.equivalentDistance());
+    let d = Math.log(factor);
+    const over = d > 0 ? leq - Math.log(hi) : Math.log(lo) - leq;
+    d *= resist(over, ZOOM_RUBBER);
+    rig.view.dist *= Math.exp(d);
+  }
+
+  /** Mouse wheel: hard limits (no rubber band without a finger to let go). */
+  private wheel(factor: number): void {
     const rig = this.rig;
     rig.grab();
     const [lo, hi] = rig.zoomLimits();
@@ -541,7 +982,7 @@ class Gestures {
     rig.view.dist *= eq / rig.equivalentDistance();
   }
 
-  /** Move the target so the floor point under the finger follows it. */
+  /** Move the target so the floor point under the finger follows it, with resistance past the bounds. */
   private pan(a: { x: number; y: number }, b: { x: number; y: number }): void {
     const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.rig.view.target.y);
     const hit = (p: { x: number; y: number }) => {
@@ -553,7 +994,13 @@ class Gestures {
     if (!pa || !pb) return;
     const d = pa.sub(pb);
     if (d.length() > 20) return;
-    this.rig.view.target.add(d);
-    this.rig.update(); // keep the camera in step so the next move hits the same plane point
+    const t = this.rig.view.target;
+    const bounds = this.rig.targetBounds();
+    for (const k of ['x', 'z'] as const) {
+      const over = d[k] > 0 ? t[k] - bounds.max[k] : bounds.min[k] - t[k];
+      d[k] *= resist(over, PAN_RUBBER);
+    }
+    t.add(d);
+    this.rig.update(clock.now); // keep the camera in step so the next move hits the same plane point
   }
 }

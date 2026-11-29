@@ -2,6 +2,41 @@ import * as THREE from 'three';
 import { TABS, type Tab } from './bridge';
 import { clock, easeInOut, Fade } from './clock';
 
+/**
+ * Disco ball spots: the ball's mirror facets as a spinning grid of directions; a spot lands wherever a
+ * facet's ray meets a surface facing the ball. Mostly white with a rainbow tint, softer with distance.
+ */
+const DISCO_GLSL = /* glsl */ `
+uniform float uDisco;
+uniform vec3 uDiscoPos;
+uniform float uDiscoSpin;
+float discoHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+vec3 discoSpots(vec3 p, vec3 n) {
+  vec3 r = p - uDiscoPos;
+  float dist = max(length(r), 1e-3);
+  vec3 d = r / dist;
+  float facing = clamp(dot(n, -d) * 1.6, 0.0, 1.0);
+  if (facing <= 0.0) return vec3(0.0);
+  float c = cos(uDiscoSpin);
+  float s = sin(uDiscoSpin);
+  d.xz = vec2(c * d.x - s * d.z, s * d.x + c * d.z);
+  const float N = 26.0;
+  const float M = 13.0;
+  float lon = atan(d.z, d.x);
+  float lat = asin(clamp(d.y, -1.0, 1.0));
+  vec2 cell = floor(vec2((lon / 6.2831853 + 0.5) * N, (lat / 3.1415927 + 0.5) * M));
+  float h = discoHash(cell);
+  if (h < 0.3) return vec3(0.0);
+  vec2 jit = vec2(discoHash(cell + 7.1), discoHash(cell + 3.7)) * 0.5 + 0.25;
+  float clon = ((cell.x + jit.x) / N - 0.5) * 6.2831853;
+  float clat = ((cell.y + jit.y) / M - 0.5) * 3.1415927;
+  vec3 cd = vec3(cos(clat) * cos(clon), sin(clat), cos(clat) * sin(clon));
+  float ang = acos(clamp(dot(d, cd), -1.0, 1.0));
+  float spot = smoothstep(0.05, 0.028, ang);
+  vec3 hue = clamp(abs(fract(fract(h * 7.31) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+  return mix(vec3(1.0), hue, 0.55) * spot * facing * 2.4 / (1.0 + dist * dist / 60.0);
+}`;
+
 /** Per-tab scene emphasis (docs/design.md 5.2). */
 const TAB_LIGHT: Record<Tab, number> = { devices: 1, glow: 0.35, moods: 0.7, climate: 0.8 };
 const TAB_S = 0.6; // motion 5
@@ -34,6 +69,10 @@ export class Look {
     uLookDesat: { value: 0 },
     uLookDim: { value: 1 },
     uLookSelDim: { value: 1 },
+    // Party egg (9.6): light spots thrown by the disco ball on every lit surface (walls, floor, car paint).
+    uDisco: { value: 0 },
+    uDiscoPos: { value: new THREE.Vector3() },
+    uDiscoSpin: { value: 0 },
   };
   /** Shared by every light cone (Glow tab). */
   readonly coneAmount = { value: 0 };
@@ -89,8 +128,19 @@ export class Look {
     m.onBeforeCompile = (shader, renderer) => {
       prev.call(m, shader, renderer);
       Object.assign(shader.uniforms, u, { uLookSelf: self });
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLookWorld;').replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+          {
+            vec4 lookWorld = vec4(transformed, 1.0);
+            #ifdef USE_INSTANCING
+            lookWorld = instanceMatrix * lookWorld;
+            #endif
+            vLookWorld = (modelMatrix * lookWorld).xyz;
+          }`,
+      );
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uLookDesat;\nuniform float uLookDim;\nuniform float uLookSelDim;\nuniform float uLookSelf;')
+        .replace('#include <common>', `#include <common>\nuniform float uLookDesat;\nuniform float uLookDim;\nuniform float uLookSelDim;\nuniform float uLookSelf;\nvarying vec3 vLookWorld;\n${DISCO_GLSL}`)
         .replace(
           '#include <opaque_fragment>',
           /* glsl */ `
@@ -99,6 +149,10 @@ export class Look {
             float lookL = dot(lookBase, vec3(0.2126, 0.7152, 0.0722));
             lookBase = mix(lookBase, vec3(lookL), uLookDesat) * uLookDim * mix(uLookSelDim, 1.0, uLookSelf);
             outgoingLight = lookBase + totalEmissiveRadiance;
+            if (uDisco > 0.001) {
+              vec3 discoN = inverseTransformDirection(normal, viewMatrix);
+              outgoingLight += discoSpots(vLookWorld, discoN) * (diffuseColor.rgb * 0.7 + 0.3) * uDisco;
+            }
           }
           #include <opaque_fragment>`,
         );

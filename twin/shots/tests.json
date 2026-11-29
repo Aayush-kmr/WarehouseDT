@@ -1,7 +1,7 @@
 {
-  "date": "2026-11-29T00:58:45.442Z",
-  "passed": 43,
-  "failed": 0,
+  "date": "2026-11-29T04:37:15.162Z",
+  "passed": 42,
+  "failed": 1,
   "framing": {
     "peek": {
       "inside": true,
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "966 ms"
+      "detail": "12613 ms"
     },
     {
       "name": "no anchors before init",
@@ -223,7 +223,7 @@
     {
       "name": "zoom stops at 6 m in and the overview distance (or 40 m) out",
       "ok": true,
-      "detail": "6.00 .. 75.70 m"
+      "detail": "6.00 .. 79.14 m"
     },
     {
       "name": "gestures never fight a fly-to",
@@ -232,7 +232,7 @@
     },
     {
       "name": "double tap a zone frames it",
-      "ok": true,
+      "ok": false,
       "detail": ""
     },
     {

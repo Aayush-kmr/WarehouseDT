@@ -26,6 +26,8 @@ export type AirLevel = 'good' | 'moderate' | 'poor' | 'unknown';
 export interface Env {
   layout: Layout;
   setGarage(target: number, state: string, hasPosition: boolean): void;
+  /** Garage slide preview (9.5): lift 0..0.15, or null to drop back. */
+  previewGarage(f: number | null): void;
   setHeating(on: boolean): void;
   setAirQuality(level: AirLevel, ppm: number): void;
   /** Real-time light from the shared budget; undefined when spent. */
@@ -58,7 +60,31 @@ export interface DeviceView {
   setFixtureOpacity?(o: number): void;
   /** Thermostat: how much it is heating (0..1) and the heater area for the shimmer. */
   heat?: { level(now: number): number; box: THREE.Box3 };
+  /**
+   * Live preview (9.5): show these attributes before Home Assistant confirms them; null clears it and
+   * returns to the last real state. A real state (update) replaces the preview. Visual only.
+   */
+  preview?(attrs: Record<string, unknown> | null, store: StateStore): void;
+  /** Party egg (9.6): rainbow chase override, k 0..1, this light's hue 0..1. Visual only. */
+  party?(k: number, hue: number, time: number): void;
 }
+
+/** A real state with preview attributes on top. A previewed color replaces every other color form. */
+export function previewState(real: HAState | undefined, attrs: Record<string, unknown>, entityId: string): HAState {
+  const base = { ...(real?.attributes ?? {}) };
+  const colorKeys = ['rgb_color', 'hs_color', 'xy_color', 'color_temp_kelvin', 'color_temp'];
+  if (colorKeys.some((k) => k in attrs)) for (const k of colorKeys) delete base[k];
+  const attributes = { ...base, ...attrs };
+  let state = real?.state ?? 'off';
+  if ('brightness' in attrs) state = num(attrs['brightness'], 0) > 0 ? 'on' : 'off';
+  else if (colorKeys.some((k) => k in attrs)) state = 'on';
+  return { entity_id: entityId, state, attributes };
+}
+
+/** Motion 13 timing for a preview that is cleared (the call failed or the slide was let go). */
+const PREVIEW_CLEAR_S = 0.3;
+/** Previews follow the finger: no 150 ms throttle, only a one-frame smoothing. */
+const PREVIEW_S = 0.05;
 
 // --- Thresholds (tune once real sensor ranges are known) ---------------------
 // CO in ppm (design 1.1): good under 9, warn 9 to 29, danger 30+.
@@ -95,6 +121,8 @@ export function lightColor(s: HAState | undefined): THREE.Color {
   }
   const kelvin = num(a['color_temp_kelvin'], 0);
   if (kelvin > 0) return kelvinToColor(kelvin);
+  const mired = num(a['color_temp'], 0);
+  if (mired > 0) return kelvinToColor(1e6 / mired);
   return DEFAULT_LIGHT.clone();
 }
 
@@ -325,6 +353,9 @@ export function createDeviceView(
       const moodColor = new THREE.Color();
       const out = new THREE.Color();
       let current = DEFAULT_LIGHT.clone();
+      let previewing = false;
+      let partyK = 0;
+      const partyColor = new THREE.Color();
       colorOf = () => current;
       view = {
         ...base,
@@ -333,13 +364,35 @@ export function createDeviceView(
           const s = primary(store);
           const next = brightness(s);
           const nowOn = next > 0;
+          if (previewing) {
+            // The real state takes over from the preview without a second ramp.
+            previewing = false;
+            level.set(next, 0.2, clock.now, linear);
+          } else if (nowOn !== on) level.set(next, nowOn ? 0.35 : 0.25, clock.now, nowOn ? easeOut : easeIn);
           // Motion 12: ramp on 0.35 s ease-out, off 0.25 s ease-in. Motion 15: brightness 0.2 s linear.
-          if (nowOn !== on) level.set(next, nowOn ? 0.35 : 0.25, clock.now, nowOn ? easeOut : easeIn);
           else level.set(next, 0.2, clock.now, linear);
           on = nowOn;
           moodAt = Infinity;
           current = lightColor(s);
           color.set(current, env.reduceMotion() ? 0.3 : 0.35, clock.now, easeInOut);
+        },
+        preview(attrs, store) {
+          const real = primary(store);
+          if (!attrs) {
+            if (!previewing) return;
+            previewing = false;
+            level.set(brightness(real), PREVIEW_CLEAR_S, clock.now, easeOut);
+            color.set(lightColor(real), PREVIEW_CLEAR_S, clock.now, easeOut);
+            return;
+          }
+          previewing = true;
+          const s = previewState(real, attrs, device.entity_id);
+          level.set(brightness(s), PREVIEW_S, clock.now, linear);
+          color.set(lightColor(s), PREVIEW_S, clock.now, linear);
+        },
+        party(k, hue) {
+          partyK = k;
+          partyColor.setHSL(hue, 0.95, 0.55);
         },
         mood(c, at, fade) {
           moodColor.copy(c);
@@ -354,6 +407,7 @@ export function createDeviceView(
             moodAt = Infinity;
           }
           out.copy(color.value(now)).multiplyScalar(level.value(now));
+          if (partyK > 0.001) out.lerp(partyColor, partyK);
           if (lens) {
             lens.emissive.copy(out);
             lens.emissiveIntensity = 7;
@@ -400,13 +454,23 @@ export function createDeviceView(
       const lvl = new Fade(0);
       const sweep = new Fade(1, easeInOut);
       const tmp = new THREE.Color();
+      const partyTmp = new THREE.Color();
       let current = new THREE.Color(1, 1, 1);
       let mode = 0;
       let moodAt = Infinity;
       let moodFade = 0.35;
       const moodColor = new THREE.Color();
       let first = true;
+      let previewing = false;
+      const pulse = new Fade(-1, linear);
       colorOf = () => current;
+      const setSweepDir = () => {
+        const w = root.getWorldPosition(new THREE.Vector3());
+        const cam = env.cameraPosition();
+        const a = w.clone().addScaledVector(axis, -len / 2).distanceTo(cam);
+        const b = w.clone().addScaledVector(axis, len / 2).distanceTo(cam);
+        u.uSweepDir.value = a <= b ? 1 : -1;
+      };
       /** Motion 17: the new color travels from the end nearest the camera (0.3 s cross-fade with Reduce Motion). */
       const sweepTo = (c: THREE.Color, at: number, dur?: number) => {
         if (c.equals(u.uColor.value) && sweep.done(at)) return;
@@ -414,13 +478,7 @@ export function createDeviceView(
         u.uColor.value.copy(c);
         const reduce = env.reduceMotion();
         if (reduce || dur !== undefined) u.uSweepDir.value = 0;
-        else {
-          const w = root.getWorldPosition(new THREE.Vector3());
-          const cam = env.cameraPosition();
-          const a = w.clone().addScaledVector(axis, -len / 2).distanceTo(cam);
-          const b = w.clone().addScaledVector(axis, len / 2).distanceTo(cam);
-          u.uSweepDir.value = a <= b ? 1 : -1;
-        }
+        else setSweepDir();
         sweep.snap(0);
         sweep.set(1, dur ?? (reduce ? 0.3 : 0.6), at, easeInOut);
       };
@@ -430,13 +488,28 @@ export function createDeviceView(
           const s = primary(store);
           mode = isOn(s) ? stripMode(s?.attributes['effect']) : 0;
           moodAt = Infinity;
+          const shown = u.uColor.value.clone();
           current = lightColor(s);
           if (first) {
             u.uColor.value.copy(current);
             u.uColorPrev.value.copy(current);
             first = false;
+          } else if (previewing && colorClose(shown, current)) {
+            // 9.5: the strip already shows the confirmed color; the sweep (motion 17) plays as a bright
+            // band travelling from the end nearest the camera.
+            if (!env.reduceMotion()) {
+              setSweepDir();
+              pulse.snap(0);
+              pulse.set(1.0001, 0.6, clock.now, easeInOut);
+            }
           } else sweepTo(current, clock.now);
+          const wasPreview = previewing;
+          previewing = false;
           const next = brightness(s);
+          if (wasPreview) {
+            lvl.set(next, 0.2, clock.now, linear);
+            return;
+          }
           const wasOn = lvl.target > 0;
           if (wasOn !== next > 0) lvl.set(next, next > 0 ? 0.35 : 0.25, clock.now, next > 0 ? easeOut : easeIn);
           else lvl.set(next, 0.2, clock.now, linear);
@@ -446,7 +519,30 @@ export function createDeviceView(
           moodAt = at;
           moodFade = fade;
         },
+        preview(attrs, store) {
+          const real = primary(store);
+          if (!attrs) {
+            if (!previewing) return;
+            previewing = false;
+            sweepTo(lightColor(real), clock.now, PREVIEW_CLEAR_S);
+            lvl.set(brightness(real), PREVIEW_CLEAR_S, clock.now, easeOut);
+            return;
+          }
+          previewing = true;
+          const s = previewState(real, attrs, device.entity_id);
+          // The color follows the thumb directly: no sweep while dragging.
+          const c = lightColor(s);
+          u.uColor.value.copy(c);
+          u.uColorPrev.value.copy(c);
+          sweep.snap(1);
+          lvl.set(brightness(s), PREVIEW_S, clock.now, linear);
+        },
+        party(k, _hue, time) {
+          u.uParty.value = k;
+          u.uPartyTime.value = time;
+        },
         tick(now) {
+          u.uPulse.value = pulse.value(now) > 1 ? -1 : pulse.value(now);
           if (now >= moodAt) {
             sweepTo(moodColor, moodAt, moodFade);
             current = moodColor.clone();
@@ -458,12 +554,18 @@ export function createDeviceView(
           u.uMode.value = mode;
           u.uSweep.value = sweep.value(now);
           u.uLevel.value = lvl.value(now);
-          pool.visible = u.uLevel.value > 0.001;
+          const party = u.uParty.value;
+          pool.visible = u.uLevel.value > 0.001 || party > 0.001;
           if (glow) {
             if (mode === 1) tmp.setHSL((((0.45 - now * 0.22) % 1) + 1) % 1, 0.85, 0.5);
             else tmp.copy(currentStripColor(u, u.uSweep.value));
+            let level = u.uLevel.value * (mode === 2 ? 0.6 + 0.4 * Math.sin(now * 2.6) : 1);
+            if (party > 0.001) {
+              tmp.lerp(partyTmp.setHSL((((u.uPartyTime.value * 0.55) % 1) + 1) % 1, 0.9, 0.5), party);
+              level = THREE.MathUtils.lerp(level, 0.9, party);
+            }
             glow.color.copy(tmp);
-            glow.intensity = u.uLevel.value * (mode === 2 ? 0.6 + 0.4 * Math.sin(now * 2.6) : 1) * 3.5;
+            glow.intensity = level * 3.5;
           }
           tickSelect(now);
         },
@@ -490,6 +592,11 @@ export function createDeviceView(
           open = s.state === 'open';
           env.setGarage(target, s.state !== lastState ? s.state : '', typeof pos === 'number');
           lastState = s.state;
+        },
+        preview(attrs) {
+          if (!attrs) return env.previewGarage(null);
+          const pos = num(attrs['current_position'], NaN);
+          if (Number.isFinite(pos)) env.previewGarage(pos / 100);
         },
         tick: (now) => tickSelect(now),
       };
@@ -545,15 +652,35 @@ export function createDeviceView(
       meshesWith(fixture, 'status_led').forEach((m) => env.bloom(m));
       root.add(hitbox(0.35));
       const on = new Fade(0);
+      // Volume preview (9.5): the line pulses at the new level, then settles back to its steady glow.
+      const vol = new Fade(0);
+      const preview = new Fade(0);
+      let lastPop = -1e9;
       colorOf = () => C.media;
       view = {
         ...base,
         update(store) {
           const o = isOn(primary(store));
           on.set(o ? 1 : 0, o ? 0.35 : 0.25, clock.now, o ? easeOut : easeIn);
+          preview.set(0, 0.4, clock.now, easeInOut);
+        },
+        preview(attrs) {
+          if (!attrs) {
+            preview.set(0, PREVIEW_CLEAR_S, clock.now, easeOut);
+            return;
+          }
+          const v = num(attrs['volume_level'], NaN);
+          if (!Number.isFinite(v)) return;
+          if (Math.abs(v - vol.target) > 0.005) lastPop = clock.now;
+          vol.set(THREE.MathUtils.clamp(v, 0, 1), PREVIEW_S, clock.now, linear);
+          preview.set(1, 0.15, clock.now, easeOut);
         },
         tick(now) {
-          if (led) led.emissive.setRGB(0.62, 0.7, 1).multiplyScalar(1.6 * on.value(now));
+          const p = preview.value(now);
+          const pop = env.reduceMotion() ? 0 : Math.exp(-(now - lastPop) / 0.18);
+          const beat = env.reduceMotion() ? 1 : 0.8 + 0.2 * Math.sin(now * 10);
+          const level = THREE.MathUtils.lerp(1.6 * on.value(now), (0.5 + 2.6 * vol.value(now)) * beat * (1 + 0.8 * pop), p);
+          if (led) led.emissive.setRGB(0.62, 0.7, 1).multiplyScalar(level);
           tickSelect(now);
         },
       };
@@ -577,6 +704,7 @@ export function createDeviceView(
       root.add(warm, wallGlow, lbl.obj, hitbox(0.3));
       const heat = new Fade(0);
       let heating = false;
+      let previewing = false;
       colorOf = () => (heating ? C.heat : C.idleCool);
       const worldPos = P(...device.position);
       const side = new THREE.Vector3(0, 1, 0).cross(n).normalize();
@@ -590,11 +718,27 @@ export function createDeviceView(
         update(store) {
           const s = primary(store);
           heating = s?.attributes['hvac_action'] === 'heating';
-          heat.set(heating ? 1 : 0, 1.0);
+          heat.set(heating ? 1 : 0, previewing ? 0.4 : 1.0);
+          previewing = false;
           env.setHeating(heating);
           const cur = s?.attributes['current_temperature'];
           const target = s?.attributes['temperature'];
           lbl.set(s ? `${cur ?? '--'}°${target !== undefined && target !== null ? ` to ${target}°` : ''}${heating ? ' heating' : ''}` : 'Thermostat');
+        },
+        preview(attrs, store) {
+          const s = primary(store);
+          if (!attrs) {
+            if (!previewing) return;
+            previewing = false;
+            heat.set(heating ? 1 : 0, PREVIEW_CLEAR_S, clock.now, easeOut);
+            return;
+          }
+          const target = num(attrs['temperature'], NaN);
+          if (!Number.isFinite(target)) return;
+          previewing = true;
+          // Glow (and the Climate shimmer) follow how far the target sits above the room temperature.
+          const cur = num(s?.attributes['current_temperature'], target);
+          heat.set(THREE.MathUtils.clamp((target - cur + 0.5) / 5, 0, 1), 0.12, clock.now, linear);
         },
         tick(now) {
           const h = heat.value(now);
@@ -749,6 +893,8 @@ export function createDeviceView(
   root.traverse((o) => (o.userData.deviceId = device.id));
   return view;
 }
+
+const colorClose = (a: THREE.Color, b: THREE.Color) => Math.abs(a.r - b.r) + Math.abs(a.g - b.g) + Math.abs(a.b - b.b) < 0.03;
 
 /** The strip's average color during a sweep (for its floor light). */
 function currentStripColor(u: ReturnType<typeof stripUniforms>, k: number): THREE.Color {
