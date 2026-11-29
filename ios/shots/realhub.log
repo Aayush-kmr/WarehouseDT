@@ -1,7 +1,26 @@
-realhub.sh  2026-11-29T17:42:27Z  hub http://localhost:8123
+realhub.sh  2026-11-29T20:08:57Z  hub http://localhost:8123
   zone.warehouse: 1
   script.homedt_garage_open: off
   script.homedt_garage_remote_open: off
   script.homedt_garage_keep_open: off
   timer.homedt_garage_auto_close: idle
-FAIL  hub logbook has no outside_zone refusal since 2026-11-29T17:42:28
+  external toggle light.parking_left: HTTP 200
+  location: near
+  face id (near-open): matching face
+  location: away
+  face id (remote): matching face
+PASS  hub timer.homedt_garage_auto_close is active
+  location: near
+PASS  hub timer.homedt_garage_auto_close is idle
+  location: away
+  face id (outside): matching face
+  location: near
+PASS  hub logbook: opened remotely by homedt-test
+PASS  hub logbook: kept open by homedt-test
+PASS  hub logbook: open refused for homedt-test (outside_zone)
+PASS  hub tracker of this phone (device_tracker.iphone_17_pro): left and arrived (update_location from region events)
+PASS  hub timer.homedt_garage_auto_close is active
+PASS  hub timer.homedt_garage_auto_close is idle
+  timing: garage open timing: release->hub 1968 ms (before Face ID 0, Face ID 1867, hub call 101)
+  Test Case '-[HomeDTUITests.RealHubTests testSignedInAppAgainstDevHub]' passed (133.406 seconds).
+RESULT  PASS  (test exit 0)

@@ -206,7 +206,7 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
 final class RegionWatcher {
     static let shared = RegionWatcher()
     /// Letters and digits only: Core Location rejects other names ("Monitor name is not valid").
-    static let name = "HomeDTWarehouse"
+    static let name = "WarehouseRegion"
     static let conditionId = "warehouse"
 
     var onEvent: ((CLMonitor.Event.State) -> Void)?

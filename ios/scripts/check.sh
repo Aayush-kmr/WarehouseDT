@@ -107,9 +107,10 @@ for entry in "${round4[@]}"; do
     fail=1
   fi
 done
-for t in testGarageSafetyStates testGarageRemote; do
+for entry in "testGarageSafetyStates|away, checking, no permission and refused screenshots" "testGarageRemote|remote sheet and countdown screenshots"; do
+  t=${entry%%|*}; what=${entry#*|}
   if grep -q "Test Case '-\[HomeDTUITests.ScreenshotTests $t\]' passed" "$IOS_DIR/build/check-tests.log"; then
-    log "PASS  round 4: $t (away, checking, no permission, refused; remote sheet and countdown)"
+    log "PASS  round 4: $what ($t)"
   else
     log "FAIL  round 4: $t"
     fail=1
