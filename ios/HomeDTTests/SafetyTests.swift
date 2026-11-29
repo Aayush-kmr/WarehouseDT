@@ -186,24 +186,41 @@ struct RegistrationTests {
     }
 
     @Test func notificationActionsMatchTheirIds() {
-        #expect(GarageNotificationAction(actionId: "HOMEDT_GARAGE_CLOSE") == .close)
+        // The hub's buttons (hub-safety report): HOMEDT_CLOSE and HOMEDT_KEEP_OPEN.
+        #expect(GarageNotificationAction(actionId: "HOMEDT_CLOSE") == .close)
+        #expect(GarageNotificationAction(actionId: "HOMEDT_KEEP_OPEN") == .keepOpen)
         #expect(GarageNotificationAction(actionId: "garage_keep_open") == .keepOpen)
-        #expect(GarageNotificationAction(actionId: "CLOSE_GARAGE") == .close)
         #expect(GarageNotificationAction(actionId: "com.apple.UNNotificationDefaultActionIdentifier") == nil)
+        // The relay's category is the action IDs joined with "+".
+        let ids = Set(PushCenter.categories.map(\.identifier))
+        #expect(ids.isSuperset(of: ["HOMEDT_CLOSE", "HOMEDT_KEEP_OPEN", "HOMEDT_KEEP_OPEN+HOMEDT_CLOSE"]))
     }
 
-    @Test func notificationActionsRunThroughTheWebhook() async throws {
+    @Test func notificationActionsFireTheHubsEventThroughTheWebhook() async throws {
         let r = registrar()
         await r.register(testTokens)
-        await r.run(.close, actionId: "HOMEDT_GARAGE_CLOSE", garageEntity: "cover.garage_door")
-        let calls = r.sent.dropFirst().compactMap(body)
-        #expect(calls.first?["type"]?.stringValue == "call_service")
-        #expect(calls.first?["data"]?["domain"]?.stringValue == "cover")
-        #expect(calls.first?["data"]?["service"]?.stringValue == "close_cover")
-        #expect(calls.last?["data"]?["event_type"]?.stringValue == "mobile_app_notification_action")
-        await r.run(.keepOpen, actionId: "HOMEDT_GARAGE_KEEP_OPEN", garageEntity: "cover.garage_door")
-        let keep = try #require(r.sent.dropLast().last.flatMap(body))
-        #expect(keep["data"]?["service_data"]?["entity_id"]?.stringValue == GarageScripts.keepOpen)
+        #expect(await r.run(.close, actionId: "HOMEDT_CLOSE", garageEntity: "cover.garage_door"))
+        let event = try #require(r.sent.last.flatMap(body))
+        #expect(r.sent.count == 2)
+        #expect(event["type"]?.stringValue == "fire_event")
+        #expect(event["data"]?["event_type"]?.stringValue == "mobile_app_notification_action")
+        #expect(event["data"]?["event_data"]?["action"]?.stringValue == "HOMEDT_CLOSE")
+
+        // If the event can't be delivered, the service goes through the webhook itself.
+        let failing = registrar(transport: FakeTransport { req in
+            if req.url?.path.hasSuffix("/registrations") == true { return (Data(#"{"webhook_id":"h"}"#.utf8), 201) }
+            let b = req.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
+            return b.contains("fire_event") ? (Data(), 500) : (Data("{}".utf8), 200)
+        })
+        await failing.register(testTokens)
+        #expect(await failing.run(.keepOpen, actionId: "HOMEDT_KEEP_OPEN", garageEntity: "cover.garage_door"))
+        let call = try #require(failing.sent.last.flatMap(body))
+        #expect(call["type"]?.stringValue == "call_service")
+        #expect(call["data"]?["service_data"]?["entity_id"]?.stringValue == GarageScripts.keepOpen)
+    }
+
+    @Test func thePushRelayIsTheHubsAddress() {
+        #expect(MobileAppRegistrar.defaultPushURL == "http://local-homedt-push:8080/push")
     }
 }
 
@@ -347,7 +364,7 @@ struct NearOnlyTests {
 
 @MainActor
 struct RemoteOpenTests {
-    @Test func remoteOpenNeedsTheWordThenStartsTheCountdown() async {
+    @Test func remoteOpenNeedsTheWordThenStartsTheCountdown() async throws {
         let (model, session, hub, _) = await garageRig(fix: fix(north: 3000))
         #expect(model.garage.proximity == .away)
         await model.garage.remoteOpenTapped()
@@ -362,9 +379,25 @@ struct RemoteOpenTests {
         let left = (model.garage.autoCloseAt?.timeIntervalSinceNow ?? 0)
         #expect(left > 295 && left <= 300)
 
+        // The ring follows the hub's timer.
+        let timerEnd = try #require(session.hub.states[GarageScripts.autoCloseTimer]?.attributes["finishes_at"]?.stringValue)
+        #expect(session.hub.states[GarageScripts.autoCloseTimer]?.state == "active")
+        #expect(abs((model.garage.autoCloseAt?.timeIntervalSince1970 ?? 0) - (ISO8601DateFormatter().date(from: timerEnd)?.timeIntervalSince1970 ?? 0)) < 1.5)
+
         await model.garage.keepOpen(session)
         #expect(scriptCalls(hub, GarageScripts.keepOpen).count == 1)
+        await waitUntil { model.garage.autoCloseAt == nil }
+        #expect(session.hub.states[GarageScripts.autoCloseTimer]?.state == "idle")
         #expect(model.garage.autoCloseAt == nil)
+    }
+
+    @Test func aRefusedKeepOpenKeepsTheCountdown() async {
+        // The hub can refuse Keep open (not at the warehouse): its timer keeps running, and so does the ring.
+        let (model, session, hub, _) = await garageRig(fix: fix(north: 3000))
+        _ = await model.garage.confirmRemote("OPEN", session: session)
+        hub.inner.silentKeepOpen = true
+        await model.garage.keepOpen(session)
+        #expect(model.garage.autoCloseAt != nil)
     }
 
     @Test func faceIDFailureNeverShowsTheSheet() async {

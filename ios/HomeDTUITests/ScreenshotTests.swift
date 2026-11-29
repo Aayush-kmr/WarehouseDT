@@ -194,6 +194,66 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    // MARK: Garage safety (design.md 10, Round 4)
+
+    /// Away, checking, no permission and refused, each from its DemoHub scenario.
+    func testGarageSafetyStates() {
+        var app = App.launch(["-scenario", "garage_away"], appDefault: true)
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "Get closer to open").waitForExistence(timeout: 5), "no away state")
+        XCTAssertTrue(app.buttons["garage.remote"].exists, "no Remote open")
+        XCTAssertFalse(app.buttons["garage.slide"].exists, "the slide shows while away")
+        App.settle(0.6)
+        snap("garage-away")
+        app.terminate()
+
+        app = App.launch(["-scenario", "garage_no_permission"], appDefault: true)
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "Turn on location to open").waitForExistence(timeout: 5), "no permission state")
+        XCTAssertTrue(app.buttons["garage.permission"].exists)
+        App.settle(0.6)
+        snap("garage-no-permission")
+        app.terminate()
+
+        // No fix ever arrives: released past the threshold, the knob holds with a spinner (10.5).
+        app = App.launch(["-scenario", "garage_checking", "-holdChecking"], appDefault: true)
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "Finding you").waitForExistence(timeout: 5))
+        App.slideToOpen(app, app.buttons["garage.slide"])
+        XCTAssertTrue(App.element(app, "garage.checking").waitForExistence(timeout: 3), "no checking spinner")
+        App.settle(0.5)
+        snap("garage-checking")
+        app.terminate()
+
+        // Inside the zone, but the hub refuses: banner, shake, the door stays closed.
+        app = App.launch(["-scenario", "garage_refused"], appDefault: true)
+        App.waitForTwin(app)
+        App.slideToOpen(app, app.buttons["garage.slide"])
+        XCTAssertTrue(App.containing(app, "The hub couldn't confirm you're at the warehouse.").waitForExistence(timeout: 8), "no refusal")
+        App.settle(0.8)
+        snap("garage-refused")
+        XCTAssertTrue(App.containing(app, "Closed").exists)
+    }
+
+    /// Remote open: Face ID (demo), the sheet with OPEN typed, then the countdown with Keep open.
+    func testGarageRemote() {
+        let app = App.launch(["-scenario", "garage_remote"], appDefault: true)
+        App.waitForTwin(app)
+        let remote = app.buttons["garage.remote"]
+        XCTAssertTrue(remote.waitForExistence(timeout: 5))
+        remote.tap()
+        let field = app.textFields["remote.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "no remote sheet")
+        XCTAssertTrue(App.containing(app, "Open from here?").exists)
+        field.typeText("OPEN")
+        App.settle(0.8)
+        snap("garage-remote-sheet")
+        app.buttons["remote.open"].tap()
+        XCTAssertTrue(app.buttons["garage.keepopen"].waitForExistence(timeout: 15), "no Keep open after the remote open")
+        App.settle(1)
+        snap("garage-remote-countdown")
+    }
+
     // MARK: Banners
 
     func testBanners() {

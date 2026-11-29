@@ -150,6 +150,7 @@ final class GarageController {
         switch event {
         case .reset:
             readZone()
+            if let timer = session?.hub.states[GarageScripts.autoCloseTimer] { timerChanged(timer) }
         case .changed(let s):
             if s.entityId == WarehouseZone.entityId { readZone() }
             if s.entityId == garageEntity { garageChanged(s) }
@@ -158,7 +159,8 @@ final class GarageController {
                 autoCloseAt = Self.date(s.attributes["last_triggered"]?.stringValue).map { $0.addingTimeInterval(GarageScripts.autoClose) }
                     ?? now().addingTimeInterval(GarageScripts.autoClose)
             }
-            if s.entityId == GarageScripts.keepOpen, s.state == "on" { autoCloseAt = nil }
+            if s.entityId == GarageScripts.keepOpen, s.state == "on", !hubHasTimer { autoCloseAt = nil }
+            if s.entityId == GarageScripts.autoCloseTimer { timerChanged(s) }
         case .fired(let type, let data):
             guard type == GarageScripts.refusedEvent else { return }
             let mine = data["user_id"]?.stringValue
@@ -167,6 +169,17 @@ final class GarageController {
             markRefused(data["reason"]?.stringValue)
         case .removed:
             break
+        }
+    }
+
+    /// The hub's own countdown, when it has one: the ring follows it, so every phone shows the same time.
+    private var hubHasTimer: Bool { session?.hub.states[GarageScripts.autoCloseTimer] != nil }
+
+    private func timerChanged(_ s: HAEntityState) {
+        if s.state == "active", let end = Self.date(s.attributes["finishes_at"]?.stringValue) {
+            autoCloseAt = end
+        } else if s.state != "active", autoCloseAt != nil {
+            autoCloseAt = nil
         }
     }
 
@@ -396,7 +409,7 @@ final class GarageController {
             try await session.hub.callService("script", "turn_on", entityId: GarageScripts.remoteOpen, data: [
                 "variables": ["confirm": "OPEN"],
             ])
-            autoCloseAt = now().addingTimeInterval(GarageScripts.autoClose)
+            if autoCloseAt == nil { autoCloseAt = now().addingTimeInterval(GarageScripts.autoClose) }
             showRemoteSheet = false
             HapticCenter.shared.play(.success)
             return true
@@ -414,7 +427,8 @@ final class GarageController {
         HapticCenter.shared.play(.medium)
         do {
             try await session.hub.callService("script", "turn_on", entityId: GarageScripts.keepOpen)
-            autoCloseAt = nil
+            // With the hub's timer, the ring goes when the timer stops: the hub can refuse (not at the warehouse).
+            if !hubHasTimer { autoCloseAt = nil }
         } catch {
             failures += 1
             HapticCenter.shared.play(.warning)
@@ -422,7 +436,7 @@ final class GarageController {
     }
 
     /// A Keep open from a notification action.
-    func keptOpen() { autoCloseAt = nil }
+    func keptOpen() { if !hubHasTimer { autoCloseAt = nil } }
 
     // MARK: - Close (always, from anywhere)
 

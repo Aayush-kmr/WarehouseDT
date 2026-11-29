@@ -26,6 +26,7 @@ struct LoginScreen: View {
     @State private var shakes = 0
     @State private var leaving = false
     @State private var greetingName: String?
+    @State private var showAdvanced = false
     @FocusState private var focus: Field?
 
     var body: some View {
@@ -155,6 +156,21 @@ struct LoginScreen: View {
             PrimaryButton(title: "Sign in", busy: busy, enabled: canSignIn, action: signIn)
                 .padding(.top, 4)
                 .accessibilityIdentifier("login.signin")
+            // A hub behind Cloudflare Access needs its token before the first sign-in (10.1 layer 4).
+            Button("Advanced") { showAdvanced = true }
+                .ds(.footnote)
+                .foregroundStyle(DS.Colors.textTertiary)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .accessibilityIdentifier("login.advanced")
+                .sheet(isPresented: $showAdvanced) {
+                    ScrollView {
+                        HubAdvancedForm(showsPushRelay: false) { showAdvanced = false }
+                            .padding(DS.Space.margin)
+                    }
+                    .presentationDetents([.medium])
+                    .presentationBackground(DS.Colors.canvasRaised)
+                    .preferredColorScheme(.dark)
+                }
         }
     }
 

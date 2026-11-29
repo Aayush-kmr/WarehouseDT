@@ -51,8 +51,8 @@ struct MobileAppRegistration: Codable, Equatable, Sendable {
 
 /// The two actions the garage notifications carry (design.md 10.4), handled in the background.
 enum GarageNotificationAction: String, CaseIterable, Sendable {
-    case close = "HOMEDT_GARAGE_CLOSE"
-    case keepOpen = "HOMEDT_GARAGE_KEEP_OPEN"
+    case close = "HOMEDT_CLOSE"
+    case keepOpen = "HOMEDT_KEEP_OPEN"
 
     var title: String { self == .close ? "Close" : "Keep open" }
 
@@ -69,9 +69,9 @@ enum GarageNotificationAction: String, CaseIterable, Sendable {
 @MainActor
 final class MobileAppRegistrar {
     static let appId = "smarterhomes"
-    /// Where Home Assistant posts this phone's notifications: the push relay on the hub (`hub/push/`).
-    /// Home Assistant itself calls it, from inside the hub, so it is a hub-side address.
-    static let defaultPushURL = "http://homedt-push:8080/push"
+    /// Where Home Assistant posts this phone's notifications: the push relay on the hub (`hub/push/`), the same on
+    /// both hubs. Home Assistant itself calls it from inside the hub, so it is the hub's view of the network.
+    static let defaultPushURL = "http://local-homedt-push:8080/push"
 
     private static let registrationKey = "mobile_app.registration"
     private static let deviceIdKey = "mobile_app.device_id"
@@ -206,16 +206,16 @@ final class MobileAppRegistrar {
         _ = await postWebhook(Self.locationBody(entered: entered, fix: fix, zone: zone))
     }
 
-    /// A Close or Keep open tap on a notification, in the background: the app runs the service itself through
-    /// its webhook (no access token needed) and fires Home Assistant's usual action event for the hub's own handlers.
+    /// A Close or Keep open tap on a notification, in the background, through the webhook (no access token needed):
+    /// Home Assistant's usual action event, which the hub handles as this phone's user. If the event can't be
+    /// delivered, the service itself goes through the webhook instead. Returns false if neither got through.
     @discardableResult
     func run(_ action: GarageNotificationAction, actionId: String, garageEntity: String) async -> Bool {
+        if await postWebhook(Self.actionEventBody(action.rawValue)) { return true }
         let body = action == .close
             ? Self.serviceBody("cover", "close_cover", entityId: garageEntity)
             : Self.serviceBody("script", "turn_on", entityId: GarageScripts.keepOpen)
-        let ok = await postWebhook(body)
-        _ = await postWebhook(Self.actionEventBody(actionId))
-        return ok
+        return await postWebhook(body)
     }
 
     /// Sign out: the hub stops pushing to this phone, the registration is removed when the account may
@@ -294,6 +294,8 @@ enum GarageScripts {
     static let remoteOpen = "script.homedt_garage_remote_open"
     static let keepOpen = "script.homedt_garage_keep_open"
     static let refusedEvent = "homedt_garage_refused"
+    /// The hub's auto-close countdown: `active` with `finishes_at` while a remote open counts down.
+    static let autoCloseTimer = "timer.homedt_garage_auto_close"
     /// 10.2: the hub closes the door again 5 minutes after a remote open.
     static let autoClose: TimeInterval = 300
 }

@@ -313,6 +313,7 @@ struct RemoteOpenSheet: View {
                 Circle().fill(DS.Colors.warn.opacity(0.22)).frame(width: 44, height: 44)
                     .overlay { Image(systemName: "door.garage.open").font(.system(size: 20, weight: .semibold)).foregroundStyle(DS.Colors.warn) }
                 Text("Open from here?").ds(.title).foregroundStyle(DS.Colors.textPrimary).accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("remote.sheet")
                 Spacer()
                 IconButton(symbol: "xmark", label: "Cancel", size: 36) { garage.showRemoteSheet = false }
             }
@@ -350,7 +351,6 @@ struct RemoteOpenSheet: View {
         .presentationBackground(DS.Colors.canvasRaised)
         .preferredColorScheme(.dark)
         .onAppear { word = ""; focused = true }
-        .accessibilityIdentifier("remote.sheet")
     }
 
     private func confirm() {

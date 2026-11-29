@@ -38,16 +38,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 final class PushCenter {
     static let shared = PushCenter()
 
-    /// The categories the hub's relay sets from a notification's `data.actions` (contract request in the report).
+    /// The categories the hub's relay sets from a notification's `data.actions`: the action IDs joined with `+`.
     nonisolated static var categories: Set<UNNotificationCategory> {
         func action(_ a: GarageNotificationAction) -> UNNotificationAction {
             UNNotificationAction(identifier: a.rawValue, title: a.title, options: a == .close ? [.destructive] : [])
         }
-        return [
-            UNNotificationCategory(identifier: "HOMEDT_GARAGE_CLOSE", actions: [action(.close)], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "HOMEDT_GARAGE_KEEP_OPEN", actions: [action(.keepOpen)], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "HOMEDT_GARAGE", actions: [action(.keepOpen), action(.close)], intentIdentifiers: []),
-        ]
+        func category(_ actions: [GarageNotificationAction]) -> UNNotificationCategory {
+            UNNotificationCategory(identifier: actions.map(\.rawValue).joined(separator: "+"), actions: actions.map(action), intentIdentifiers: [])
+        }
+        return [category([.close]), category([.keepOpen]), category([.keepOpen, .close]), category([.close, .keepOpen])]
     }
 
     private(set) var token: String?

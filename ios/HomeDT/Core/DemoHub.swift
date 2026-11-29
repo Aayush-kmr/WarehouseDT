@@ -37,6 +37,8 @@ final class DemoHub: HomeHub {
     @ObservationIgnored private var refuseOpens = false
     /// Tests: the open script passes but the door never moves.
     @ObservationIgnored var silentOpens = false
+    /// Tests: Keep open is refused (the timer keeps running).
+    @ObservationIgnored var silentKeepOpen = false
     @ObservationIgnored private var autoClose: Task<Void, Never>?
     /// Every `homedt_garage_open` call's fields, for tests.
     @ObservationIgnored private(set) var openCalls: [[String: JSONValue]] = []
@@ -315,18 +317,25 @@ final class DemoHub: HomeHub {
         case GarageScripts.remoteOpen:
             guard v["confirm"]?.stringValue == "OPEN", let garageId else { update(id, state: "off"); return }
             moveCover(garageId, to: 100)
-            // Stays on while the auto-close is pending, as a script with a delay would.
+            update(id, state: "off")
+            // The hub's timer: active with finishes_at while the auto-close counts down.
+            let seconds = GarageScripts.autoClose / speed
+            update(GarageScripts.autoCloseTimer, state: "active", attributes: [
+                // A real countdown, so the real clock even when UI tests freeze the demo's.
+                "finishes_at": .string(Date().addingTimeInterval(seconds).ISO8601Format()),
+            ])
             autoClose?.cancel()
             autoClose = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(GarageScripts.autoClose / (self?.speed ?? 1)))
+                try? await Task.sleep(for: .seconds(seconds))
                 guard let self, !Task.isCancelled else { return }
-                self.update(id, state: "off")
+                self.update(GarageScripts.autoCloseTimer, state: "idle", attributes: ["finishes_at": .null])
                 self.moveCover(garageId, to: 0)
             }
         case GarageScripts.keepOpen:
+            guard !silentKeepOpen else { update(id, state: "off"); return }
             autoClose?.cancel()
             autoClose = nil
-            update(GarageScripts.remoteOpen, state: "off")
+            update(GarageScripts.autoCloseTimer, state: "idle", attributes: ["finishes_at": .null])
             run(after: 0.2) { $0.update(id, state: "off") }
         default:
             update(id, state: "off")
@@ -452,6 +461,7 @@ final class DemoHub: HomeHub {
         for (id, name) in [(GarageScripts.open, "Open garage"), (GarageScripts.remoteOpen, "Remote open garage"), (GarageScripts.keepOpen, "Keep garage open")] {
             out.append(st(id, name, "off", ["last_triggered": .null, "mode": "single"]))
         }
+        out.append(st(GarageScripts.autoCloseTimer, "Garage auto-close", "idle", ["duration": "0:05:00"]))
         return out
     }
 
