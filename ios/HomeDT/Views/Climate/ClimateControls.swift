@@ -207,8 +207,8 @@ struct ModeSwitch: View {
             segmentButton("Off", selected: !heat) { set(false) }
         }
         .padding(3)
-        .frame(minWidth: 200, minHeight: 40)
-        .fixedSize()
+        .frame(width: 200, height: 40)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(DS.Colors.fill1, in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Thermostat mode")
