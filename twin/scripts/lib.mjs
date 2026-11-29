@@ -58,9 +58,9 @@ export async function openTwin(browser, url, viewport = PHONE, { query = 'shots'
 }
 
 /**
- * Stage a shot with the clock frozen. `spec`: state, tab, insets (name), preset, select, reduce,
- * online, actions [{ t, call, args }] run on the twin clock from t = 0 (the scene settles first),
- * and `at`, the capture time.
+ * Stage a shot with the clock frozen. `spec`: state, tab, insets (name), preset (or `tabCamera` for
+ * the tab's own camera, `login` for the login pose), reduce, online, actions [{ t, call, args }] run on
+ * the twin clock from t = 0 (the scene settles first), and `at`, the capture time.
  */
 export async function stage(page, spec) {
   await page.evaluate(
@@ -75,11 +75,17 @@ export async function stage(page, spec) {
       d.send({ type: 'layer', security: true });
       d.carLights(0, 0);
       d.select(null, true);
+      d.resetEggs();
+      d.tilt(0, 0, true);
       d.setState(spec.state ?? 'idle');
       d.snapGarage();
       d.viewport(top, bottom, true);
+      d.send({ type: 'viewport', insetTop: top, insetBottom: bottom });
+      d.viewport(top, bottom, true);
       d.tab(spec.tab ?? 'devices', true);
-      d.camera(spec.preset ?? 'overview', true);
+      if (spec.login) d.login();
+      else if (spec.tabCamera) d.tabCamera(spec.tab ?? 'devices', true);
+      else d.camera(spec.preset ?? 'overview', true);
       d.settle();
       d.render();
       // Let every state transition finish, then run the shot's own actions on a fresh timeline.

@@ -10,10 +10,13 @@ final class GarageController {
     private(set) var failures = 0
     /// Bumps when the knob should return to the start.
     private(set) var resets = 0
+    /// Clears the garage's live preview when opening doesn't go ahead (design.md 9.5).
+    @ObservationIgnored weak var bridge: TwinBridge?
 
     func open(_ session: Session) async {
         guard !confirming, let garage = session.info(kind: "garage_door") else { return }
         confirming = true
+        let clearPreview = { [weak self] in self?.bridge?.clearPreview(garage.id) }
         let ok: Bool
         if session.isDemo {
             // Demo mode has no real door: it shows the confirming step, then carries on (Round 1 decision).
@@ -28,6 +31,7 @@ final class GarageController {
         guard ok else {
             faceIDFailed = true
             failures += 1
+            clearPreview()
             HapticCenter.shared.play(.warning)
             return
         }
@@ -37,6 +41,7 @@ final class GarageController {
             try await session.hub.callService("cover", "open_cover", entityId: session.entityId(for: garage.device))
         } catch {
             failures += 1
+            clearPreview()
             HapticCenter.shared.play(.warning)
         }
     }
@@ -165,7 +170,9 @@ struct GarageAccessory: View {
                     }
                     .buttonStyle(PressStyle())
                 } else {
-                    SlideToOpen(width: 150, height: 36, knob: 32, labelStyle: .caption, confirming: garage.confirming, resets: garage.resets) {
+                    SlideToOpen(width: 150, height: 36, knob: 32, labelStyle: .caption, confirming: garage.confirming, resets: garage.resets,
+                                onProgress: { model.garageSlideMoved(progress: $0) },
+                                onCancel: { model.garageSlideCancelled() }) {
                         Task { await garage.open(session) }
                     }
                 }
@@ -197,6 +204,10 @@ struct SlideToOpen: View {
     var labelStyle: TypeStyle = .caption
     let confirming: Bool
     let resets: Int
+    /// Knob progress 0 to 1 while dragging, for the live preview in the model (design.md 9.5).
+    var onProgress: (Double) -> Void = { _ in }
+    /// Released short of the threshold, or the drag was cancelled: the preview drops back.
+    var onCancel: () -> Void = {}
     let onComplete: () -> Void
 
     @Environment(\.accent) private var accent
@@ -204,6 +215,8 @@ struct SlideToOpen: View {
     @State private var offset: CGFloat = 0
     @State private var crossed = 0
     @State private var past = false
+    @GestureState private var touching = false
+    @State private var ended = false
 
     private var inset: CGFloat { (height - knob) / 2 }
     private var travel: CGFloat { width - knob - inset * 2 }
@@ -243,6 +256,13 @@ struct SlideToOpen: View {
         }
         .frame(width: width, height: height)
         .sensoryFeedback(Haptics.rigid, trigger: crossed)
+        .dragCancelled(touching, ended: $ended) {
+            // The system took the touch: treat it as a short release.
+            guard !confirming else { return }
+            withAnimation(Motion.garageReturn) { offset = 0 }
+            past = false
+            onCancel()
+        }
         .onChange(of: resets) { withAnimation(Motion.garageReturn) { offset = 0 } }
         .onAppear { if confirming { offset = travel } }
         .accessibilityElement()
@@ -255,19 +275,25 @@ struct SlideToOpen: View {
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { v in
                 guard !confirming else { return }
                 withAnimation(Motion.garageDrag) { offset = min(max(0, v.translation.width), travel) }
+                onProgress(Double(progress))
                 let isPast = progress >= 0.85
                 if isPast != past { past = isPast; if isPast { crossed += 1 } }
             }
             .onEnded { _ in
+                ended = true
                 guard !confirming else { return }
                 if progress >= 0.85 {
                     withAnimation(reduceMotion ? Motion.reducedFade : Motion.garageSnap) { offset = travel }
+                    // The door holds at the full preview lift until Face ID and the hub take over.
+                    onProgress(1)
                     onComplete()
                 } else {
                     withAnimation(Motion.garageReturn) { offset = 0 }
+                    onCancel()
                 }
                 past = false
             }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   BlendFunction,
   Effect,
+  EffectAttribute,
   EffectComposer,
   EffectPass,
   RenderPass,
@@ -72,6 +73,48 @@ export class LookEffect extends Effect {
 }
 
 /**
+ * Toy diorama (design 9.6): a subtle tilt-shift blur. A sharp band around the model's middle, blur
+ * growing toward the top and bottom of the web view.
+ */
+export class TiltShiftEffect extends Effect {
+  constructor() {
+    super(
+      'TiltShiftEffect',
+      /* glsl */ `
+      uniform float uAmount;
+      uniform float uFocus;
+      uniform float uBand;
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        float k = smoothstep(uBand, uBand + 0.28, abs(uv.y - uFocus)) * uAmount;
+        if (k < 0.01) { outputColor = inputColor; return; }
+        vec2 r = texelSize * 13.0 * k;
+        vec4 acc = inputColor * 0.2;
+        acc += texture2D(inputBuffer, uv + vec2( 1.0,  0.0) * r) * 0.1;
+        acc += texture2D(inputBuffer, uv + vec2(-1.0,  0.0) * r) * 0.1;
+        acc += texture2D(inputBuffer, uv + vec2( 0.0,  1.0) * r) * 0.1;
+        acc += texture2D(inputBuffer, uv + vec2( 0.0, -1.0) * r) * 0.1;
+        acc += texture2D(inputBuffer, uv + vec2( 0.7,  0.7) * r * 1.6) * 0.1;
+        acc += texture2D(inputBuffer, uv + vec2(-0.7,  0.7) * r * 1.6) * 0.1;
+        acc += texture2D(inputBuffer, uv + vec2( 0.7, -0.7) * r * 1.6) * 0.1;
+        acc += texture2D(inputBuffer, uv + vec2(-0.7, -0.7) * r * 1.6) * 0.1;
+        outputColor = acc;
+      }`,
+      {
+        attributes: EffectAttribute.CONVOLUTION,
+        uniforms: new Map<string, THREE.Uniform>([
+          ['uAmount', new THREE.Uniform(0)],
+          ['uFocus', new THREE.Uniform(0.5)],
+          ['uBand', new THREE.Uniform(0.12)],
+        ]),
+      },
+    );
+  }
+  u(name: 'uAmount' | 'uFocus' | 'uBand'): THREE.Uniform {
+    return this.uniforms.get(name)!;
+  }
+}
+
+/**
  * Reduce Motion camera cuts and garage jumps: the last frame is copied and faded out over the new one.
  */
 class Dissolve {
@@ -123,6 +166,8 @@ export class Renderer {
   readonly reflection: FloorReflection;
   readonly look = new LookEffect();
   readonly dissolve = new Dissolve();
+  readonly tiltShift = new TiltShiftEffect();
+  private tiltPass: EffectPass;
   private composer: EffectComposer;
   private dprCap: number;
   private slowFor = 0;
@@ -170,6 +215,8 @@ export class Renderer {
     const smaa = new SMAAEffect({ preset: SMAAPreset.MEDIUM });
     this.composer.addPass(new EffectPass(camera, this.bloom));
     this.composer.addPass(new EffectPass(camera, this.look));
+    this.tiltPass = new EffectPass(camera, this.tiltShift);
+    this.composer.addPass(this.tiltPass);
     this.composer.addPass(new EffectPass(camera, tone, smaa));
     this.resize();
   }
@@ -195,6 +242,8 @@ export class Renderer {
 
   render(dt: number): void {
     const t0 = performance.now();
+    // The blur pass only runs while the diorama is up (one extra full-screen draw).
+    this.tiltPass.enabled = (this.tiltShift.u('uAmount').value as number) > 0.002;
     this.gl.info.reset();
     this.reflection.render();
     this.totals.reflectionCalls = this.gl.info.render.calls;

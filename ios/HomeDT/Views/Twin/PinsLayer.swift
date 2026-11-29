@@ -4,10 +4,12 @@ import SwiftUI
 struct PinsLayer: View {
     let tab: AppTab
     let morph: Namespace.ID
-    let sheetTop: CGFloat
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
     @Environment(\.reduceMotion) private var reduceMotion
+    /// Pins waiting for their staggered pop (9.7). Nil once every pin has popped.
+    @State private var unpopped: Set<String>?
+    @State private var popPending = true
 
     var body: some View {
         let items = layout()
@@ -15,7 +17,11 @@ struct PinsLayer: View {
             ZStack(alignment: .topLeading) {
                 Color.clear
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    let waiting = unpopped?.contains(item.id) == true
                     pin(item)
+                        .scaleEffect(waiting && !reduceMotion ? 0.3 : 1)
+                        .opacity(waiting ? 0 : 1)
+                        .animation(popAnimation(index), value: waiting)
                         .position(x: item.x, y: item.y)
                         .accessibilitySortPriority(Double(items.count - index))
                 }
@@ -25,6 +31,30 @@ struct PinsLayer: View {
         .animation(Motion.tabEmphasis, value: tab)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Warehouse model")
+        // Pop on the first show of the model and whenever the tab's pin set changes (this layer is rebuilt per tab).
+        .onAppear { popPending = true; pop(items) }
+        .onChange(of: model.bridge.isShown) { pop(items) }
+        .onChange(of: items.map(\.id)) { pop(items) }
+        .onChange(of: pinSet) { popPending = true; pop(items) }
+    }
+
+    /// The devices this tab shows pins for, whether or not they are on screen now.
+    private var pinSet: [String] { session.devices.filter { tab.showsPin($0.kind) }.map(\.id) }
+
+    /// Staggered pin pop: 30 ms apart, spring (0.35, 0.6). Reduce Motion: one 0.2 s fade, no stagger.
+    private func popAnimation(_ index: Int) -> Animation? {
+        guard unpopped == nil else { return nil } // hiding is instant
+        return reduceMotion ? .easeInOut(duration: 0.2) : Motion.pinPop.delay(Double(index) * 0.03)
+    }
+
+    private func pop(_ items: [PinItem]) {
+        guard popPending, model.bridge.isShown, !items.isEmpty else { return }
+        popPending = false
+        unpopped = Set(items.map(\.id))
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(32))
+            unpopped = nil
+        }
     }
 
     @ViewBuilder
@@ -73,7 +103,8 @@ struct PinsLayer: View {
     private func layout() -> [PinItem] {
         let anchors = model.bridge.anchors
         let top = DS.Frame.safeTop + 16
-        let band = top...max(top, sheetTop - 34)
+        // Read here, not passed in: it changes every frame of a sheet drag, and only the pins need it.
+        let band = top...max(top, model.sheetTop - 34)
         let infos = session.orderedDevices
             .filter { tab.showsPin($0.kind) }
             .sorted { ($0.zone.rawValue == $1.zone.rawValue) ? $0.name < $1.name : Zone.allCases.firstIndex(of: $0.zone)! < Zone.allCases.firstIndex(of: $1.zone)! }

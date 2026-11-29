@@ -5,20 +5,22 @@ import bundledLayout from '../../contracts/layout.json';
 import bundledDevices from '../../contracts/devices.json';
 import type { Device, DeviceFile, Layout } from './types';
 import { StateStore } from './state';
-import { BRIDGE_VERSION, isNative, listen, send, type Inbound, type Tab } from './bridge';
+import { BRIDGE_VERSION, EGGS, isNative, listen, send as bridgeSend, TABS, type EggName, type Inbound, type Outbound, type Tab } from './bridge';
 import { clock, ColorFade, easeInOut, Fade, smooth } from './clock';
 import { Renderer } from './render';
 import { BandCamera, CameraRig, FOV, type Intent } from './camera';
 import { Look } from './look';
 import { loadEnvironment, loadGLTF } from './scene/assets';
 import { setupWarehouse, type Warehouse } from './scene/warehouse';
-import { buildCars, LampHalos, type CarRig } from './scene/cars';
+import { buildCars, LampHalos, RevFx, type CarRig } from './scene/cars';
 import { CO_COLORS, createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
-import { hazeMaterial, moodWaveMaterial, radialTexture, VIEWPORT } from './scene/fx';
+import { hazeMaterial, moodWaveMaterial, VIEWPORT } from './scene/fx';
 import { REFLECT_LAYER, SHADOW_LAYER } from './scene/reflection';
 import { P, toLayout } from './scene/coords';
 import { SCENARIOS, scenarioStates, type Scenario } from './scenarios';
 import { moodPalette, startMock } from './mock';
+import { Eggs } from './eggs';
+import { buildSurroundings, type Surroundings } from './scene/surroundings';
 
 const params = new URLSearchParams(location.search);
 const SHOTS = params.has('shots');
@@ -47,6 +49,16 @@ if (!SHOTS) app.appendChild(labels.domElement);
 const rig = new CameraRig(camera, renderer.gl.domElement);
 rig.setLayout(bundledLayout as unknown as Layout);
 
+/** Every outbound message goes through here (tests read `__twin.debug.sent`). */
+const sent: Outbound[] = [];
+function send(msg: Outbound): void {
+  if (msg.type !== 'anchors') {
+    sent.push(msg);
+    if (sent.length > 400) sent.shift();
+  }
+  bridgeSend(msg);
+}
+
 // Baseline lighting (design 5.1): cool ambient and one soft key from the front-left above.
 const hemi = new THREE.HemisphereLight(0xc9d6ff, 0x2a1d14, 0.2);
 hemi.layers.enable(REFLECT_LAYER);
@@ -70,6 +82,8 @@ let devices = (bundledDevices as unknown as DeviceFile).devices;
 let warehouse: Warehouse | undefined;
 let cars: CarRig[] = [];
 let halos: LampHalos | undefined;
+let revFx: RevFx | undefined;
+let surroundings: Surroundings | undefined;
 let views: DeviceView[] = [];
 const viewsRoot = new THREE.Group();
 viewsRoot.name = 'devices';
@@ -83,6 +97,20 @@ let lightsUsed = 0;
 let shadowsUsed = 0;
 const fixtureHome = new Map<string, { parent: THREE.Object3D; matrix: THREE.Matrix4 }>();
 const look = new Look();
+const eggs = new Eggs({
+  send,
+  reduceMotion: () => reduceMotion,
+  layout: () => layout,
+  rig,
+  look,
+  cars: () => cars,
+  views: () => views,
+  tiltShift(amount, focusY) {
+    renderer.tiltShift.u('uAmount').value = amount;
+    renderer.tiltShift.u('uFocus').value = focusY;
+  },
+});
+scene.add(eggs.ground);
 
 // Scene-wide moods driven by device states.
 const haze = {
@@ -112,6 +140,9 @@ let lastWelcome = -1e9;
 const env: Env = {
   get layout() {
     return layout;
+  },
+  previewGarage(f) {
+    warehouse?.garage?.preview(f);
   },
   setGarage(target, stateChange, reported) {
     const g = warehouse?.garage;
@@ -172,7 +203,13 @@ async function load(): Promise<void> {
   scene.environment = envMap;
   warehouse = setupWarehouse(gltf, layout);
   resolvePh(warehouse.placeholders);
-  scene.add(warehouse.root, viewsRoot, ground());
+  scene.add(warehouse.root, viewsRoot);
+  // The lot around the building stays on the canvas (it doesn't lift with the toy diorama).
+  surroundings = buildSurroundings(layout);
+  eggs.ground.add(surroundings.root);
+  renderer.bloom.selection.add(surroundings.glow);
+  // Egg shader patches go on before the Look patches and before anything compiles.
+  eggs.build(warehouse.root, scene);
   renderer.reflection.attach(warehouse.floor);
   for (const g of warehouse.glows) env.bloom(g);
   for (const [id, f] of warehouse.fixtures) fixtureHome.set(id, { parent: f.parent!, matrix: f.matrix.clone() });
@@ -190,6 +227,8 @@ async function load(): Promise<void> {
   }
   halos = new LampHalos(cars);
   scene.add(halos.mesh, halos.floor);
+  revFx = new RevFx(cars);
+  scene.add(revFx.smoke, revFx.flame);
   buildHaze();
   buildMoodWave();
   buildDevices(devices);
@@ -324,21 +363,33 @@ function updateBrightness(instant = false): void {
 
 store.onChange((entityId) => {
   if (!online) return; // offline: device lights hold their last state (design 5.3)
-  for (const v of views) if (v.entities.includes(entityId)) v.update(store);
+  for (const v of views) {
+    if (!v.entities.includes(entityId)) continue;
+    v.update(store); // a real state replaces any preview (9.5)
+    if (v.device.kind === 'tv') for (const sb of views) if (sb.device.kind === 'soundbar') sb.preview?.(null, store);
+  }
   updateBrightness();
 });
 
-// --- Picking --------------------------------------------------------------------
+/** Design 9.5: show a control's result before Home Assistant confirms it. Visual only. */
+function preview(msg: Extract<Inbound, { type: 'preview' }>): void {
+  const v = views.find((x) => x.device.id === msg.deviceId);
+  if (!v) return;
+  const attrs = msg.clear ? null : msg.attributes && typeof msg.attributes === 'object' ? msg.attributes : undefined;
+  if (attrs === undefined) return;
+  v.preview?.(attrs, store);
+  // TV volume shows on the soundbar line.
+  if (v.device.kind === 'tv' && (attrs === null || 'volume_level' in attrs)) for (const sb of views) if (sb.device.kind === 'soundbar') sb.preview?.(attrs, store);
+}
+
+// --- Picking ----------------------------------------------------------------------
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
-let downAt: { x: number; y: number } | undefined;
-renderer.gl.domElement.addEventListener('pointerdown', (e) => {
-  downAt = { x: e.clientX, y: e.clientY };
-});
-renderer.gl.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) return;
-  setPointer(e.clientX, e.clientY);
 
+/** A quick tap (the gesture layer filters out drags, long presses and play). */
+rig.onTap = (x, y) => {
+  if (eggs.dioramaUp) return eggs.dioramaLand(); // 9.6: tap anywhere drops the toy back
+  setPointer(x, y);
   if (mode === 'edit' && placingId && warehouse) {
     const hit = raycaster.intersectObject(warehouse.floor, true)[0];
     const view = views.find((v) => v.device.id === placingId);
@@ -352,17 +403,53 @@ renderer.gl.domElement.addEventListener('pointerup', (e) => {
     }
     return;
   }
+  const view = deviceAt();
+  if (view) {
+    send({ type: 'tap', deviceId: view.device.id, entityId: view.device.entity_id });
+    return;
+  }
+  const car = carAt();
+  if (car && mode === 'view') eggs.carTap(car);
+};
 
-  const hits = raycaster.intersectObjects(views.map((v) => v.root), true);
-  for (const h of hits) {
+function deviceAt(): DeviceView | undefined {
+  for (const h of raycaster.intersectObjects(views.map((v) => v.root), true)) {
+    if (!h.object.userData.pick) continue;
     const id = h.object.userData.deviceId as string | undefined;
     const view = id ? views.find((v) => v.device.id === id) : undefined;
-    if (view) {
-      send({ type: 'tap', deviceId: view.device.id, entityId: view.device.entity_id });
-      return;
-    }
+    if (view) return view;
   }
-});
+  return undefined;
+}
+
+/** The car under the pointer, unless a device or wall is in front of it. */
+function carAt(): CarRig | undefined {
+  const hit = raycaster.intersectObjects(cars.map((c) => c.root), true).find((h) => (h.object as THREE.Mesh).isMesh && h.object.name !== 'contact_shadow');
+  if (!hit) return undefined;
+  return cars.find((c) => {
+    let o: THREE.Object3D | null = hit.object;
+    while (o && o !== c.root) o = o.parent;
+    return !!o;
+  });
+}
+
+/** 9.6 comfy couch: long press on the couch (velvet seats, its cushions and plinth). */
+rig.onLongPress = (x, y) => {
+  if (!warehouse || eggs.dioramaUp || mode === 'edit') return;
+  setPointer(x, y);
+  const statics = ['static_man_cave', 'static_decor'].map((n) => warehouse!.root.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o);
+  const hit = raycaster.intersectObjects(statics, true)[0];
+  const mat = (hit?.object as THREE.Mesh | undefined)?.material as THREE.Material | undefined;
+  if (!hit || !mat || !/^(velvet|couch_base|soft_fabric)/.test(mat.name)) return;
+  const couch = layout.furniture.find((f) => f.type === 'u_couch')?.rect;
+  const [lx, , lz] = toLayout(hit.point);
+  if (!couch || (lx > couch[0] - 0.3 && lx < couch[2] + 0.1 && lz > couch[1] - 0.1 && lz < couch[3] + 0.1)) eggs.couch();
+};
+
+rig.onHaptic = (style) => send({ type: 'haptic', style });
+rig.onMoved = (moved) => send({ type: 'cameraMoved', moved });
+rig.onDioramaHold = () => eggs.dioramaLift();
+rig.onDioramaPinchIn = () => eggs.dioramaLand();
 
 function setPointer(x: number, y: number): void {
   pointer.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
@@ -370,20 +457,22 @@ function setPointer(x: number, y: number): void {
   raycaster.layers.set(0);
 }
 
-/** Double tap a zone to frame it (design 5.1). */
+/** Double tap (9.3): a zone frames it; empty floor (or the background) goes back to the tab's default.
+ * A double tap on a car is left alone: three taps rev it. */
 rig.onDoubleTap = (x, y) => {
-  if (!warehouse) return;
+  if (!warehouse || eggs.dioramaUp) return;
   setPointer(x, y);
+  if (carAt()) return;
   const hit = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-  if (!hit) return;
-  const [lx, , lz] = toLayout(hit);
+  const [lx, , lz] = hit ? toLayout(hit) : [NaN, 0, NaN];
   const inside = (r: number[]) => lx >= r[0] && lx <= r[2] && lz >= r[1] && lz <= r[3];
   const zones = layout.zones.filter((z) => z.style !== 'none' && inside(z.rect));
   if (zones.length) {
     const r = zones[0].rect;
     const h = zones[0].wallHeight ?? 2.2;
     rig.frameBox(new THREE.Box3().setFromPoints([P(r[0], 0, r[1]), P(r[2], h, r[3])]));
-  } else if (lx >= 0 && lx <= layout.building.width && lz >= 0 && lz <= layout.building.length) rig.goPreset('parking');
+  } else rig.recenter();
+  send({ type: 'haptic', style: 'light' });
 };
 
 function select(id: string | null, fly = true): void {
@@ -500,6 +589,18 @@ function applyOverrides(list: Device[], overrides?: Record<string, string>): Dev
 }
 
 let initialized = false;
+let firstInit = true;
+let wantTilt = false;
+
+/** 9.3: ask for tilt while the page is visible and Reduce Motion is off (parallax and the diorama). */
+function updateWant(): void {
+  const want = initialized && document.visibilityState !== 'hidden' && !reduceMotion;
+  if (want === wantTilt) return;
+  wantTilt = want;
+  send({ type: 'want', tilt: want });
+  if (!want) rig.setTilt(0, 0);
+}
+document.addEventListener('visibilitychange', updateWant);
 
 function handle(msg: Inbound): void {
   switch (msg.type) {
@@ -515,6 +616,10 @@ function handle(msg: Inbound): void {
       look.patchTree(scene);
       initialized = true;
       anchorsForce = true;
+      // 9.7: the first time, start high and wide behind the login card; `camera` dollies down from here.
+      if (firstInit) rig.goLogin();
+      firstInit = false;
+      updateWant();
       break;
     }
     case 'states':
@@ -536,7 +641,10 @@ function handle(msg: Inbound): void {
       break;
     case 'camera':
       if (selectedId) select(null, false);
-      rig.goPreset(msg.preset);
+      // `overview` is also Recenter: the current tab's default framing (9.4), and after sign-in the
+      // continuous login dolly (9.7).
+      if (msg.preset === 'overview') rig.recenter();
+      else rig.goPreset(msg.preset);
       break;
     case 'select':
       select(msg.deviceId);
@@ -550,13 +658,26 @@ function handle(msg: Inbound): void {
       security = msg.security;
       break;
     case 'tab':
-      if (!['devices', 'glow', 'moods', 'climate'].includes(msg.tab)) break;
+      if (!TABS.includes(msg.tab)) break;
       look.setTab(msg.tab);
       document.body.dataset.tab = msg.tab;
+      // 9.4: each tab glides to its own camera (behind the login card it only remembers the tab).
+      if (rig.atLogin) rig.tab = msg.tab;
+      else rig.goTab(msg.tab);
       break;
     case 'viewport':
-      rig.setInsets(Math.max(0, Number(msg.insetTop) || 0), Math.max(0, Number(msg.insetBottom) || 0));
+      // 9.2: interactive insets apply at once (every frame of a sheet drag); the last one settles.
+      rig.viewport(Math.max(0, Number(msg.insetTop) || 0), Math.max(0, Number(msg.insetBottom) || 0), msg.interactive === true);
       anchorsDirty = true;
+      break;
+    case 'preview':
+      preview(msg);
+      break;
+    case 'tilt':
+      rig.setTilt(Number(msg.pitch), Number(msg.roll));
+      break;
+    case 'shake':
+      eggs.shake();
       break;
     case 'prefs':
       setReduceMotion(!!msg.reduceMotion);
@@ -573,6 +694,7 @@ function setReduceMotion(on: boolean): void {
   rig.reduceMotion = on;
   look.reduceMotion = on;
   for (const c of cars) c.reduceMotion = on;
+  updateWant();
 }
 
 function setOnline(on: boolean, instant = false): void {
@@ -589,9 +711,11 @@ function setOnline(on: boolean, instant = false): void {
 let anchorsDirty = true;
 let anchorsForce = false;
 let lastAnchorsAt = -1e9;
+const ANCHOR_MS = 1000 / 30;
 let lastAnchors: Record<string, [number, number, boolean]> = {};
 let shownMs: number | undefined;
 let shownSent = false;
+let warmPost = true;
 const tmpV = new THREE.Vector3();
 
 function frame(): void {
@@ -600,8 +724,10 @@ function frame(): void {
   const L = look.update(now);
   if (warehouse) {
     for (const v of views) v.tick(now, dt);
+    eggs.update(now);
     for (const c of cars) c.update(now);
     halos?.update();
+    revFx?.update(now, reduceMotion);
     warehouse.garage?.update(camera, now);
 
     // Haze: Climate tab at its level's strength; warn or danger on every tab (design 5.2, 5.3).
@@ -665,6 +791,15 @@ function frame(): void {
     lookFx.u('uTime').value = now;
     lookFx.u('uDesat').value = look.offlineDesat(now);
   }
+  // Parallax stays within 6 pt of every pin on screen; it rests while the diorama is up.
+  rig.parallax = wantTilt && !eggs.dioramaUp;
+  rig.pinPoints = views
+    .filter((v) => lastAnchors[v.device.id]?.[2])
+    .map((v) => {
+      const p = v.root.getWorldPosition(new THREE.Vector3());
+      p.y += PIN_HEIGHT;
+      return p;
+    });
   rig.update(now);
   const fog = scene.fog as THREE.Fog;
   fog.near = Math.max(25, rig.view.dist + 10);
@@ -674,7 +809,12 @@ function frame(): void {
   const roof = warehouse?.roofOpacity() ?? 1;
   for (const v of views) v.setFixtureOpacity?.(v.device.id === selectedId ? 1 : roof);
   renderer.dissolve.alpha = 1 - smooth((now - dissolve.t0) / dissolve.dur);
+  if (warmPost) renderer.tiltShift.u('uAmount').value = Math.max(renderer.tiltShift.u('uAmount').value as number, 0.003);
   renderer.render(dt);
+  if (warmPost && warehouse) {
+    warmPost = false; // the blur pass compiled on the first frame, so the diorama never stalls
+    renderer.tiltShift.u('uAmount').value = 0;
+  }
   if (pendingCut) {
     // The frame just drawn is the old view: keep it and fade it out over the new one.
     renderer.dissolve.snapshot(renderer.gl);
@@ -739,7 +879,7 @@ function computeAnchors(): Record<string, [number, number, boolean]> {
 function sendAnchors(): void {
   if (!views.length || !initialized) return;
   const t = performance.now();
-  if (!anchorsForce && t - lastAnchorsAt < 1000 / 30) return;
+  if (!anchorsForce && t - lastAnchorsAt < ANCHOR_MS) return;
   const next = computeAnchors();
   const changed =
     anchorsForce ||
@@ -751,7 +891,8 @@ function sendAnchors(): void {
   if (!changed) return;
   anchorsForce = false;
   anchorsDirty = false;
-  lastAnchorsAt = t;
+  // A fixed 30 per second cadence that stays aligned with 60 and 120 Hz frames.
+  lastAnchorsAt = Math.max(lastAnchorsAt + ANCHOR_MS, t - ANCHOR_MS);
   lastAnchors = next;
   send({ type: 'anchors', anchors: next });
 }
@@ -785,11 +926,14 @@ const ready = load().then(() => {
         scenario: setScenario,
         send: (m) => handle(m),
         select: (id) => select(id),
+        egg: (name, arg) => debug.egg(name, arg),
+        cars: cars.map((c) => ({ id: c.bay.id, model: c.bay.model })),
       });
     }
   }
   updateBrightness(true);
   send({ type: 'ready', version: BRIDGE_VERSION });
+  if (!isNative()) updateWant();
 });
 
 const debug = {
@@ -875,6 +1019,82 @@ const debug = {
   view: () => ({ ...rig.view, target: rig.view.target.toArray(), equivalent: rig.equivalentDistance(), limits: rig.zoomLimits() }),
   reflections: (on: boolean) => (renderer.reflection.enabled = on),
   scenarios: SCENARIOS,
+  // --- Round 3 ---
+  /** Outbound messages (not anchors), newest last. */
+  sent: () => sent.slice(),
+  clearSent: () => void sent.splice(0),
+  /** The tab's default camera (9.4). */
+  tabCamera: (t: Tab, instant = true) => {
+    if (selectedId) select(null, false);
+    rig.goTab(t, instant);
+    rig.update();
+    warehouse?.updateFades(camera, instant);
+  },
+  /** 9.7 login pose (as on the first init in the app). */
+  login: () => {
+    rig.goLogin();
+    rig.update();
+    warehouse?.updateFades(camera, true);
+  },
+  /** Scripted touches through the gesture layer: phase, pointer id, CSS point. */
+  touch: (phase: 'down' | 'move' | 'up', id: number, x: number, y: number) => rig.gesture.input(phase, id, x, y),
+  moved: () => rig.isMoved,
+  pull: () => rig.pullZoom(),
+  tilt: (pitch: number, roll: number, instant = false) => {
+    rig.setTilt(pitch, roll);
+    if (instant) rig.snapTilt();
+  },
+  resetEggs: () => eggs.reset(),
+  wantTilt: () => wantTilt,
+  /** Run an egg directly (the mock panel and scripts). car_rev takes a bay id (default all four). */
+  egg: (name: EggName, arg?: string) => {
+    if (!EGGS.includes(name)) throw new Error(`unknown egg ${name}`);
+    if (name === 'car_rev') for (const c of cars.filter((x) => !arg || x.bay.id === arg)) eggs.carRev(c);
+    else if (name === 'comfy_couch') eggs.couch();
+    else if (name === 'party') eggs.shake();
+    else if (eggs.dioramaUp) eggs.dioramaLand();
+    else eggs.dioramaLift();
+  },
+  eggs: () => eggs.active(),
+  couchPieces: () => eggs.couchPieces,
+  surroundings: () => surroundings?.stats,
+  probe: (id: string) => views.find((v) => v.device.id === id)?.probe?.(clock.now),
+  garage: () => ({ value: warehouse?.garage?.value() ?? 0, target: warehouse?.garage?.target ?? 0, previewing: !!warehouse?.garage?.previewing }),
+  /** Screen point (CSS) of a layout point, for scripted taps. */
+  screenOf: (x: number, y: number, z: number) => {
+    camera.updateMatrixWorld();
+    const v = P(x, y, z).project(camera);
+    return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+  },
+  /** Rear three-quarter view of one car (clips of the car rev). */
+  frameCar: (id: string, instant = true) => {
+    const c = cars.find((x) => x.bay.id === id);
+    if (!c) return;
+    const [cx, cz] = c.bay.center;
+    const [w, l] = c.bay.size;
+    const box = new THREE.Box3().setFromPoints([P(cx - w / 2 - 0.6, 0, cz - l / 2 - 0.4), P(cx + w / 2 + 0.6, 1.5, cz + l / 2 + 1.6)]);
+    rig.frameBoxFrom(box, (cx < layout.building.width / 2 ? 165 : 155) * (Math.PI / 180), (30 * Math.PI) / 180, instant);
+    rig.update();
+    warehouse?.updateFades(camera, instant);
+  },
+  /** Tap a layout point `count` times through the gesture layer (2 = a double tap). */
+  tapLayout: (x: number, y: number, z: number, count = 1) => {
+    camera.updateMatrixWorld();
+    const v = P(x, y, z).project(camera);
+    const sx = ((v.x + 1) / 2) * window.innerWidth;
+    const sy = ((1 - v.y) / 2) * window.innerHeight;
+    for (let i = 0; i < count; i++) {
+      rig.gesture.input('down', 9, sx, sy);
+      rig.gesture.input('up', 9, sx, sy);
+    }
+  },
+  carScreen: (id: string) => {
+    const c = cars.find((x) => x.bay.id === id);
+    if (!c) return undefined;
+    camera.updateMatrixWorld();
+    const v = c.root.getWorldPosition(new THREE.Vector3()).setY(0.9).project(camera);
+    return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+  },
 };
 (window as unknown as { __twin: { debug: typeof debug } }).__twin = { debug };
 
@@ -896,17 +1116,4 @@ function backgroundTexture(): THREE.Texture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
-}
-
-function ground(): THREE.Object3D {
-  const { width: W, length: L } = layout.building;
-  const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(80, 80),
-    new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0x1a2540, transparent: true, depthWrite: false, fog: false }),
-  );
-  m.rotation.x = -Math.PI / 2;
-  m.position.copy(P(W / 2, -0.02, L / 2));
-  m.renderOrder = -1;
-  m.name = 'ground';
-  return m;
 }

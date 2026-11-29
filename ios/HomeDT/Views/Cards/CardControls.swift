@@ -17,6 +17,10 @@ struct LevelPill: View {
     var accessibilityStep = 10
     var spoken: (Int) -> String = { "\($0) percent" }
     var display: (Int) -> String = { "\($0)%" }
+    /// Every value while dragging, unthrottled, for the live preview in the model (design.md 9.5).
+    var onPreview: (Int) -> Void = { _ in }
+    /// The drag was cancelled: drop the preview.
+    var onCancel: () -> Void = {}
     let onChange: (Int) -> Void
 
     @Environment(AppModel.self) private var model
@@ -24,6 +28,8 @@ struct LevelPill: View {
     @State private var start: Int?
     @State private var lastSent = Date.distantPast
     @State private var edgeTick = 0
+    @GestureState private var touching = false
+    @State private var ended = false
 
     private var shown: Int { dragValue ?? value }
     private var fraction: CGFloat { CGFloat(shown) / CGFloat(max(range.upperBound, 1)) }
@@ -55,6 +61,12 @@ struct LevelPill: View {
         .contentShape(Capsule())
         .gesture(enabled ? drag : nil)
         .sensoryFeedback(Haptics.rigid, trigger: edgeTick)
+        .dragCancelled(touching, ended: $ended) {
+            start = nil
+            model.controlDragging = false
+            withAnimation(Motion.pillSettle) { dragValue = nil }
+            onCancel()
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(spoken(shown))
@@ -67,6 +79,7 @@ struct LevelPill: View {
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { v in
                 model.controlDragging = true
                 if start == nil { start = value }
@@ -78,6 +91,7 @@ struct LevelPill: View {
                 set(min(max(next, range.lowerBound), range.upperBound), final: false)
             }
             .onEnded { v in
+                ended = true
                 let tapped = abs(v.translation.width) <= 4 && abs(v.translation.height) <= 4
                 if tapped {
                     let pct = Int((v.location.x / width * CGFloat(range.upperBound - range.lowerBound + 1)).rounded(.up)) + range.lowerBound - 1
@@ -97,6 +111,7 @@ struct LevelPill: View {
     private func set(_ v: Int, final: Bool) {
         if v != shown, v == range.lowerBound || v == range.upperBound { edgeTick += 1 }
         withAnimation(Motion.pillDrag) { dragValue = v }
+        onPreview(v)
         if final || Date().timeIntervalSince(lastSent) > 0.15 {
             lastSent = Date()
             onChange(v)
@@ -110,12 +125,16 @@ struct ColorTempSlider: View {
     let kelvin: Double
     var range: ClosedRange<Double> = 2700...6500
     var enabled = true
+    var onPreview: (Int) -> Void = { _ in }
+    var onCancel: () -> Void = {}
     let onChange: (Int) -> Void
 
     @Environment(AppModel.self) private var model
     @State private var drag: Double?
     @State private var detentTick = 0
     @State private var lastSent = Date.distantPast
+    @GestureState private var touching = false
+    @State private var ended = false
     private let width: CGFloat = 346
 
     private var shown: Double { min(max(drag ?? kelvin, range.lowerBound), range.upperBound) }
@@ -144,6 +163,11 @@ struct ColorTempSlider: View {
             .accessibilityHidden(true)
         }
         .sensoryFeedback(Haptics.light, trigger: detentTick)
+        .dragCancelled(touching, ended: $ended) {
+            model.controlDragging = false
+            drag = nil
+            onCancel()
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Warmth")
         .accessibilityValue("\(shown < 4600 ? "Warm" : "Cool"), \(Int(shown)) kelvin")
@@ -155,15 +179,18 @@ struct ColorTempSlider: View {
 
     private var gesture: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { v in
                 model.controlDragging = true
                 let t = Double(min(max((v.location.x - 15) / (width - 30), 0), 1))
                 let k = ((range.lowerBound + t * (range.upperBound - range.lowerBound)) / 100).rounded() * 100
                 if Int(k / 500) != Int(shown / 500) { detentTick += 1 }
                 drag = k
+                onPreview(Int(k))
                 if Date().timeIntervalSince(lastSent) > 0.15 { lastSent = Date(); onChange(Int(k)) }
             }
             .onEnded { _ in
+                ended = true
                 if let drag { onChange(Int(drag)) }
                 model.controlDragging = false
                 Task {
@@ -183,10 +210,15 @@ struct ColorWheelPicker: View {
     /// The picked color and where it was picked (card coordinates), for the ripple.
     let onPick: (RGB, Bool) -> Void
     var onRipple: (RGB, CGPoint) -> Void = { _, _ in }
+    /// The color under the thumb (or a tapped swatch) at once, for the live preview (design.md 9.5).
+    var onPreview: (RGB) -> Void = { _ in }
+    var onCancel: () -> Void = {}
 
     @Environment(AppModel.self) private var model
     @State private var drag: RGB?
     @State private var lastSent = Date.distantPast
+    @GestureState private var touching = false
+    @State private var ended = false
     private let wheel: CGFloat = 168
 
     private var shown: RGB { drag ?? color }
@@ -223,13 +255,16 @@ struct ColorWheelPicker: View {
         .contentShape(Circle())
         .gesture(
             DragGesture(minimumDistance: 0)
+                .updating($touching) { _, state, _ in state = true }
                 .onChanged { v in
                     model.controlDragging = true
                     let c = colorAt(v.location)
                     drag = c
+                    onPreview(c)
                     if Date().timeIntervalSince(lastSent) > 0.15 { lastSent = Date(); onPick(c, false) }
                 }
                 .onEnded { v in
+                    ended = true
                     let c = colorAt(v.location)
                     onPick(c, true)
                     onRipple(c, v.location)
@@ -240,6 +275,11 @@ struct ColorWheelPicker: View {
                     }
                 }
         )
+        .dragCancelled(touching, ended: $ended) {
+            model.controlDragging = false
+            drag = nil
+            onCancel()
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Color")
         .accessibilityValue(Swatch.nearest(shown).name)
@@ -265,6 +305,7 @@ struct ColorWheelPicker: View {
         let selected = shown.distance(to: s.rgb) < 0.08
         return Button {
             HapticCenter.shared.play(.light)
+            onPreview(s.rgb)
             onPick(s.rgb, true)
             onRipple(s.rgb, .zero)
         } label: {
@@ -361,5 +402,21 @@ struct SectionLabel: View {
     let text: String
     var body: some View {
         Text(text).ds(.zone).secondaryText().frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+    }
+}
+
+// MARK: - Drag cancel
+
+extension View {
+    /// Runs `cancel` when a drag's `@GestureState` resets without its `onEnded` having run (the system took the
+    /// touch). Controls set `ended` in `onEnded`; the check waits one turn so either order of the two works.
+    func dragCancelled(_ touching: Bool, ended: Binding<Bool>, cancel: @escaping () -> Void) -> some View {
+        onChange(of: touching) { _, now in
+            guard !now else { ended.wrappedValue = false; return }
+            Task { @MainActor in
+                if !ended.wrappedValue { cancel() }
+                ended.wrappedValue = false
+            }
+        }
     }
 }

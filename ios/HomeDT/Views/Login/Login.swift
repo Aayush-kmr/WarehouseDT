@@ -58,7 +58,6 @@ struct LoginScreen: View {
             }
         }
         .onAppear {
-            model.bridge.twinLabelsHidden = true
             if LaunchOptions.resetUser { hubURL = "" }
             if hubURL.isEmpty, session.useDevHub { hubURL = Session.devHubURL }
             if let u = session.username, username.isEmpty { username = u }
@@ -66,7 +65,6 @@ struct LoginScreen: View {
         .onChange(of: session.isSignedIn) { _, signedIn in
             if signedIn { connect() }
         }
-        .onDisappear { model.bridge.twinLabelsHidden = false }
     }
 
     // MARK: - Greeting
@@ -309,6 +307,9 @@ struct LoginScreen: View {
             if LaunchOptions.loginStep == "connecting" { return }
             try? await Task.sleep(for: .milliseconds(700))
             HapticCenter.shared.play(.success)
+            // One continuous shot (9.7): the camera dollies from its high wide pose into the Devices framing
+            // while the card fades and the model fades up.
+            model.loginHandoff(screen: model.bridge.webView.bounds.size)
             withAnimation(Motion.loginCardOut) { leaving = true }
             try? await Task.sleep(for: .milliseconds(350))
             onFinished()

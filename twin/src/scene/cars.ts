@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Layout } from '../types';
-import { clock, smooth } from '../clock';
+import { clock, easeOut, smooth } from '../clock';
 import { P } from './coords';
 import { blobShadow, lightPool, radialTexture } from './fx';
 import { loadGLTF } from './assets';
@@ -9,6 +9,13 @@ import { PROXY_REFLECT_LAYER, SHADOW_LAYER } from './reflection';
 
 type Bay = Layout['parking'][number];
 export type BlinkPattern = 'welcome' | 'hazard';
+/** Car rev flavors (design 9.6): BMWs double flash, the Revuelto spits a flame, the Taycan is silent
+ * with a blue sweep along its light bar. */
+export type CarFlavor = 'bmw' | 'revuelto' | 'taycan' | 'other';
+export const REV_S = 1.8; // one rev, start to end (the egg's active span)
+export const REV_COOLDOWN_S = 3;
+const SQUAT = (2 * Math.PI) / 180; // 2 degrees
+const SQUAT_SPRING = { response: 0.42, damping: 0.42 };
 
 // Real car models from the twin-cars session: twin/cars/<model>.glb, bundled at build time.
 // Convention (twin/cars/README.md): meters, Y up, nose toward +Z, footprint centered, tires on y = 0.
@@ -73,6 +80,31 @@ export class CarRig {
   reduceMotion = false;
   /** Current lamp output (0..1) and whether it is amber, read by the halos. */
   readonly out = { head: 0, tail: 0, amber: 0 };
+  readonly flavor: CarFlavor;
+  /** Squat pivot at the rear axle; `pose` holds the body and its proxy. */
+  private pivot = new THREE.Group();
+  private pose = new THREE.Group();
+  /** Exhaust tips (root space); none for the Taycan. */
+  readonly exhausts: THREE.Vector3[] = [];
+  private revT0 = -1e9;
+  private sweep = { uRevSweep: { value: -3 }, uRevAmt: { value: 0 }, uRevHalf: { value: 0.9 } };
+
+  /** Start a rev (car_rev egg) unless this car is in its 3 s cooldown. True if it started. */
+  rev(now = clock.now): boolean {
+    if (now - this.revT0 < REV_COOLDOWN_S) return false;
+    this.revT0 = now;
+    return true;
+  }
+
+  resetRev(): void {
+    this.revT0 = -1e9;
+  }
+
+  /** Seconds into the current rev, or -1 when not revving. */
+  revTime(now = clock.now): number {
+    const t = now - this.revT0;
+    return t >= 0 && t < REV_S ? t : -1;
+  }
 
   constructor(
     readonly bay: Bay,
@@ -83,6 +115,13 @@ export class CarRig {
     this.root.position.copy(P(cx, 0, cz));
     this.length = bay.size[1];
     this.root.add(blobShadow(bay.size[0], bay.size[1]));
+    const m = bay.model ?? '';
+    this.flavor = m.startsWith('bmw') ? 'bmw' : m === 'lamborghini_revuelto' ? 'revuelto' : m === 'porsche_taycan' ? 'taycan' : 'other';
+    // Rear axle, nose toward +z: a rev squats the rear and lifts the nose about this point.
+    this.pivot.position.set(0, 0.32, -this.length * 0.31);
+    this.pose.position.copy(this.pivot.position).negate();
+    this.pivot.add(this.pose);
+    this.root.add(this.pivot);
   }
 
   /**
@@ -137,8 +176,16 @@ export class CarRig {
       own.emissiveIntensity = 1;
       (head ? this.heads : this.tails).push(lamp);
       this.lightMeshes.push(m);
+      if (!head && this.flavor === 'taycan') patchLightBar(own, this.sweep);
     }
-    this.root.add(holder);
+    this.pose.add(holder);
+    this.sweep.uRevHalf.value = Math.max(0.3, size.x * 0.42);
+    {
+      // Exhaust tips at the rear: twin pipes low on the BMWs, one high center outlet on the Revuelto.
+      const zr = -size.z / 2 + 0.05; // the body is centered on z, nose toward +z
+      if (this.flavor === 'revuelto') this.exhausts.push(new THREE.Vector3(0, 0.74, zr + 0.08));
+      else if (this.flavor !== 'taycan') for (const sx of [-0.42, 0.42]) this.exhausts.push(new THREE.Vector3(sx * Math.min(1, size.x / 1.9), 0.3, zr));
+    }
 
     // Lamp anchors from the file (placeholders: estimated from the box).
     this.root.updateMatrixWorld(true);
@@ -208,7 +255,7 @@ export class CarRig {
         mesh.layers.enable(SHADOW_LAYER);
         pHolder.add(mesh);
       }
-      this.root.add(pHolder);
+      this.pose.add(pHolder);
     }
     this.update(clock.now);
   }
@@ -255,6 +302,27 @@ export class CarRig {
       tail = Math.max(tail, p);
       amber = 1;
     }
+    // Car rev (9.6): headlights flash twice (BMWs double flash twice), taillights glow, the body squats
+    // 2 degrees and rebounds on a spring, the Taycan sweeps blue along its light bar. Reduce Motion: the
+    // lights flash only.
+    const rt = this.revTime(now);
+    let squat = 0;
+    this.sweep.uRevAmt.value = 0;
+    if (rt >= 0) {
+      const flash = this.flavor === 'bmw' ? pulse(rt, 0, 0.12) + pulse(rt, 0.2, 0.32) + pulse(rt, 0.56, 0.68) + pulse(rt, 0.76, 0.88) : pulse(rt, 0, 0.2) + pulse(rt, 0.34, 0.54);
+      head = Math.max(head, flash);
+      if (this.reduceMotion) tail = Math.max(tail, flash);
+      else {
+        // The Taycan keeps its red low so the blue sweep reads.
+        tail = Math.max(tail, smooth(rt / 0.08) * (1 - smooth((rt - 1.0) / 0.7)) * (this.flavor === 'taycan' ? 0.3 : 1));
+        squat = SQUAT * springImpulse(rt - 0.04, SQUAT_SPRING.response, SQUAT_SPRING.damping);
+        if (this.flavor === 'taycan') {
+          this.sweep.uRevSweep.value = -1.25 + 2.5 * smooth((rt - 0.1) / 0.75);
+          this.sweep.uRevAmt.value = Math.sin(Math.PI * THREE.MathUtils.clamp((rt - 0.05) / 0.95, 0, 1));
+        }
+      }
+    }
+    this.pivot.rotation.x = -squat;
     for (const l of this.heads) l.mat.emissive.copy(amber ? AMBER : l.color).multiplyScalar(head * l.intensity * (amber ? 0.9 : 1));
     for (const l of this.tails) l.mat.emissive.copy(l.color).multiplyScalar(tail * l.intensity);
     this.out.head = head;
@@ -268,6 +336,46 @@ export class CarRig {
     const depth = Math.max(0.8, Math.min(4.2, this.roomAhead - 0.1));
     return { head: [this.length / 2 + depth / 2, 2.6, depth], tail: [-(this.length / 2 + 0.6), 2.4, 1.6] };
   }
+}
+
+/**
+ * Impulse response of a SwiftUI spring(response, damping), scaled so its first peak is 1: a quick squat
+ * that rebounds past zero and settles.
+ */
+export function springImpulse(t: number, response: number, damping: number): number {
+  if (t <= 0) return 0;
+  const w = (2 * Math.PI) / response;
+  const wd = w * Math.sqrt(1 - damping * damping);
+  const x = (tt: number) => Math.exp(-damping * w * tt) * Math.sin(wd * tt);
+  const peak = x(Math.atan(wd / (damping * w)) / wd);
+  return x(t) / peak;
+}
+
+/** Taycan light bar: a blue band runs across it (local x) during a rev. */
+function patchLightBar(mat: THREE.MeshStandardMaterial, u: Record<string, { value: number }>): void {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, r) => {
+    prev.call(mat, shader, r);
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vRevX;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRevX = position.x;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vRevX;\nuniform float uRevSweep;\nuniform float uRevAmt;\nuniform float uRevHalf;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (uRevAmt > 0.001) {
+          float rx = (vRevX / uRevHalf - uRevSweep) / 0.3;
+          float band = exp(-rx * rx) * uRevAmt;
+          // The band replaces the red under it, so it reads blue, with a faint blue wash across the bar.
+          totalEmissiveRadiance = totalEmissiveRadiance * (1.0 - 0.92 * band) + vec3(0.05, 0.3, 1.0) * (6.5 * band + 0.6 * uRevAmt);
+        }`,
+      );
+  };
+  const key = mat.customProgramCacheKey();
+  mat.customProgramCacheKey = () => `${key}|lightbar`;
+  mat.needsUpdate = true;
 }
 
 const pulse = (t: number, a: number, b: number): number => {
@@ -473,3 +581,131 @@ export async function buildCars(
   );
   return rigs.sort((a, b) => a.bay.id.localeCompare(b.bay.id));
 }
+
+/**
+ * Car rev particles for every car in two instanced draws (only while a rev runs): grey exhaust puffs
+ * drifting back and up, and the Revuelto's flickering orange flame. Camera-facing sprites.
+ */
+export class RevFx {
+  readonly smoke: THREE.InstancedMesh;
+  readonly flame: THREE.InstancedMesh;
+  private alpha: THREE.InstancedBufferAttribute;
+  private m = new THREE.Matrix4();
+  private c = new THREE.Color();
+  private p = new THREE.Vector3();
+  static readonly MAX = 48;
+
+  constructor(private rigs: CarRig[]) {
+    const make = (additive: boolean) => {
+      const geo = new THREE.PlaneGeometry(1, 1);
+      const alpha = new THREE.InstancedBufferAttribute(new Float32Array(RevFx.MAX).fill(0), 1);
+      geo.setAttribute('aAlpha', alpha);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { uMap: { value: radialTexture() } },
+        transparent: true,
+        depthWrite: false,
+        blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+        vertexShader: /* glsl */ `
+          attribute float aAlpha;
+          varying vec2 vUv;
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() {
+            vUv = uv;
+            vColor = instanceColor;
+            vAlpha = aAlpha;
+            vec4 center = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            float scale = length(instanceMatrix[0].xyz);
+            vec4 mv = viewMatrix * center;
+            mv.xy += position.xy * scale;
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: additive
+          ? /* glsl */ `
+          uniform sampler2D uMap;
+          varying vec2 vUv;
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() { gl_FragColor = vec4(vColor * texture2D(uMap, vUv).a * vAlpha, 1.0); }`
+          : /* glsl */ `
+          uniform sampler2D uMap;
+          varying vec2 vUv;
+          varying vec3 vColor;
+          varying float vAlpha;
+          void main() { gl_FragColor = vec4(vColor, texture2D(uMap, vUv).a * vAlpha); }`,
+      });
+      const mesh = new THREE.InstancedMesh(geo, mat, RevFx.MAX);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 9;
+      mesh.visible = false;
+      mesh.count = 0;
+      for (let i = 0; i < RevFx.MAX; i++) mesh.setColorAt(i, new THREE.Color(0, 0, 0));
+      return { mesh, alpha };
+    };
+    const smoke = make(false);
+    const flame = make(true);
+    this.smoke = smoke.mesh;
+    this.smoke.name = 'rev_smoke';
+    this.alpha = smoke.alpha;
+    this.flame = flame.mesh;
+    this.flame.name = 'rev_flame';
+    this.flameAlpha = flame.alpha;
+  }
+
+  private flameAlpha: THREE.InstancedBufferAttribute;
+
+  update(now: number, reduceMotion: boolean): void {
+    let ns = 0;
+    let nf = 0;
+    for (const rig of this.rigs) {
+      const t = rig.revTime(now);
+      if (t < 0 || reduceMotion) continue;
+      rig.root.updateMatrixWorld();
+      const back = new THREE.Vector3(0, 0, -1).transformDirection(rig.root.matrixWorld);
+      rig.exhausts.forEach((ex, e) => {
+        const base = ex.clone().applyMatrix4(rig.root.matrixWorld);
+        // Exhaust puff: six soft grey blobs, staggered, growing as they drift back and up.
+        for (let i = 0; i < 6 && ns < RevFx.MAX; i++) {
+          const age = t - (0.08 + i * 0.05);
+          const life = 1.3;
+          if (age < 0 || age >= life) continue;
+          const k = age / life;
+          const side = Math.sin(i * 2.3 + e * 1.7) * 0.25 * easeOut(k);
+          this.p.copy(base).addScaledVector(back, 0.25 + 1.3 * easeOut(k)).add(new THREE.Vector3(side, 0.1 + 0.45 * easeOut(k), 0));
+          this.m.makeScale(0.3 + 1.1 * easeOut(k), 1, 1).setPosition(this.p);
+          this.smoke.setMatrixAt(ns, this.m);
+          this.smoke.setColorAt(ns, this.c.setRGB(0.5, 0.53, 0.58));
+          this.alpha.setX(ns, 0.34 * Math.pow(1 - k, 1.6) * smooth(age / 0.08));
+          ns++;
+        }
+        // Revuelto: an orange flame flickers at the outlet in two bursts.
+        if (rig.flavor === 'revuelto') {
+          const burst = pulseSoft(t, 0.06, 0.3) + pulseSoft(t, 0.38, 0.62);
+          for (let i = 0; i < 3 && burst > 0.01 && nf < RevFx.MAX; i++) {
+            const flick = 0.6 + 0.4 * Math.abs(Math.sin(now * 53 + i * 2.1));
+            this.p.copy(base).addScaledVector(back, 0.08 + 0.13 * i);
+            this.m.makeScale((0.42 - 0.09 * i) * flick, 1, 1).setPosition(this.p);
+            this.flame.setMatrixAt(nf, this.m);
+            this.flame.setColorAt(nf, this.c.setRGB(1, 0.42 + 0.2 * i, 0.08 + 0.1 * i).multiplyScalar(2.6));
+            this.flameAlpha.setX(nf, burst * flick);
+            nf++;
+          }
+        }
+      });
+    }
+    for (const [mesh, n, a] of [
+      [this.smoke, ns, this.alpha],
+      [this.flame, nf, this.flameAlpha],
+    ] as const) {
+      mesh.count = n;
+      mesh.visible = n > 0;
+      if (n > 0) {
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        a.needsUpdate = true;
+      }
+    }
+  }
+}
+
+const pulseSoft = (t: number, a: number, b: number): number => smooth((t - a) / 0.04) * (1 - smooth((t - (b - 0.06)) / 0.06));

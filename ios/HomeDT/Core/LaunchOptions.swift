@@ -20,6 +20,9 @@ import Foundation
 ///   -loginStep connecting  hold the login connecting step (screenshot)
 ///   -reduceMotion       force the Reduce Motion fallbacks (same reason)
 ///   -reduceTransparency force the Reduce Transparency fallbacks (the simulator has no CLI switch for it)
+///   -egg <name>         once the model shows, give the twin the input that triggers that easter egg
+///                       (party: `shake`; the touch eggs are scripted by MotionScenarios)
+///   -eggDelay <s>       wait this long after the model shows before the -egg input (default 1.5)
 enum LaunchOptions {
     static let arguments = ProcessInfo.processInfo.arguments
     static let demo = arguments.contains("-demo")
@@ -43,6 +46,8 @@ enum LaunchOptions {
     static let loginStep = value(after: "-loginStep")
     static let reduceTransparency = arguments.contains("-reduceTransparency")
     static let reduceMotion = arguments.contains("-reduceMotion")
+    static let egg = value(after: "-egg")
+    static let eggDelay = value(after: "-eggDelay").flatMap(Double.init) ?? 1.5
     #else
     static let demoAuth = false
     static let resetUser = false
@@ -57,6 +62,8 @@ enum LaunchOptions {
     static let loginStep: String? = nil
     static let reduceTransparency = false
     static let reduceMotion = false
+    static let egg: String? = nil
+    static let eggDelay = 1.5
     #endif
 
     private static func value(after flag: String) -> String? {

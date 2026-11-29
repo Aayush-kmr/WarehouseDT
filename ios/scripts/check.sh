@@ -1,5 +1,5 @@
 #!/bin/zsh
-# The Round 2 checks. Exits non-zero if any fails; writes ios/shots/check.log.
+# The Round 2 and 3 checks. Exits non-zero if any fails; writes ios/shots/check.log.
 #   1. clean build-for-testing of the app and both test targets: 0 errors, 0 warnings
 #   2. every unit and UI test passes (RealHubTests skips itself unless run by realhub.sh)
 #   3. no user-facing Swift string literal or .strings entry contains the app name or an em dash
@@ -65,6 +65,25 @@ else
   log "FAIL  accessibility: see AccessibilityTests in build/check-tests.log"
   fail=1
 fi
+
+# Round 3 (bridge 1.3): each proof the brief names, by test
+round3=(
+  "dragSendsInteractiveViewportsThenOneFalse|a sheet drag sends viewport interactive true every frame, then one false"
+  "garageSlidePreviewsUpToFifteenPercentAndClearsOnShortRelease|the garage slide previews 0 to 0.15 and clears on a short release"
+  "hapticStylesMapToFeedback|each haptic style maps to its UIKit feedback"
+  "hapticPlaysCountTimesIntervalApart|haptic count and interval are honored"
+  "tiltStartsAndStopsWithWant|tilt starts and stops with want, stops in the background, 30 per second max"
+  "eggsPreviewsAndPlayNeverCallTheHub|no easter egg, preview or play path calls callService"
+)
+for entry in "${round3[@]}"; do
+  name=${entry%%|*}; what=${entry#*|}
+  if grep -q "Test $name() passed" "$IOS_DIR/build/check-tests.log"; then
+    log "PASS  round 3: $what"
+  else
+    log "FAIL  round 3: $what ($name)"
+    fail=1
+  fi
+done
 
 # 3. Copy: app name or em dash in user-facing strings
 copy=$(python3 - "$IOS_DIR/HomeDT" <<'PY'

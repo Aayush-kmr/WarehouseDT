@@ -17,6 +17,9 @@ struct MainShell: View {
         }
         .tabViewBottomAccessory { GarageAccessory() }
         .tabBarMinimizeBehavior(.never)
+        // Shake for party (design.md 9.6): anywhere in the main UI, never on the sign-in screen.
+        .onReceive(NotificationCenter.default.publisher(for: .deviceShaken)) { _ in model.bridge.sendShake() }
+        .onAppear { UIApplication.shared.applicationSupportsShakeToEdit = false }
     }
 }
 
@@ -38,8 +41,19 @@ struct TabStage: View {
                 TwinSlot(bridge: model.bridge, active: isCurrent)
                     .accessibilityHidden(true)
                 TwinLoadingCover()
+                if isCurrent, LaunchOptions.testMarkers {
+                    // UI tests center pinches and twists on this, so both fingers stay on the model above the sheet.
+                    // It takes no touches: they still reach the web view.
+                    Color.clear
+                        .frame(width: geo.size.width, height: max(1, model.sheetTop - DS.Frame.safeTop))
+                        .offset(y: DS.Frame.safeTop)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel("Model band")
+                        .accessibilityIdentifier("twin.band")
+                }
                 if isCurrent {
-                    PinsLayer(tab: tab, morph: morph, sheetTop: model.sheetTop)
+                    PinsLayer(tab: tab, morph: morph)
                     MoodWaveLayer(size: geo.size)
                 }
                 if model.detent != .full || model.selection != nil, !model.showSettings {
@@ -70,7 +84,9 @@ struct TabStage: View {
                 mode: .fixed(CardHost.height(for: info)),
                 metrics: metrics,
                 onDismiss: { withAnimation(Motion.cardDismiss) { model.closeCard() } },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
+                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
+                grabberHidden: model.bridge.dioramaActive
             ) {
                 CardHeader(info: info, morph: morph)
             } content: {
@@ -84,7 +100,9 @@ struct TabStage: View {
                 mode: .fixed(metrics.fullHeight),
                 metrics: metrics,
                 onDismiss: { withAnimation(Motion.cardDismiss) { model.closeSettings() } },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
+                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
+                grabberHidden: model.bridge.dioramaActive
             ) {
                 SheetHeader(title: "Settings") {
                     IconButton(symbol: "xmark", label: "Close", size: 36) {
@@ -102,7 +120,9 @@ struct TabStage: View {
                 metrics: metrics,
                 scrollRequest: tab == .climate ? ("air", model.airScrollRequest) : nil,
                 onTopBlock: { topBlock = $0 },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
+                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
+                grabberHidden: model.bridge.dioramaActive
             ) {
                 TabSheetTop(tab: tab).tabContentPhase(model.contentPhase, reduceMotion: reduceMotion)
             } content: {
@@ -180,6 +200,14 @@ struct TwinLoadingCover: View {
                     if let reason = model.bridge.shownReason {
                         Text("Twin shown").accessibilityIdentifier("twin.shown").accessibilityValue(reason)
                     }
+                    #if DEBUG
+                    if !model.bridge.eggsSeen.isEmpty {
+                        Text("Twin eggs").accessibilityIdentifier("twin.eggs").accessibilityValue(model.bridge.eggsSeen.joined(separator: ","))
+                    }
+                    if !model.bridge.debugTargets.isEmpty {
+                        Text("Twin targets").accessibilityIdentifier("twin.targets").accessibilityValue(model.bridge.debugTargets)
+                    }
+                    #endif
                 }
                 .font(.system(size: 1)).foregroundStyle(.clear).allowsHitTesting(false)
             }
@@ -196,8 +224,17 @@ struct FloatingButtons: View {
     var body: some View {
         GlassEffectContainer(spacing: 16) {
             VStack(spacing: 8) {
-                IconButton(symbol: "location.fill", label: "Recenter view", variant: .clear) { model.recenter() }
-                    .accessibilityIdentifier("recenter")
+                // Only while the camera is off the tab's default framing (9.3), fading 0.2 s. Glass in a container
+                // ignores opacity, so the button is inserted and removed; its slot stays so 2D/3D doesn't jump.
+                ZStack {
+                    if model.bridge.cameraMoved {
+                        IconButton(symbol: "location.fill", label: "Recenter view", variant: .clear) { model.recenter() }
+                            .accessibilityIdentifier("recenter")
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .animation(.easeInOut(duration: 0.2), value: model.bridge.cameraMoved)
                 IconButton(symbol: model.is2D ? "view.3d" : "view.2d", label: model.is2D ? "Switch to 3D" : "Switch to 2D", variant: .clear) {
                     model.toggle2D()
                 }

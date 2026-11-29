@@ -14,6 +14,8 @@ struct ThermostatDial: View {
     @State private var sendTask: Task<Void, Never>?
     @State private var detentTick = 0
     @State private var edgeTick = 0
+    @GestureState private var touching = false
+    @State private var ended = false
 
     static let range: ClosedRange<Double> = 50...85
     private let size: CGFloat = 260
@@ -55,6 +57,7 @@ struct ThermostatDial: View {
         }
         .sensoryFeedback(Haptics.light, trigger: detentTick)
         .sensoryFeedback(Haptics.rigid, trigger: edgeTick)
+        .dragCancelled(touching, ended: $ended) { model.controlDragging = false }
         .animation(Motion.dim, value: off)
     }
 
@@ -134,6 +137,7 @@ struct ThermostatDial: View {
 
     private var drag: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($touching) { _, state, _ in state = true }
             .onChanged { v in
                 model.controlDragging = true
                 let dx = v.location.x - size / 2, dy = v.location.y - size / 2
@@ -145,7 +149,10 @@ struct ThermostatDial: View {
                 let raw = Self.range.lowerBound + (a - 135) / 270 * (Self.range.upperBound - Self.range.lowerBound)
                 set(raw.rounded())
             }
-            .onEnded { _ in model.controlDragging = false }
+            .onEnded { _ in
+                ended = true
+                model.controlDragging = false
+            }
     }
 
     private func step(_ d: Double) { set(target + d) }
@@ -157,11 +164,18 @@ struct ThermostatDial: View {
             if next == Self.range.lowerBound || next == Self.range.upperBound { edgeTick += 1 } else { detentTick += 1 }
         }
         withAnimation(Motion.dialSnap) { pending = next }
+        // The heater glow follows the target in the model at once; the hub gets it 1 s after the last change.
+        model.preview(info, PreviewAttributes.thermostat(next))
         sendTask?.cancel()
         sendTask = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            try? await session.setTarget(info, next)
+            do {
+                try await session.setTarget(info, next)
+            } catch {
+                model.clearPreview(info)
+                HapticCenter.shared.play(.warning)
+            }
             withAnimation(Motion.crossfade) { pending = nil }
         }
     }

@@ -1,6 +1,6 @@
 {
-  "date": "2026-11-29T00:58:45.442Z",
-  "passed": 43,
+  "date": "2026-11-29T05:19:38.922Z",
+  "passed": 80,
   "failed": 0,
   "framing": {
     "peek": {
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "966 ms"
+      "detail": "1104 ms"
     },
     {
       "name": "no anchors before init",
@@ -216,14 +216,14 @@
       "detail": ""
     },
     {
-      "name": "one-finger drag pans (the camera stops refitting)",
+      "name": "one-finger drag orbits (azimuth and elevation) and the building stays put on screen",
       "ok": true,
-      "detail": ""
+      "detail": "turned -21 degrees, center moved 3.3 pt"
     },
     {
       "name": "zoom stops at 6 m in and the overview distance (or 40 m) out",
       "ok": true,
-      "detail": "6.00 .. 75.70 m"
+      "detail": "6.00 .. 79.14 m"
     },
     {
       "name": "gestures never fight a fly-to",
@@ -242,6 +242,191 @@
     },
     {
       "name": "malformed JSON is logged, not thrown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "want tilt is sent after init (page visible, Reduce Motion off)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "want tilt turns off with Reduce Motion and back on",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "interactive viewport applies within one frame",
+      "ok": true,
+      "detail": "band 62/420"
+    },
+    {
+      "name": "anchors keep up at about 30 per second during a sheet drag",
+      "ok": true,
+      "detail": "28 in 1 s"
+    },
+    {
+      "name": "pull below peek zooms in, never past 1.15x, and settles on release",
+      "ok": true,
+      "detail": "1.139 -> 1.145, settling 1.102"
+    },
+    {
+      "name": "tab glow glides to the man cave (0.9 s) without counting as moved",
+      "ok": true,
+      "detail": "20.6 m"
+    },
+    {
+      "name": "tab moods drifts slowly (12 s loop, up to 8 degrees)",
+      "ok": true,
+      "detail": "-6.3 degrees in 3 s"
+    },
+    {
+      "name": "cameraMoved true when an orbit leaves the tab default",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "orbit has momentum that dies out in about 0.6 s",
+      "ok": true,
+      "detail": "23.7 degrees glide, 0.44 after"
+    },
+    {
+      "name": "no panning: the orbit target never moves during a drag or its momentum",
+      "ok": true,
+      "detail": "0.0e+0 m"
+    },
+    {
+      "name": "double tap on empty floor returns to the tab default (cameraMoved false, light haptic)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "rotation: one light haptic per 90 degrees (120 degree twist)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "parallax moves anchors, never more than 6 pt",
+      "ok": true,
+      "detail": "max 4.76 pt"
+    },
+    {
+      "name": "car rev: three taps start it (egg car_rev, heavy x3 90 ms apart)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "car rev: 3 s cooldown per car",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "car rev: egg ends",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "car rev: the Taycan plays soft x2",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "comfy couch: long press 0.6 s starts it (egg, soft haptic), no tap",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "comfy couch: egg ends",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "party: shake starts it (egg, success haptic) and it ends after the 8 s chase and the rise",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "party: shaking again ends it early",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "pinch zooms toward the building (its center stays within 12 pt)",
+      "ok": true,
+      "detail": "moved 0.0 pt"
+    },
+    {
+      "name": "zoom: rigid haptic once at the outer limit (rubber band)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "diorama: holding past the limit 0.5 s lifts it (egg, light haptic)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "diorama: a tap drops it back (rigid on landing, egg ends, no device tap)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "diorama: pinching back in drops it too",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "preview: brightness follows at once (no 150 ms throttle)",
+      "ok": true,
+      "detail": "level 0.200"
+    },
+    {
+      "name": "preview then state: the real state takes over without a jump",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "preview clear: back to the last real state",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "preview garage: lifts to 15% at most",
+      "ok": true,
+      "detail": "15.0%"
+    },
+    {
+      "name": "preview garage: release short drops back with a small bounce",
+      "ok": true,
+      "detail": "bounce 1.9%"
+    },
+    {
+      "name": "preview garage then state: the real position takes over from 15%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "surroundings are built and stay out of anchors",
+      "ok": true,
+      "detail": "{\"trees\":8,\"bushes\":10,\"hedges\":112,\"drawCalls\":7}"
+    },
+    {
+      "name": "taps on the driveway, trees and street pick nothing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "double tap on the driveway (empty space) returns to the tab default",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "eggs and previews send only haptic, egg, want, cameraMoved, anchors or log (no service intent)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "every egg sent start and end",
       "ok": true,
       "detail": ""
     },

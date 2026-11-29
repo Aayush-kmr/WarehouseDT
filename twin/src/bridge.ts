@@ -1,4 +1,4 @@
-// Implements contracts/bridge-protocol.md version 1.2 (1.1 and 1.2 are additive over v1).
+// Implements contracts/bridge-protocol.md version 1.3 (1.1, 1.2 and 1.3 are additive over v1).
 import type { DeviceFile, HAState, Layout, Vec3 } from './types';
 
 export const BRIDGE_VERSION = 1;
@@ -20,9 +20,16 @@ export type Inbound =
   | { type: 'select'; deviceId: string | null }
   | { type: 'mood'; name: string; color: [number, number, number] }
   | { type: 'layer'; security: boolean }
-  | { type: 'viewport'; insetTop: number; insetBottom: number }
+  | { type: 'viewport'; insetTop: number; insetBottom: number; interactive?: boolean }
   | { type: 'prefs'; reduceMotion: boolean }
-  | { type: 'status'; online: boolean };
+  | { type: 'status'; online: boolean }
+  | { type: 'preview'; deviceId: string; attributes?: Record<string, unknown>; clear?: boolean }
+  | { type: 'tilt'; pitch: number; roll: number }
+  | { type: 'shake' };
+
+export type HapticStyle = 'light' | 'medium' | 'heavy' | 'soft' | 'rigid' | 'success' | 'warning';
+export type EggName = 'car_rev' | 'comfy_couch' | 'party' | 'diorama';
+export const EGGS: EggName[] = ['car_rev', 'comfy_couch', 'party', 'diorama'];
 
 export type Outbound =
   | { type: 'ready'; version: number }
@@ -30,7 +37,11 @@ export type Outbound =
   | { type: 'placed'; deviceId: string; position: Vec3 }
   | { type: 'log'; level: 'debug' | 'info' | 'warn' | 'error'; message: string }
   | { type: 'anchors'; anchors: Record<string, [number, number, boolean]> }
-  | { type: 'shown'; ms: number };
+  | { type: 'shown'; ms: number }
+  | { type: 'haptic'; style: HapticStyle; count?: number; interval?: number }
+  | { type: 'want'; tilt: boolean }
+  | { type: 'egg'; name: EggName; active: boolean }
+  | { type: 'cameraMoved'; moved: boolean };
 
 interface WebkitWindow {
   webkit?: { messageHandlers?: { homedt?: { postMessage(msg: unknown): void } } };

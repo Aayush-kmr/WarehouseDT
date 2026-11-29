@@ -240,4 +240,29 @@ final class ScreenshotTests: XCTestCase {
         App.waitForTwin(app)
         snap("reduce-transparency-devices")
     }
+
+    // MARK: Round 3 (design.md 9)
+
+    /// 9.1: the model on top of each tab at peek, the way the app launches.
+    func testPeek() {
+        let app = App.launch(appDefault: true)
+        App.waitForTwin(app, settle: 3)
+        snap("peek-devices")
+        for (tab, shot) in [("Glow", "peek-glow"), ("Moods", "peek-moods"), ("Climate", "peek-climate")] {
+            App.tab(tab, in: app)
+            App.settle(1.6)
+            snap(shot)
+        }
+    }
+
+    /// 9.3: Recenter shows once the camera has left the default framing.
+    func testRecenterVisible() {
+        let app = App.launch(appDefault: true)
+        App.waitForTwin(app)
+        XCTAssertFalse(App.recenterShown(app), "Recenter showed before the camera moved")
+        App.pan(app, from: CGPoint(x: 40, y: 450), to: CGPoint(x: 240, y: 460))
+        XCTAssertTrue(App.waitFor(timeout: 4) { App.recenterShown(app) }, "Recenter didn't show after an orbit")
+        App.settle(1.5)
+        snap("recenter-visible")
+    }
 }
