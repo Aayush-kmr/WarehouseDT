@@ -1,14 +1,22 @@
 #!/bin/zsh
-# Records the simulator to ios/shots/motion/<name>.mp4, starting when the app launches.
-# If HomeDTUITests/MotionScenarios has test_<name> (dashes become underscores), that test drives the app
-# and the clip runs until it finishes; otherwise the app just launches with -demo.
+# Records the simulator to ios/shots/motion/<name>.mp4.
+# If HomeDTUITests/MotionScenarios has test_<name> (dashes become underscores), that test drives the app;
+# the clip starts when the test prints HOMEDT_RECORD_START (model on screen) and runs until it finishes.
+# Otherwise the app just launches with -demo and the clip starts at launch.
+#   ./scripts/record.sh all       every scenario in MotionScenarios, one clip each
 # [seconds] stops the clip after that many seconds instead (default 8 when there is no scenario).
 # Clips are re-encoded to about 1 pixel per point (440x960 H.264) to keep the repo light; FULL_RES=1 keeps the raw capture.
-#   ./scripts/record.sh launch 8
+#   ./scripts/record.sh sheet-drag
 #   ./scripts/record.sh garage-open
-#   ./scripts/record.sh light-twin-tap
 source "${0:A:h}/sim.sh"
-name=${1:?usage: record.sh <name> [seconds]}
+name=${1:?usage: record.sh <name>|all [seconds]}
+if [[ $name == all ]]; then
+  failed=0
+  for n in $(grep -o 'func test_[a-z_]*' "${0:A:h:h}/HomeDTUITests/MotionScenarios.swift" | sed 's/func test_//; s/_/-/g'); do
+    "$0" "$n" || failed=1
+  done
+  exit $failed
+fi
 seconds=${2:-}
 cd "$IOS_DIR"
 ensure_project
@@ -30,9 +38,10 @@ if $scenario; then
   xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" -derivedDataPath "$DERIVED" \
     test-without-building -only-testing:"HomeDTUITests/MotionScenarios/$test_name" >> "$log" 2>&1 &
   test_pid=$!
-  # Start recording as soon as the scenario launches the app (xcodebuild reinstalls it first).
+  # Start recording when the scenario says the model is on screen (HOMEDT_RECORD_START), so clips skip the cold load.
   for _ in {1..480}; do
-    xcrun simctl spawn "$udid" launchctl list 2>/dev/null | grep -q "UIKitApplication:$BUNDLE_ID\[" && break
+    grep -aq "HOMEDT_RECORD_START" "$log" 2>/dev/null && break
+    kill -0 $test_pid 2>/dev/null || break
     sleep 0.25
   done
 else

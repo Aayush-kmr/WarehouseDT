@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 enum HubStatus: Equatable, Sendable {
     case idle, connecting, connected
@@ -12,17 +13,31 @@ enum HubEvent: Sendable {
     case reset([HAEntityState])
 }
 
+/// One point of a numeric history series.
+struct HistoryPoint: Equatable, Sendable {
+    var date: Date
+    var value: Double
+}
+
 /// Anything that serves Home Assistant entity states and takes service calls:
 /// the live `HAClient`, or `DemoHub` for running with no hub.
 @MainActor
-protocol HomeHub: AnyObject, Observable {
+protocol HomeHub: AnyObject, Observable, Sendable {
     var status: HubStatus { get }
     var states: [String: HAEntityState] { get }
+    /// Round trip of the last websocket ping, in milliseconds.
+    var latencyMs: Int? { get }
     func start()
     func stop()
+    /// Reconnect now instead of waiting for the next backoff step.
+    func retry()
     @discardableResult func addListener(_ fn: @escaping (HubEvent) -> Void) -> UUID
     func removeListener(_ id: UUID)
     func callService(_ domain: String, _ service: String, entityId: String, data: [String: JSONValue]) async throws
+    /// Numeric history of one entity over the last `hours`, oldest first.
+    func history(_ entityId: String, hours: Int) async throws -> [HistoryPoint]
+    /// The latest camera frame.
+    func snapshot(_ entityId: String) async -> UIImage?
 }
 
 extension HomeHub {

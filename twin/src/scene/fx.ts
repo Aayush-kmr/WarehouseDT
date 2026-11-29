@@ -75,19 +75,29 @@ vec3 hsv2rgb(vec3 c) {
   return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
 }`;
 
-/** LED strip pattern: 0 solid, 1 rainbow, 2 pulse, 3 chase. u runs 0..1 along the strip. */
+/** LED strip pattern: 0 solid, 1 rainbow, 2 pulse, 3 chase. u runs 0..1 along the strip. A color
+ * change sweeps from one end (uSweepDir 1 from u = 0, -1 from u = 1) or cross-fades (0). */
 export const STRIP_PATTERN = /* glsl */ `
 uniform float uTime;
 uniform float uLevel;
 uniform float uMode;
 uniform vec3 uColor;
+uniform vec3 uColorPrev;
+uniform float uSweep;
+uniform float uSweepDir;
 ${HSV}
+vec3 baseColor(float u) {
+  float uu = uSweepDir > 0.5 ? u : 1.0 - u;
+  float k = abs(uSweepDir) < 0.5 ? uSweep : clamp((uSweep * 1.2 - uu) / 0.2, 0.0, 1.0);
+  return mix(uColorPrev, uColor, k);
+}
 vec3 stripColor(float u) {
+  vec3 base = baseColor(u);
   vec3 c;
-  if (uMode < 0.5) c = uColor;
+  if (uMode < 0.5) c = base;
   else if (uMode < 1.5) c = hsv2rgb(vec3(fract(u * 0.9 - uTime * 0.22), 0.85, 1.0));
-  else if (uMode < 2.5) c = uColor * (0.25 + 0.75 * (0.5 + 0.5 * sin(uTime * 2.6 - u * 4.0)));
-  else c = uColor * (0.08 + 1.4 * exp(-fract(u * 1.5 - uTime * 0.8) * 9.0));
+  else if (uMode < 2.5) c = base * (0.25 + 0.75 * (0.5 + 0.5 * sin(uTime * 2.6 - u * 4.0)));
+  else c = base * (0.08 + 1.4 * exp(-fract(u * 1.5 - uTime * 0.8) * 9.0));
   return c * uLevel;
 }`;
 
@@ -97,6 +107,9 @@ export function stripUniforms() {
     uLevel: { value: 0 },
     uMode: { value: 0 },
     uColor: { value: new THREE.Color(1, 1, 1) },
+    uColorPrev: { value: new THREE.Color(1, 1, 1) },
+    uSweep: { value: 1 },
+    uSweepDir: { value: 0 },
   };
 }
 
@@ -155,12 +168,12 @@ export function tvScreenMaterial(): THREE.ShaderMaterial {
         float t = uTime * 0.12;
         vec2 p = vUv;
         float n = sin(p.x * 3.0 + t * 2.0) + sin(p.y * 4.0 - t * 1.3) + sin((p.x + p.y) * 2.5 + t);
-        vec3 a = vec3(0.08, 0.16, 0.65);
-        vec3 b = vec3(0.70, 0.18, 0.50);
-        vec3 c = vec3(0.05, 0.55, 0.62);
+        vec3 a = vec3(0.04, 0.10, 0.55);
+        vec3 b = vec3(0.10, 0.32, 0.90);
+        vec3 c = vec3(0.05, 0.22, 0.48);
         vec3 col = mix(mix(a, b, 0.5 + 0.5 * sin(t + p.x * 2.0)), c, 0.5 + 0.5 * sin(n));
-        vec3 off = vec3(0.012, 0.013, 0.016) * (0.6 + 0.4 * p.y);
-        gl_FragColor = vec4(mix(off, col * 0.8, uOn), 1.0);
+        vec3 off = vec3(0.004, 0.004, 0.005);
+        gl_FragColor = vec4(mix(off, col * 0.8 * 2.2, uOn), 1.0);
       }`,
   });
 }
@@ -169,14 +182,15 @@ export function tvScreenMaterial(): THREE.ShaderMaterial {
 export function tvColorAt(t: number, out: THREE.Color): THREE.Color {
   const k = 0.5 + 0.5 * Math.sin(t * 0.12 + 1);
   const m = 0.5 + 0.5 * Math.sin(t * 0.25);
-  const a = new THREE.Color(0.08, 0.16, 0.65).lerp(new THREE.Color(0.7, 0.18, 0.5), k);
-  return out.copy(a).lerp(new THREE.Color(0.05, 0.55, 0.62), m * 0.6);
+  const a = new THREE.Color(0.04, 0.1, 0.55).lerp(new THREE.Color(0.1, 0.32, 0.9), k);
+  return out.copy(a).lerp(new THREE.Color(0.05, 0.22, 0.48), m * 0.6);
 }
 
-/** Expanding floor ring (motion ripple). */
+/** Floor ring for motion: grows from the center over its 1.2 s (uPhase 0..1), once. uStatic holds it
+ * at mid radius and only fades (Reduce Motion). */
 export function rippleMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uPhase: { value: 0 }, uColor: { value: new THREE.Color(0.55, 0.42, 1.0) }, uOn: { value: 0 } },
+    uniforms: { uPhase: { value: 0 }, uColor: { value: new THREE.Color(1, 0.82, 0.4) }, uStatic: { value: 0 } },
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
@@ -187,16 +201,15 @@ export function rippleMaterial(): THREE.ShaderMaterial {
       varying vec2 vUv;
       uniform float uPhase;
       uniform vec3 uColor;
-      uniform float uOn;
+      uniform float uStatic;
       void main() {
         float d = length(vUv - 0.5) * 2.0;
-        float a = 0.0;
-        for (int i = 0; i < 2; i++) {
-          float ph = fract(uPhase + float(i) * 0.5);
-          float r = ph;
-          a += exp(-pow((d - r) / 0.035, 2.0)) * (1.0 - ph) * (1.0 - ph);
-        }
-        gl_FragColor = vec4(uColor * a * uOn * 1.6, 1.0);
+        float ph = clamp(uPhase, 0.0, 1.0);
+        float r = uStatic > 0.5 ? 0.55 : 0.08 + 0.9 * (1.0 - pow(1.0 - ph, 2.0));
+        float fade = uStatic > 0.5 ? sin(ph * 3.14159) : pow(1.0 - ph, 1.3) * smoothstep(0.0, 0.08, ph);
+        float ring = exp(-pow((d - r) / 0.03, 2.0)) + 0.25 * exp(-pow((d - r * 0.82) / 0.05, 2.0));
+        float fill = smoothstep(r, 0.0, d) * 0.06;
+        gl_FragColor = vec4(uColor * (ring * 1.4 + fill) * fade, 1.0);
       }`,
   });
 }
@@ -235,7 +248,8 @@ export function coneMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** Rising haze over the floor (CO). One layer; several stack at different heights. */
+/** Floor haze (CO, design 5.2): one layer of the 0.6 m volume; several stack at different heights.
+ * The noise averages to 1, so uOpacity is the layer's mean opacity. */
 export function hazeMaterial(seed: number): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -268,21 +282,24 @@ export function hazeMaterial(seed: number): THREE.ShaderMaterial {
         vec2 p = vUv * uSize * 0.32 + vec2(uSeed * 7.1, uSeed * 3.3);
         float n = fbm(p + vec2(uTime * 0.08, -uTime * 0.05) + fbm(p * 0.6 - uTime * 0.03));
         vec2 e = min(vUv, 1.0 - vUv);
-        float edge = smoothstep(0.0, 0.06, min(e.x, e.y));
-        float a = uOpacity * edge * smoothstep(0.25, 0.85, n);
-        gl_FragColor = vec4(uColor * (0.6 + 0.6 * n), a);
+        float edge = smoothstep(0.0, 0.04, min(e.x, e.y));
+        float a = uOpacity * edge * clamp(0.35 + 1.4 * (n - 0.03), 0.0, 2.0);
+        gl_FragColor = vec4(uColor, clamp(a, 0.0, 1.0));
       }`,
   });
 }
 
-/** Color wave rolling across the floor (moods). */
+/** Color wave rolling across the floor from the man cave (moods, motion 23). The band blends the
+ * mood's two colors; uFlat > 0 is the Reduce Motion cross-fade (a uniform tint, no wave). */
 export function moodWaveMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
       uOrigin: { value: new THREE.Vector2() },
       uRadius: { value: 0 },
       uFade: { value: 0 },
+      uFlat: { value: 0 },
       uColor: { value: new THREE.Color() },
+      uColor2: { value: new THREE.Color() },
     },
     transparent: true,
     depthWrite: false,
@@ -299,42 +316,22 @@ export function moodWaveMaterial(): THREE.ShaderMaterial {
       uniform vec2 uOrigin;
       uniform float uRadius;
       uniform float uFade;
+      uniform float uFlat;
       uniform vec3 uColor;
+      uniform vec3 uColor2;
       void main() {
         float d = distance(vWorld.xz, uOrigin);
-        float band = exp(-pow((d - uRadius) / 0.9, 2.0));
-        float trail = smoothstep(uRadius + 0.2, uRadius - 5.0, d) * 0.22;
-        gl_FragColor = vec4(uColor * (band * 1.6 + trail) * uFade, 1.0);
+        float band = exp(-pow((d - uRadius) / 1.1, 2.0));
+        float trail = smoothstep(uRadius + 0.3, uRadius - 6.0, d) * 0.25;
+        vec3 col = mix(uColor, uColor2, clamp((uRadius - d) / 3.0, 0.0, 1.0));
+        vec3 wave = col * (band * 1.5 + trail) * uFade;
+        vec3 flatTint = mix(uColor, uColor2, 0.5) * 0.18 * uFlat;
+        gl_FragColor = vec4(wave + flatTint, 1.0);
       }`,
   });
 }
 
-/** Rising heat shimmer: a vertical sheet of wavy warm streaks. */
-export function shimmerMaterial(): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uAmount: { value: 0 } },
-    transparent: true,
-    depthWrite: false,
-    side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
-    vertexShader: /* glsl */ `
-      varying vec2 vUv;
-      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: /* glsl */ `
-      varying vec2 vUv;
-      uniform float uTime;
-      uniform float uAmount;
-      void main() {
-        float x = vUv.x + sin(vUv.y * 9.0 - uTime * 2.2 + vUv.x * 5.0) * 0.05;
-        float s = pow(0.5 + 0.5 * sin(x * 30.0 + sin(vUv.y * 6.0 - uTime * 1.7) * 2.0), 10.0);
-        float fade = smoothstep(0.0, 0.25, vUv.y) * smoothstep(1.0, 0.45, vUv.y)
-                   * smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);
-        gl_FragColor = vec4(vec3(1.0, 0.55, 0.3) * s * fade * uAmount * 0.12, 1.0);
-      }`,
-  });
-}
-
-/** Additive fresnel rim used to highlight a selected device. */
+/** Additive fresnel rim used to highlight a selected device, in the device color. */
 export function rimMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { uAmount: { value: 0 }, uColor: { value: new THREE.Color(0.75, 0.85, 1.0) } },
@@ -355,6 +352,86 @@ export function rimMaterial(): THREE.ShaderMaterial {
       varying float vFres;
       uniform float uAmount;
       uniform vec3 uColor;
-      void main() { gl_FragColor = vec4(uColor * (0.02 + 0.55 * vFres * vFres) * uAmount, 1.0); }`,
+      void main() { gl_FragColor = vec4(uColor * (0.06 + 1.2 * vFres * vFres) * uAmount, 1.0); }`,
+  });
+}
+
+/** Web view size in CSS points, shared by every outline (updated on resize). */
+export const VIEWPORT = { value: new THREE.Vector2(window.innerWidth, window.innerHeight) };
+
+/** Screen-space 2 pt outline (inverted hull) in the device color: the selection rim light. */
+export function outlineMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uAmount: { value: 0 }, uColor: { value: new THREE.Color(1, 1, 1) }, uWidth: { value: 2 }, uViewport: VIEWPORT },
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      uniform float uWidth;
+      uniform vec2 uViewport;
+      void main() {
+        vec4 clip = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec3 nv = normalize(normalMatrix * normal);
+        vec2 dir = (projectionMatrix * vec4(nv, 0.0)).xy;
+        float l = length(dir);
+        if (l > 1e-5) dir /= l;
+        // uWidth in CSS points: NDC per point is 2 / viewport size; gl viewport is in device pixels.
+        vec2 px = 2.0 / uViewport;
+        clip.xy += dir * uWidth * px * clip.w;
+        gl_Position = clip;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uAmount;
+      uniform vec3 uColor;
+      void main() { gl_FragColor = vec4(uColor * 1.6, uAmount); }`,
+  });
+}
+
+/** Glow tab light cone: soft additive volume from a fixture to the floor. */
+export function lightConeMaterial(amount: { value: number }): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uAmount: amount, uColor: { value: new THREE.Color() } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      varying float vFres;
+      varying float vY;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vec3 n = normalize(normalMatrix * normal);
+        vFres = abs(dot(n, normalize(-mv.xyz)));
+        vY = uv.y;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      varying float vFres;
+      varying float vY;
+      uniform float uAmount;
+      uniform vec3 uColor;
+      void main() {
+        float body = pow(vFres, 1.6);
+        float along = mix(0.35, 1.0, vY);
+        gl_FragColor = vec4(uColor * body * along * 0.09 * uAmount, 1.0);
+      }`,
+  });
+}
+
+/** Selected camera's view frustum, 20% white, fading away from the lens. */
+export function frustumMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uAmount: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      attribute float along;
+      varying float vAlong;
+      void main() { vAlong = along; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying float vAlong;
+      uniform float uAmount;
+      void main() { gl_FragColor = vec4(vec3(1.0), 0.2 * (1.0 - 0.55 * vAlong) * uAmount); }`,
   });
 }

@@ -2,6 +2,10 @@ import * as THREE from 'three';
 
 /** Objects (and lights) on this layer show up in the floor reflection. */
 export const REFLECT_LAYER = 3;
+/** Low-poly stand-ins seen only by the reflection (real car bodies stay out of that pass). */
+export const PROXY_REFLECT_LAYER = 4;
+/** Shadow casters: shadow cameras render only this layer (car proxies, couch, props). */
+export const SHADOW_LAYER = 5;
 
 /**
  * Low-resolution planar reflection for the polished concrete floor. The scene is mirrored about
@@ -34,6 +38,7 @@ export class FloorReflection {
     });
     this.uniforms.uReflTex.value = this.target.texture;
     this.virtual.layers.set(REFLECT_LAYER);
+    this.virtual.layers.enable(PROXY_REFLECT_LAYER);
   }
 
   setSize(w: number, h: number): void {

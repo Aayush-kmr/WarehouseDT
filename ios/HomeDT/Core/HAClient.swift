@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 enum HAClientError: LocalizedError {
     case notConnected
@@ -22,6 +23,7 @@ enum HAClientError: LocalizedError {
 final class HAClient: HomeHub {
     private(set) var status: HubStatus = .idle
     private(set) var states: [String: HAEntityState] = [:]
+    private(set) var latencyMs: Int?
 
     /// Supplies a valid (refreshed if needed) token before each connect.
     @ObservationIgnored var tokensProvider: (() async throws -> HATokens)?
@@ -34,6 +36,8 @@ final class HAClient: HomeHub {
     @ObservationIgnored private var listeners: [UUID: (HubEvent) -> Void] = [:]
     @ObservationIgnored private var shouldRun = false
     @ObservationIgnored private var attempt = 0
+    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
+    @ObservationIgnored private var pingTask: Task<Void, Never>?
 
     // MARK: - Lifecycle
 
@@ -45,11 +49,20 @@ final class HAClient: HomeHub {
 
     func stop() {
         shouldRun = false
+        reconnectTask?.cancel()
+        pingTask?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         failPending(HAClientError.notConnected)
         status = .idle
         states = [:]
+    }
+
+    func retry() {
+        guard shouldRun, task == nil else { return }
+        reconnectTask?.cancel()
+        attempt = 0
+        Task { await connect() }
     }
 
     // MARK: - Listening
@@ -124,6 +137,7 @@ final class HAClient: HomeHub {
             status = .connected
             attempt = 0
             Task { await receiveLoop(t) }
+            startPinging(t)
 
             _ = try await call(["type": "subscribe_events", "event_type": "state_changed"])
             let result = try await call(["type": "get_states"])
@@ -158,9 +172,9 @@ final class HAClient: HomeHub {
 
     private func handle(_ msg: HAMessage) {
         switch msg.type {
-        case "result":
+        case "result", "pong":
             guard let id = msg.id, let cont = pending.removeValue(forKey: id) else { return }
-            if msg.success == true {
+            if msg.type == "pong" || msg.success == true {
                 cont.resume(returning: msg.result)
             } else {
                 cont.resume(throwing: HAClientError.failed(msg.error?["message"]?.stringValue ?? "Command failed."))
@@ -208,15 +222,83 @@ final class HAClient: HomeHub {
         for cont in all.values { cont.resume(throwing: error) }
     }
 
+    /// Pings every 10 s for the latency shown in Settings.
+    private func startPinging(_ t: URLSessionWebSocketTask) {
+        pingTask?.cancel()
+        pingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.task === t else { return }
+                let start = Date()
+                do {
+                    _ = try await self.call(["type": "ping"])
+                    self.latencyMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
+                } catch {}
+                try? await Task.sleep(for: .seconds(10))
+            }
+        }
+    }
+
     private func scheduleReconnect() {
         guard shouldRun else { return }
         attempt += 1
         let delay = min(30.0, pow(2.0, Double(attempt)))
-        Task { [weak self] in
+        reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
             await self?.connect()
         }
     }
+}
+
+// MARK: - REST
+
+extension HAClient {
+    private func authorized(_ path: String, query: [URLQueryItem] = []) async throws -> URLRequest {
+        guard let tokensProvider else { throw HAClientError.notConnected }
+        let t = try await tokensProvider()
+        var comps = URLComponents(url: t.baseURL.appending(path: path), resolvingAgainstBaseURL: false)
+        if !query.isEmpty { comps?.queryItems = query }
+        guard let url = comps?.url else { throw HAClientError.failed("Bad hub address.") }
+        var req = URLRequest(url: url)
+        req.setValue("Bearer \(t.accessToken)", forHTTPHeaderField: "Authorization")
+        req.timeoutInterval = 15
+        return req
+    }
+
+    /// GET /api/history/period/<start>: numeric states of one entity, oldest first.
+    func history(_ entityId: String, hours: Int) async throws -> [HistoryPoint] {
+        let start = Date().addingTimeInterval(-Double(hours) * 3600)
+        let req = try await authorized("api/history/period/\(start.ISO8601Format())", query: [
+            URLQueryItem(name: "filter_entity_id", value: entityId),
+            URLQueryItem(name: "minimal_response", value: nil),
+            URLQueryItem(name: "no_attributes", value: nil),
+        ])
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw HAClientError.failed("History unavailable.") }
+        let series = try JSONDecoder().decode([[HistoryRow]].self, from: data).first ?? []
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let plain = ISO8601DateFormatter()
+        return series.compactMap { row in
+            let v = Double(row.state) ?? (row.state == "on" ? 1 : row.state == "off" ? 0 : nil)
+            guard let v, let s = row.lastChanged,
+                  let d = iso.date(from: s) ?? plain.date(from: s) else { return nil }
+            return HistoryPoint(date: d, value: v)
+        }
+    }
+
+    /// GET /api/camera_proxy/<entity>.
+    func snapshot(_ entityId: String) async -> UIImage? {
+        guard let req = try? await authorized("api/camera_proxy/\(entityId)"),
+              let (data, _) = try? await URLSession.shared.data(for: req) else { return nil }
+        return UIImage(data: data)
+    }
+}
+
+private struct HistoryRow: Decodable {
+    let state: String
+    let lastChanged: String?
+    enum CodingKeys: String, CodingKey { case state, lastChanged = "last_changed" }
 }
 
 private struct HAMessage: Decodable {

@@ -1,4 +1,4 @@
-// Shared helpers for shots, record and verify: serve dist/ and drive headless Chrome.
+// Shared helpers for shots, record, test and verify: serve dist/ and drive headless Chrome.
 import { preview } from 'vite';
 import { chromium } from 'playwright';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -10,13 +10,10 @@ export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DIST = join(ROOT, 'dist');
 export const SHOTS_DIR = join(ROOT, 'shots');
 
-export const PRESETS = ['overview', 'man_cave', 'garage', 'parking'];
-export const STATES = ['idle', 'party', 'garage_open', 'co_alert', 'night'];
-/** Frozen clock time per state: late enough that every transition has settled. */
-export const STATE_TIME = { idle: 8, party: 8.6, garage_open: 8, co_alert: 8.45, night: 8 };
-
-/** iPhone 15 Pro: 393x852 points at 3x = 1179x2556 pixels. */
-export const PHONE = { width: 393, height: 852, deviceScaleFactor: 3 };
+/** iPhone 17 Pro: 402 x 874 points at 3x = 1206 x 2622 pixels (design.md target). */
+export const PHONE = { width: 402, height: 874, deviceScaleFactor: 3 };
+/** Sheet detents as web view insets [top, bottom] (design 2.2, brief step 2). */
+export const INSETS = { peek: [62, 266], half: [62, 539], full: [62, 768] };
 
 export async function serveDist() {
   const server = await preview({ root: ROOT, preview: { port: 0, host: '127.0.0.1', strictPort: false }, logLevel: 'error' });
@@ -31,8 +28,12 @@ export async function launch() {
   });
 }
 
-/** Open the twin in shots mode and wait until the model is loaded. */
-export async function openTwin(browser, url, viewport = PHONE, query = 'shots') {
+/**
+ * Open the twin and wait until the model is loaded. `native` installs a fake
+ * window.webkit.messageHandlers.homedt that records outbound messages in window.__out, so the page
+ * behaves exactly as inside the app (waits for init, sends anchors and shown).
+ */
+export async function openTwin(browser, url, viewport = PHONE, { query = 'shots', native = false } = {}) {
   const ctx = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: viewport.deviceScaleFactor ?? 1,
@@ -43,28 +44,70 @@ export async function openTwin(browser, url, viewport = PHONE, query = 'shots') 
   page.on('console', (m) => {
     if (m.type() === 'error' || m.type() === 'warning') errors.push(`${m.type()}: ${m.text()}`);
   });
-  await page.goto(`${url}?${query}&dpr=${viewport.deviceScaleFactor ?? 1}`);
+  if (native) {
+    await page.addInitScript(() => {
+      window.__out = [];
+      window.webkit = { messageHandlers: { homedt: { postMessage: (m) => window.__out.push({ t: performance.now(), ...JSON.parse(JSON.stringify(m)) }) } } };
+    });
+  }
+  const q = [query, `dpr=${viewport.deviceScaleFactor ?? 1}`].filter(Boolean).join('&');
+  await page.goto(`${url}?${q}`);
   await page.waitForFunction(() => window.__twin?.debug, null, { timeout: 30000 });
   await page.evaluate(() => window.__twin.debug.ready);
   return { page, ctx, errors };
 }
 
-/** Put the twin in a state and camera preset with time frozen at `t`. */
-export async function stage(page, state, preset, t) {
+/**
+ * Stage a shot with the clock frozen. `spec`: state, tab, insets (name), preset, select, reduce,
+ * online, actions [{ t, call, args }] run on the twin clock from t = 0 (the scene settles first),
+ * and `at`, the capture time.
+ */
+export async function stage(page, spec) {
   await page.evaluate(
-    ({ state, preset, t }) => {
+    ({ spec, insets }) => {
       const d = window.__twin.debug;
+      const [top, bottom] = insets[spec.insets ?? 'peek'];
       d.pause();
       d.setTime(0);
-      d.setState(state);
-      d.camera(preset, true);
+      d.send({ type: 'prefs', reduceMotion: !!spec.reduce });
+      d.send({ type: 'status', online: true });
+      d.send({ type: 'mood', name: 'none', color: [0, 0, 0] });
+      d.send({ type: 'layer', security: true });
+      d.carLights(0, 0);
+      d.select(null, true);
+      d.setState(spec.state ?? 'idle');
+      d.snapGarage();
+      d.viewport(top, bottom, true);
+      d.tab(spec.tab ?? 'devices', true);
+      d.camera(spec.preset ?? 'overview', true);
+      d.settle();
       d.render();
-      d.setTime(t);
-      d.camera(preset, true);
+      // Let every state transition finish, then run the shot's own actions on a fresh timeline.
+      d.setTime(20);
+      d.settle();
+      d.render();
+      const base = 20;
+      const actions = [...(spec.actions ?? [])].sort((a, b) => a.t - b.t);
+      const end = spec.at ?? 0;
+      let t = 0;
+      const step = 0.1;
+      while (true) {
+        while (actions.length && actions[0].t <= t + 1e-6) {
+          const a = actions.shift();
+          d[a.call](...(a.args ?? []));
+        }
+        if (t >= end - 1e-6) break;
+        const next = Math.min(end, t + step, actions.length ? actions[0].t : Infinity);
+        d.setTime(base + next);
+        d.render();
+        t = next;
+      }
+      d.setTime(base + end);
+      if (spec.settle) d.settle();
       d.render();
       d.render();
     },
-    { state, preset, t },
+    { spec, insets: INSETS },
   );
 }
 

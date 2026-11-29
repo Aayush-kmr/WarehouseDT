@@ -1,7 +1,8 @@
 #!/bin/zsh
 # Runs the screenshot UI tests on the iPhone 17 Pro simulator (iOS 26+) in demo mode and exports
 # each named screenshot to ios/shots/<name>.png. Status bar, appearance and text size are pinned.
-#   ./scripts/shots.sh
+#   ./scripts/shots.sh            every screen
+#   ./scripts/shots.sh testLogin  one ScreenshotTests method
 source "${0:A:h}/sim.sh"
 cd "$IOS_DIR"
 ensure_project
@@ -14,7 +15,7 @@ rm -rf "$result" "$export_dir"
 
 set +e
 xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" -derivedDataPath "$DERIVED" \
-  -resultBundlePath "$result" test -only-testing:HomeDTUITests/ScreenshotTests > "$IOS_DIR/build/shots.log" 2>&1
+  -resultBundlePath "$result" test -only-testing:HomeDTUITests/ScreenshotTests${1:+/$1} > "$IOS_DIR/build/shots.log" 2>&1
 code=$?
 set -e
 grep -E "Test Case .*(passed|failed)|error:" "$IOS_DIR/build/shots.log" | sed 's/^/  /' || true
@@ -24,6 +25,7 @@ mkdir -p shots
 count=0
 # The manifest maps exported files to the attachment names given in the tests.
 while IFS=$'\t' read -r file name; do
+  [[ $name =~ '^[a-z0-9-]+$' ]] || continue # skip Xcode's own failure attachments
   cp "$export_dir/$file" "shots/$name.png"
   echo "  shots/$name.png"
   count=$((count + 1))

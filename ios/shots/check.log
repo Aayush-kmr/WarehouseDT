@@ -1,0 +1,10 @@
+check.sh  2026-11-29T03:53:53Z
+xcode:    Xcode 27.2 Build version 27B52 
+device:   iPhone 17 Pro (iOS-27-2)
+
+PASS  build: clean build-for-testing, 0 errors, 0 warnings
+PASS  tests: 52 passed, 0 failed, 1 skipped (unit, screenshots, motion scenarios, accessibility walk)
+PASS  accessibility: every tab, card and Settings walked, no control without a label
+PASS  copy: no Swift string literal or .strings entry contains the app name or an em dash
+
+RESULT  PASS

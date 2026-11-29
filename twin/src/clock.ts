@@ -42,6 +42,9 @@ export class Clock {
 
 export const clock = new Clock();
 
+export const linear = (t: number): number => clamp01(t);
+export const easeOut = (t: number): number => 1 - Math.pow(1 - clamp01(t), 3);
+export const easeIn = (t: number): number => Math.pow(clamp01(t), 3);
 export const clamp01 = (t: number): number => (t < 0 ? 0 : t > 1 ? 1 : t);
 export const smooth = (t: number): number => {
   t = clamp01(t);
@@ -64,7 +67,10 @@ export class Fade {
   private to: number;
   private t0 = -1e9;
   private dur = 0;
-  constructor(value = 0, private ease: (t: number) => number = smooth) {
+  constructor(
+    value = 0,
+    private ease: (t: number) => number = smooth,
+  ) {
     this.from = value;
     this.to = value;
   }
@@ -75,12 +81,13 @@ export class Fade {
   get target(): number {
     return this.to;
   }
-  set(target: number, duration: number, now = clock.now): void {
+  set(target: number, duration: number, now = clock.now, ease?: (t: number) => number): void {
     if (target === this.to) return;
     this.from = this.value(now);
     this.to = target;
     this.t0 = now;
     this.dur = duration;
+    if (ease) this.ease = ease;
   }
   snap(value: number): void {
     this.from = this.to = value;
@@ -97,19 +104,107 @@ export class ColorFade {
   private to = new THREE.Color(0, 0, 0);
   private t0 = -1e9;
   private dur = 0;
+  private ease: (t: number) => number = smooth;
   private out = new THREE.Color();
   value(now = clock.now): THREE.Color {
-    const k = this.dur <= 0 ? 1 : smooth((now - this.t0) / this.dur);
+    const k = this.dur <= 0 ? 1 : this.ease(clamp01((now - this.t0) / this.dur));
     return this.out.copy(this.from).lerp(this.to, k);
   }
   get target(): THREE.Color {
     return this.to;
   }
-  set(target: THREE.Color, duration: number, now = clock.now): void {
+  set(target: THREE.Color, duration: number, now = clock.now, ease: (t: number) => number = smooth): void {
     if (target.equals(this.to)) return;
     this.from.copy(this.value(now));
     this.to.copy(target);
     this.t0 = now;
     this.dur = duration;
+    this.ease = ease;
+  }
+}
+
+/** CSS cubic-bezier(x1, y1, x2, y2) easing. */
+export function cubicBezier(x1: number, y1: number, x2: number, y2: number): (t: number) => number {
+  const bez = (t: number, a: number, b: number) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+  const dBez = (t: number, a: number, b: number) => 3 * a * (1 - t) * (1 - t) + 6 * (b - a) * t * (1 - t) + 3 * (1 - b) * t * t;
+  return (x: number) => {
+    x = clamp01(x);
+    if (x === 0 || x === 1) return x;
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const err = bez(t, x1, x2) - x;
+      const d = dBez(t, x1, x2);
+      if (Math.abs(err) < 1e-6) break;
+      if (Math.abs(d) < 1e-6) break;
+      t = clamp01(t - err / d);
+    }
+    // Bisection fallback for flat spots.
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30 && Math.abs(bez(t, x1, x2) - x) > 1e-5; i++) {
+      t = (lo + hi) / 2;
+      if (bez(t, x1, x2) < x) lo = t;
+      else hi = t;
+    }
+    return bez(t, y1, y2);
+  };
+}
+
+/** 0.6 s ease-in-out used for tab emphasis and fades (CSS ease-in-out). */
+export const easeInOut = cubicBezier(0.42, 0, 0.58, 1);
+
+/**
+ * SwiftUI-style spring(response, dampingFraction) as a pure function of clock time. Retargeting keeps
+ * position and velocity continuous.
+ */
+export class Spring {
+  private to: number;
+  private x0 = 0; // offset from target at t0
+  private v0 = 0;
+  private t0 = 0;
+  private w = (2 * Math.PI) / 0.6;
+  private z = 0.9;
+  constructor(value = 0) {
+    this.to = value;
+  }
+  get target(): number {
+    return this.to;
+  }
+  private state(now: number): [number, number] {
+    const t = Math.max(0, now - this.t0);
+    const { w, z, x0, v0 } = this;
+    if (x0 === 0 && v0 === 0) return [0, 0];
+    if (z >= 1) {
+      const e = Math.exp(-w * t);
+      const B = v0 + w * x0;
+      return [(x0 + B * t) * e, (B - w * (x0 + B * t)) * e];
+    }
+    const wd = w * Math.sqrt(1 - z * z);
+    const e = Math.exp(-z * w * t);
+    const B = (v0 + z * w * x0) / wd;
+    const c = Math.cos(wd * t);
+    const s = Math.sin(wd * t);
+    const x = e * (x0 * c + B * s);
+    const v = e * (-x0 * wd * s + B * wd * c) - z * w * x;
+    return [x, v];
+  }
+  value(now = clock.now): number {
+    const [x] = this.state(now);
+    return this.to + (Math.abs(x) < 1e-4 ? 0 : x);
+  }
+  set(target: number, response: number, damping: number, now = clock.now): void {
+    if (target === this.to) return;
+    const [x, v] = this.state(now);
+    const cur = this.to + x;
+    this.to = target;
+    this.x0 = cur - target;
+    this.v0 = v;
+    this.t0 = now;
+    this.w = (2 * Math.PI) / response;
+    this.z = damping;
+  }
+  snap(value: number): void {
+    this.to = value;
+    this.x0 = this.v0 = 0;
   }
 }

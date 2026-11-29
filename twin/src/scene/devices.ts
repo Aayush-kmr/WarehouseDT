@@ -2,14 +2,17 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { Device, HAState, Layout } from '../types';
 import { isOn, num, type StateStore } from '../state';
-import { clock, ColorFade, Fade } from '../clock';
+import { clock, ColorFade, easeIn, easeInOut, easeOut, Fade, linear } from '../clock';
 import { P } from './coords';
+import { REFLECT_LAYER } from './reflection';
 import {
   coneMaterial,
+  frustumMaterial,
+  lightConeMaterial,
   lightPool,
+  outlineMaterial,
   rimMaterial,
   rippleMaterial,
-  shimmerMaterial,
   stripMaterial,
   stripPoolMaterial,
   stripUniforms,
@@ -22,13 +25,17 @@ export type AirLevel = 'good' | 'moderate' | 'poor' | 'unknown';
 /** Scene services a device view can use. */
 export interface Env {
   layout: Layout;
-  setGarage(target: number, state: string): void;
+  setGarage(target: number, state: string, hasPosition: boolean): void;
   setHeating(on: boolean): void;
   setAirQuality(level: AirLevel, ppm: number): void;
-  /** Real-time light from the shared budget (max 6, max 2 with shadows); undefined when spent. */
+  /** Real-time light from the shared budget; undefined when spent. */
   allocLight<T extends THREE.Light>(make: () => T, wantsShadow: boolean): T | undefined;
   bloom(obj: THREE.Object3D): void;
   security(): boolean;
+  cameraPosition(): THREE.Vector3;
+  reduceMotion(): boolean;
+  /** Glow tab weight shared by every light cone. */
+  coneAmount: { value: number };
 }
 
 export interface DeviceView {
@@ -36,20 +43,45 @@ export interface DeviceView {
   root: THREE.Object3D;
   /** Entity IDs this view reads (primary first). */
   entities: string[];
+  /** Size framed by a fly-to (meters). */
+  extent: number;
+  /** 1 while selected (fades): the device's own materials skip the selection dim. */
+  self: { value: number };
   update(store: StateStore): void;
   tick(now: number, dt: number): void;
   setSelected(on: boolean): void;
+  /** Device color (design 1.1) for the selection rim. */
+  color(): THREE.Color;
   /** Mood wave: shift to this color once `at` is reached (lights only). */
-  mood?(color: THREE.Color, at: number): void;
+  mood?(color: THREE.Color, at: number, fade: number): void;
+  /** Parking high bays: fixture opacity (they fade with the roof when seen from above). */
+  setFixtureOpacity?(o: number): void;
+  /** Thermostat: how much it is heating (0..1) and the heater area for the shimmer. */
+  heat?: { level(now: number): number; box: THREE.Box3 };
 }
 
 // --- Thresholds (tune once real sensor ranges are known) ---------------------
-// CO in ppm: Kidde alarms escalate from ~30 ppm; 9 ppm is the EPA 8-hour indoor limit.
+// CO in ppm (design 1.1): good under 9, warn 9 to 29, danger 30+.
 export const CO_MODERATE_PPM = 9;
 export const CO_POOR_PPM = 30;
-const LIGHT_FADE_S = 0.6;
 
-const DEFAULT_LIGHT = new THREE.Color(0xffd6a0);
+// Device colors (design 1.1).
+const C = {
+  media: new THREE.Color(0x7c8cff),
+  heat: new THREE.Color(0xff8a3d),
+  idleCool: new THREE.Color(0x6fa8ff),
+  good: new THREE.Color(0x34d399),
+  warn: new THREE.Color(0xffb020),
+  danger: new THREE.Color(0xff4d5e),
+  sensor: new THREE.Color(0x5ee6c8),
+  camera: new THREE.Color(0xc9d1e6),
+  motion: new THREE.Color(0xffd166),
+  garage: new THREE.Color(0x5ac8fa),
+  grey: new THREE.Color(0x8a93a8),
+};
+export const CO_COLORS = { good: C.good, moderate: C.warn, poor: C.danger, unknown: C.good };
+
+const DEFAULT_LIGHT = new THREE.Color(0xffc890);
 
 export function lightColor(s: HAState | undefined): THREE.Color {
   const a = s?.attributes ?? {};
@@ -66,9 +98,10 @@ export function lightColor(s: HAState | undefined): THREE.Color {
   return DEFAULT_LIGHT.clone();
 }
 
+/** 2700 K `lightWarm` to 6500 K `lightCool`, a touch warmer than true white for the cozy look. */
 function kelvinToColor(k: number): THREE.Color {
   const t = THREE.MathUtils.clamp((k - 2200) / (6500 - 2200), 0, 1);
-  return new THREE.Color(0xffa95c).lerp(new THREE.Color(0xe4ecff), t);
+  return new THREE.Color(0xffa04a).lerp(new THREE.Color(0xdce8ff), t);
 }
 
 const brightness = (s: HAState | undefined): number =>
@@ -140,45 +173,80 @@ export function createDeviceView(
   root.position.copy(anchor ?? P(...device.position));
   parent.add(root);
   root.updateMatrixWorld(true);
-  if (fixture) root.attach(fixture);
+  if (fixture) {
+    // Every fixture material becomes the device's own, so selection can exempt it from the dim.
+    fixture.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !Array.isArray(m.material) && o.name !== 'rim' && o.name !== 'outline') m.material = m.material.clone();
+    });
+    root.attach(fixture);
+  }
   root.position.copy(P(...device.position));
   const y = device.position[1];
   const entities = [device.entity_id, ...Object.values(device.related ?? {})];
   const primary = (store: StateStore) => store.get(device.entity_id);
+  const self = { value: 0 };
 
-  // Selection: rim overlays on the fixture meshes plus a soft ring on the floor.
+  // Framed size for fly-tos: the fixture's size, at least 1.2 m so small devices keep some context.
+  let extent = 1.2;
+  if (fixture) {
+    const s = new THREE.Box3().setFromObject(fixture).getSize(new THREE.Vector3());
+    extent = Math.max(1.2, Math.min(7, Math.max(s.x, s.y, s.z)));
+  }
+
+  // Selection: a 2 pt outline (inverted hull) and a fresnel rim in the device color.
   const rimMat = rimMaterial();
+  const outMat = outlineMaterial();
   const sources: THREE.Mesh[] = [];
-  fixture?.traverse((o) => (o as THREE.Mesh).isMesh && o.name !== 'rim' && sources.push(o as THREE.Mesh));
-  const rims = sources.map((src) => {
+  fixture?.traverse((o) => (o as THREE.Mesh).isMesh && o.name !== 'rim' && o.name !== 'outline' && sources.push(o as THREE.Mesh));
+  const overlays = sources.flatMap((src) => {
+    // Glowing faces and flat parts get no hull: it would cover their face.
+    const matName = (src.material as THREE.Material).name;
+    if (/^(tv_screen|led_strip|fixture_lens|status_led|thermostat_display)/.test(matName)) return [];
+    src.geometry.computeBoundingBox();
+    const size = src.geometry.boundingBox!.getSize(new THREE.Vector3()).multiply(src.getWorldScale(new THREE.Vector3()));
+    if (Math.min(size.x, size.y, size.z) < 0.004) return [];
     const r = new THREE.Mesh(src.geometry, rimMat);
     r.name = 'rim';
-    r.visible = false;
     r.renderOrder = 5;
-    src.add(r);
-    return r;
+    const o = new THREE.Mesh(src.geometry, outMat);
+    o.name = 'outline';
+    o.renderOrder = 4;
+    r.visible = o.visible = false;
+    src.add(r, o);
+    return [r, o];
   });
   const selRing = lightPool(1.4, 1.4);
   selRing.position.y = -y + 0.014;
   selRing.visible = false;
   root.add(selRing);
   const selFade = new Fade(0);
+  let colorOf: () => THREE.Color = () => C.grey;
 
-  const base: Pick<DeviceView, 'device' | 'root' | 'entities' | 'setSelected'> = {
+  const base: Pick<DeviceView, 'device' | 'root' | 'entities' | 'setSelected' | 'extent' | 'self' | 'color'> = {
     device,
     root,
     entities,
+    extent,
+    self,
     setSelected(on) {
       selFade.set(on ? 1 : 0, 0.3);
     },
+    color: () => colorOf(),
   };
+  const selColor = new THREE.Color();
   const tickSelect = (now: number) => {
     const s = selFade.value(now);
+    self.value = s;
     const on = s > 0.001;
-    for (const r of rims) r.visible = on;
+    for (const r of overlays) r.visible = on;
     selRing.visible = on;
-    rimMat.uniforms.uAmount.value = s * (0.8 + 0.2 * Math.sin(now * 3));
-    selRing.material.color.setRGB(0.35, 0.45, 0.7).multiplyScalar(s);
+    selColor.copy(colorOf());
+    rimMat.uniforms.uAmount.value = s;
+    rimMat.uniforms.uColor.value.copy(selColor);
+    outMat.uniforms.uAmount.value = s;
+    outMat.uniforms.uColor.value.copy(selColor);
+    selRing.material.color.copy(selColor).multiplyScalar(0.35 * s);
   };
 
   let view: DeviceView;
@@ -186,7 +254,12 @@ export function createDeviceView(
     case 'light':
     case 'switch': {
       const lens = ownMaterial(meshesWith(fixture, 'fixture_lens'));
-      meshesWith(fixture, 'fixture_lens').forEach((m) => env.bloom(m));
+      // Lenses glow (bloom) but stay out of the floor reflection: their hard rectangles read as square
+      // patches on the floor. The soft round pool is the light on the floor.
+      meshesWith(fixture, 'fixture_lens').forEach((m) => {
+        env.bloom(m);
+        m.layers.disable(REFLECT_LAYER);
+      });
       const isManCave = device.zone === 'man_cave';
       const spot = env.allocLight(() => {
         const l = new THREE.SpotLight(0xffffff, 0, 0, isManCave ? 0.85 : 0.8, 0.85, 2);
@@ -208,45 +281,93 @@ export function createDeviceView(
       const poolSize = Math.max(2.5, y * 1.35);
       const pool = lightPool(poolSize, poolSize);
       pool.position.y = -y + 0.012;
-      root.add(pool);
+      // Glow tab light cone: from the fixture to the floor.
+      const coneMat = lightConeMaterial(env.coneAmount);
+      const coneGeo = new THREE.CylinderGeometry(0.16, 0.36 * y, y - 0.1, 40, 1, true);
+      coneGeo.translate(0, -(y - 0.1) / 2 - 0.08, 0);
+      const cone = new THREE.Mesh(coneGeo, coneMat);
+      cone.renderOrder = 6;
+      cone.name = 'light_cone';
+      root.add(pool, cone);
       if (!fixture) {
         const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), new THREE.MeshStandardMaterial({ color: 0x222222 }));
         root.add(bulb);
       }
       root.add(hitbox(0.5));
-      const fade = new ColorFade();
-      let level = 0;
+      // Ceiling high bays over the parking (not the man cave pendant) fade with the roof.
+      const fadeMats: THREE.Material[] = [];
+      if (!isManCave) {
+        fixture?.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && o.name !== 'rim' && o.name !== 'outline' && !Array.isArray(m.material)) fadeMats.push(m.material);
+        });
+      }
+      let fixtureOpacity = 1;
+      const setFixtureOpacity = (o: number) => {
+        if (Math.abs(o - fixtureOpacity) < 1e-3 || !fadeMats.length) return;
+        fixtureOpacity = o;
+        const transparent = o < 0.999;
+        for (const mat of fadeMats) {
+          if (mat.transparent !== transparent) {
+            mat.transparent = transparent;
+            mat.depthWrite = !transparent;
+            mat.needsUpdate = true;
+          }
+          mat.opacity = o;
+          mat.visible = o > 0.01;
+        }
+      };
+      const level = new Fade(0);
+      const color = new ColorFade();
+      let on = false;
       let moodAt = Infinity;
+      let moodFade = 0.35;
       const moodColor = new THREE.Color();
+      const out = new THREE.Color();
+      let current = DEFAULT_LIGHT.clone();
+      colorOf = () => current;
       view = {
         ...base,
+        setFixtureOpacity,
         update(store) {
           const s = primary(store);
-          level = brightness(s);
+          const next = brightness(s);
+          const nowOn = next > 0;
+          // Motion 12: ramp on 0.35 s ease-out, off 0.25 s ease-in. Motion 15: brightness 0.2 s linear.
+          if (nowOn !== on) level.set(next, nowOn ? 0.35 : 0.25, clock.now, nowOn ? easeOut : easeIn);
+          else level.set(next, 0.2, clock.now, linear);
+          on = nowOn;
           moodAt = Infinity;
-          fade.set(lightColor(s).multiplyScalar(level), LIGHT_FADE_S);
+          current = lightColor(s);
+          color.set(current, env.reduceMotion() ? 0.3 : 0.35, clock.now, easeInOut);
         },
-        mood(color, at) {
-          moodColor.copy(color);
+        mood(c, at, fade) {
+          moodColor.copy(c);
           moodAt = at;
+          moodFade = fade;
         },
         tick(now) {
           if (now >= moodAt) {
-            fade.set(moodColor.clone().multiplyScalar(Math.max(level, 0.6)), LIGHT_FADE_S, moodAt);
+            color.set(moodColor, moodFade, moodAt, easeInOut);
+            if (level.target < 0.6) level.set(0.6, moodFade, moodAt, easeInOut);
+            current = moodColor.clone();
             moodAt = Infinity;
           }
-          const c = fade.value(now);
+          out.copy(color.value(now)).multiplyScalar(level.value(now));
           if (lens) {
-            lens.emissive.copy(c);
+            lens.emissive.copy(out);
             lens.emissiveIntensity = 7;
           }
           if (spot) {
-            spot.color.copy(c);
+            spot.color.copy(out);
             // Lights stay in the scene at intensity 0: toggling visibility would recompile shaders.
             spot.intensity = isManCave ? 90 : 230;
           }
-          pool.visible = c.r + c.g + c.b > 0.002;
-          pool.material.color.copy(c).multiplyScalar(spot ? 0.22 : 0.5);
+          const lit = out.r + out.g + out.b > 0.002;
+          pool.visible = lit;
+          pool.material.color.copy(out).multiplyScalar(spot ? 0.22 : 0.5);
+          cone.visible = lit && env.coneAmount.value > 0.001;
+          coneMat.uniforms.uColor.value.copy(out);
           tickSelect(now);
         },
       };
@@ -274,40 +395,73 @@ export function createDeviceView(
         glow.position.set(0, -y + 0.12, 0);
         root.add(glow);
       }
-      const color = new ColorFade();
+      // UV.x of the LED mesh and the pool runs along +axis in layout terms (x, or z toward the back).
+      const axis = device.axis === 'x' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, -1);
       const lvl = new Fade(0);
+      const sweep = new Fade(1, easeInOut);
       const tmp = new THREE.Color();
+      let current = new THREE.Color(1, 1, 1);
       let mode = 0;
       let moodAt = Infinity;
+      let moodFade = 0.35;
       const moodColor = new THREE.Color();
+      let first = true;
+      colorOf = () => current;
+      /** Motion 17: the new color travels from the end nearest the camera (0.3 s cross-fade with Reduce Motion). */
+      const sweepTo = (c: THREE.Color, at: number, dur?: number) => {
+        if (c.equals(u.uColor.value) && sweep.done(at)) return;
+        u.uColorPrev.value.copy(currentStripColor(u, sweep.value(at)));
+        u.uColor.value.copy(c);
+        const reduce = env.reduceMotion();
+        if (reduce || dur !== undefined) u.uSweepDir.value = 0;
+        else {
+          const w = root.getWorldPosition(new THREE.Vector3());
+          const cam = env.cameraPosition();
+          const a = w.clone().addScaledVector(axis, -len / 2).distanceTo(cam);
+          const b = w.clone().addScaledVector(axis, len / 2).distanceTo(cam);
+          u.uSweepDir.value = a <= b ? 1 : -1;
+        }
+        sweep.snap(0);
+        sweep.set(1, dur ?? (reduce ? 0.3 : 0.6), at, easeInOut);
+      };
       view = {
         ...base,
         update(store) {
           const s = primary(store);
           mode = isOn(s) ? stripMode(s?.attributes['effect']) : 0;
           moodAt = Infinity;
-          color.set(lightColor(s), LIGHT_FADE_S);
-          lvl.set(brightness(s), LIGHT_FADE_S);
+          current = lightColor(s);
+          if (first) {
+            u.uColor.value.copy(current);
+            u.uColorPrev.value.copy(current);
+            first = false;
+          } else sweepTo(current, clock.now);
+          const next = brightness(s);
+          const wasOn = lvl.target > 0;
+          if (wasOn !== next > 0) lvl.set(next, next > 0 ? 0.35 : 0.25, clock.now, next > 0 ? easeOut : easeIn);
+          else lvl.set(next, 0.2, clock.now, linear);
         },
-        mood(c, at) {
+        mood(c, at, fade) {
           moodColor.copy(c);
           moodAt = at;
+          moodFade = fade;
         },
         tick(now) {
           if (now >= moodAt) {
-            color.set(moodColor, LIGHT_FADE_S, moodAt);
+            sweepTo(moodColor, moodAt, moodFade);
+            current = moodColor.clone();
             mode = 0;
-            if (lvl.target < 0.5) lvl.set(0.7, LIGHT_FADE_S, moodAt);
+            if (lvl.target < 0.5) lvl.set(0.7, moodFade, moodAt, easeInOut);
             moodAt = Infinity;
           }
           u.uTime.value = now;
           u.uMode.value = mode;
-          u.uColor.value.copy(color.value(now));
+          u.uSweep.value = sweep.value(now);
           u.uLevel.value = lvl.value(now);
           pool.visible = u.uLevel.value > 0.001;
           if (glow) {
             if (mode === 1) tmp.setHSL((((0.45 - now * 0.22) % 1) + 1) % 1, 0.85, 0.5);
-            else tmp.copy(u.uColor.value);
+            else tmp.copy(currentStripColor(u, u.uSweep.value));
             glow.color.copy(tmp);
             glow.intensity = u.uLevel.value * (mode === 2 ? 0.6 + 0.4 * Math.sin(now * 2.6) : 1) * 3.5;
           }
@@ -319,6 +473,9 @@ export function createDeviceView(
     case 'garage_door': {
       root.add(hitbox(1.2));
       let lastState = '';
+      let moving = false;
+      let open = false;
+      colorOf = () => (moving ? C.warn : open ? C.good : C.garage);
       view = {
         ...base,
         update(store) {
@@ -329,7 +486,9 @@ export function createDeviceView(
           if (typeof pos === 'number') target = pos / 100;
           else if (s.state === 'open' || s.state === 'opening') target = 1;
           else target = 0;
-          env.setGarage(target, s.state !== lastState ? s.state : '');
+          moving = s.state === 'opening' || s.state === 'closing';
+          open = s.state === 'open';
+          env.setGarage(target, s.state !== lastState ? s.state : '', typeof pos === 'number');
           lastState = s.state;
         },
         tick: (now) => tickSelect(now),
@@ -357,10 +516,12 @@ export function createDeviceView(
       root.add(pool, hitbox(0.6));
       const on = new Fade(0);
       const tmp = new THREE.Color();
+      colorOf = () => C.media;
       view = {
         ...base,
         update(store) {
-          on.set(isOn(primary(store)) ? 1 : 0, 0.8);
+          const o = isOn(primary(store));
+          on.set(o ? 1 : 0, o ? 0.35 : 0.25, clock.now, o ? easeOut : easeIn);
         },
         tick(now) {
           const k = on.value(now);
@@ -369,39 +530,30 @@ export function createDeviceView(
           tvColorAt(now, tmp);
           if (area) {
             area.color.copy(tmp);
-            area.intensity = k * 6;
+            area.intensity = k * 5;
           }
           pool.visible = k > 0.001;
-          pool.material.color.copy(tmp).multiplyScalar(k * 0.22);
+          pool.material.color.copy(tmp).multiplyScalar(k * 0.2);
           tickSelect(now);
         },
       };
       break;
     }
     case 'soundbar': {
+      // Design 5.3: a subtle 1 pt emissive line on the bar when on; nothing else.
       const led = ownMaterial(meshesWith(fixture, 'status_led'));
       meshesWith(fixture, 'status_led').forEach((m) => env.bloom(m));
-      const facing = new THREE.Vector3(device.facing?.[0] ?? 1, 0, -(device.facing?.[1] ?? 0)).normalize();
-      const pool = lightPool(1.6, 1.6);
-      pool.position.copy(facing.clone().multiplyScalar(0.7));
-      pool.position.y = -y + 0.016;
-      root.add(pool, hitbox(0.35));
-      let on = false;
-      let volume = 0.3;
+      root.add(hitbox(0.35));
+      const on = new Fade(0);
+      colorOf = () => C.media;
       view = {
         ...base,
         update(store) {
-          const s = primary(store);
-          on = isOn(s);
-          volume = THREE.MathUtils.clamp(num(s?.attributes['volume_level'], 0.3), 0, 1);
+          const o = isOn(primary(store));
+          on.set(o ? 1 : 0, o ? 0.35 : 0.25, clock.now, o ? easeOut : easeIn);
         },
         tick(now) {
-          const beat = on ? Math.pow(0.5 + 0.5 * Math.sin(now * Math.PI * 2 * 1.9), 4) * (0.3 + volume) : 0;
-          if (led) {
-            led.emissive.setRGB(0.55, 0.7, 1).multiplyScalar(on ? 0.6 + 2.5 * beat : 0);
-          }
-          pool.visible = on;
-          pool.material.color.setRGB(0.35, 0.45, 1).multiplyScalar(0.05 + 0.12 * beat);
+          if (led) led.emissive.setRGB(0.62, 0.7, 1).multiplyScalar(1.6 * on.value(now));
           tickSelect(now);
         },
       };
@@ -412,28 +564,32 @@ export function createDeviceView(
       meshesWith(fixture, 'thermostat_display').forEach((m) => env.bloom(m));
       const lbl = valueLabel();
       lbl.obj.position.y = 0.3;
-      // Heat shimmer: vertical sheets in front of the wall near the floor, plus a warm pool.
+      // The heater area: the wall below and around the thermostat. Faint warm glow on every tab; the
+      // shimmer (screen-space, Climate tab only) is drawn by the renderer over this box.
       const n = wallNormal(device, env.layout);
-      const shimmer = shimmerMaterial();
-      const sheets = new THREE.Group();
-      for (let i = 0; i < 3; i++) {
-        const s = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.0), shimmer);
-        s.position.copy(n.clone().multiplyScalar(0.5 + i * 0.45));
-        s.position.y = -y + 1.0;
-        s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-        s.renderOrder = 3;
-        sheets.add(s);
-      }
       const warm = lightPool(4.5, 4.5);
       warm.position.copy(n.clone().multiplyScalar(1.4));
       warm.position.y = -y + 0.015;
-      root.add(sheets, warm, lbl.obj, hitbox(0.3));
+      const wallGlow = lightPool(3.2, 2.4);
+      wallGlow.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      wallGlow.position.copy(n.clone().multiplyScalar(0.06));
+      wallGlow.position.y = -y + 0.9;
+      root.add(warm, wallGlow, lbl.obj, hitbox(0.3));
       const heat = new Fade(0);
+      let heating = false;
+      colorOf = () => (heating ? C.heat : C.idleCool);
+      const worldPos = P(...device.position);
+      const side = new THREE.Vector3(0, 1, 0).cross(n).normalize();
+      const box = new THREE.Box3().setFromPoints([
+        worldPos.clone().addScaledVector(side, -1.3).setY(0.05),
+        worldPos.clone().addScaledVector(side, 1.3).addScaledVector(n, 1.2).setY(2.4),
+      ]);
       view = {
         ...base,
+        heat: { level: (now) => heat.value(now), box },
         update(store) {
           const s = primary(store);
-          const heating = s?.attributes['hvac_action'] === 'heating';
+          heating = s?.attributes['hvac_action'] === 'heating';
           heat.set(heating ? 1 : 0, 1.0);
           env.setHeating(heating);
           const cur = s?.attributes['current_temperature'];
@@ -443,10 +599,10 @@ export function createDeviceView(
         tick(now) {
           const h = heat.value(now);
           if (disp) disp.emissive.setRGB(1, 0.42, 0.12).multiplyScalar(0.4 + 2.2 * h).lerp(new THREE.Color(0.25, 0.35, 0.4), 1 - h);
-          sheets.visible = warm.visible = h > 0.001;
-          shimmer.uniforms.uTime.value = now;
-          shimmer.uniforms.uAmount.value = h;
-          warm.material.color.setRGB(1, 0.38, 0.1).multiplyScalar(0.16 * h * (0.9 + 0.1 * Math.sin(now * 1.3)));
+          warm.visible = wallGlow.visible = h > 0.001;
+          const flicker = env.reduceMotion() ? 1 : 0.9 + 0.1 * Math.sin(now * 1.3);
+          warm.material.color.setRGB(1, 0.38, 0.1).multiplyScalar(0.16 * h * flicker);
+          wallGlow.material.color.setRGB(1, 0.42, 0.14).multiplyScalar(0.12 * h * flicker);
           tickSelect(now);
         },
       };
@@ -459,19 +615,21 @@ export function createDeviceView(
       lbl.obj.position.y = 0.35;
       root.add(lbl.obj, hitbox(0.35));
       const ledColor = new THREE.Color(0.2, 1, 0.5);
+      let level: AirLevel = 'unknown';
+      colorOf = () => CO_COLORS[level];
       view = {
         ...base,
         update(store) {
           const co = store.get(device.entity_id);
           const ppm = co ? num(co.state, NaN) : NaN;
-          let level: AirLevel = 'unknown';
+          level = 'unknown';
           if (Number.isFinite(ppm)) level = ppm >= CO_POOR_PPM ? 'poor' : ppm >= CO_MODERATE_PPM ? 'moderate' : 'good';
-          ledColor.set(level === 'poor' ? 0xff2a1a : level === 'moderate' ? 0xffa010 : level === 'good' ? 0x30e080 : 0x777777);
+          ledColor.copy(level === 'unknown' ? C.grey : CO_COLORS[level]);
           env.setAirQuality(level, ppm);
           lbl.set(Number.isFinite(ppm) ? `CO ${Math.round(ppm)} ppm` : 'Air');
         },
         tick(now) {
-          if (led) led.emissive.copy(ledColor).multiplyScalar(3 * (0.75 + 0.25 * Math.sin(now * 2)));
+          if (led) led.emissive.copy(ledColor).multiplyScalar(3 * (env.reduceMotion() ? 0.9 : 0.75 + 0.25 * Math.sin(now * 2)));
           tickSelect(now);
         },
       };
@@ -483,6 +641,7 @@ export function createDeviceView(
       lbl.obj.position.y = 0.2;
       root.add(lbl.obj, hitbox(0.25));
       if (disp) disp.emissive.setRGB(0.25, 0.35, 0.4);
+      colorOf = () => C.sensor;
       view = {
         ...base,
         update(store) {
@@ -505,6 +664,7 @@ export function createDeviceView(
       const dir = new THREE.Vector3(f[0], 0, -f[1]).normalize();
       dir.y = -0.75;
       dir.normalize();
+      // Security layer: a faint scanning cone.
       const h = 4.2;
       const geo = new THREE.ConeGeometry(Math.tan(0.36) * h, h, 40, 1, true);
       geo.translate(0, -h / 2, 0);
@@ -514,10 +674,16 @@ export function createDeviceView(
       const aim = new THREE.Group();
       const baseQ = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
       aim.add(cone);
-      root.add(aim, hitbox(0.35));
+      // Selected: the camera's view frustum (about 110 by 65 degrees), 20% white.
+      const frustum = new THREE.Mesh(frustumGeometry(Math.tan((110 * Math.PI) / 360), Math.tan((65 * Math.PI) / 360), 5.5), frustumMaterial());
+      frustum.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
+      frustum.renderOrder = 6;
+      frustum.visible = false;
+      root.add(aim, frustum, hitbox(0.35));
       let available = true;
       const yaw = new THREE.Quaternion();
       const upAxis = new THREE.Vector3(0, 1, 0);
+      colorOf = () => C.camera;
       view = {
         ...base,
         update(store) {
@@ -525,10 +691,13 @@ export function createDeviceView(
           available = !!s && s.state !== 'unavailable';
         },
         tick(now) {
-          yaw.setFromAxisAngle(upAxis, Math.sin(now * 0.45) * 0.07);
+          const sel = selFade.value(now);
+          yaw.setFromAxisAngle(upAxis, env.reduceMotion() ? 0 : Math.sin(now * 0.45) * 0.07);
           aim.quaternion.copy(yaw).multiply(baseQ);
-          aim.visible = available && env.security();
-          mat.uniforms.uTime.value = now;
+          aim.visible = available && env.security() && sel < 0.5;
+          frustum.visible = sel > 0.001;
+          (frustum.material as THREE.ShaderMaterial).uniforms.uAmount.value = sel;
+          mat.uniforms.uTime.value = env.reduceMotion() ? 0 : now;
           if (led) led.emissive.setRGB(1, 0.08, 0.05).multiplyScalar(available ? 1.2 + 0.8 * Math.sin(now * 1.5) : 0);
           tickSelect(now);
         },
@@ -539,29 +708,33 @@ export function createDeviceView(
     case 'contact_sensor': {
       const led = ownMaterial(meshesWith(fixture, 'status_led'));
       meshesWith(fixture, 'status_led').forEach((m) => env.bloom(m));
+      // Design 5.3: a ring in #FFD166 at the parking area, 1.2 s, once per detection.
       const n = wallNormal(device, env.layout);
       const mat = rippleMaterial();
-      const ring = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 3.6), mat);
+      mat.uniforms.uColor.value.copy(C.motion);
+      const ring = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), mat);
       ring.rotation.x = -Math.PI / 2;
-      ring.position.copy(n.clone().multiplyScalar(0.9));
+      ring.position.copy(n.clone().multiplyScalar(3.2));
       ring.position.y = -y + 0.02;
       ring.renderOrder = 3;
+      ring.visible = false;
       root.add(ring, hitbox(0.3));
-      const on = new Fade(0);
-      let since = 0;
+      let since = -1e9;
+      let active = false;
+      colorOf = () => C.motion;
       view = {
         ...base,
         update(store) {
-          const active = primary(store)?.state === 'on';
-          if (active && on.target === 0) since = clock.now;
-          on.set(active ? 1 : 0, 0.4);
+          const now = primary(store)?.state === 'on';
+          if (now && !active) since = clock.now;
+          active = now;
         },
         tick(now) {
-          const k = on.value(now);
-          ring.visible = k > 0.001 && (env.security() || device.kind === 'motion_sensor');
-          mat.uniforms.uPhase.value = ((now - since) / 1.5) % 1;
-          mat.uniforms.uOn.value = k;
-          if (led) led.emissive.setRGB(0.4, 0.3, 1).multiplyScalar(0.3 + 2.5 * k);
+          const t = (now - since) / 1.2;
+          ring.visible = t >= 0 && t < 1;
+          mat.uniforms.uPhase.value = t;
+          mat.uniforms.uStatic.value = env.reduceMotion() ? 1 : 0;
+          if (led) led.emissive.setRGB(1, 0.82, 0.4).multiplyScalar(active ? 2.2 : 0.3);
           tickSelect(now);
         },
       };
@@ -575,4 +748,34 @@ export function createDeviceView(
   }
   root.traverse((o) => (o.userData.deviceId = device.id));
   return view;
+}
+
+/** The strip's average color during a sweep (for its floor light). */
+function currentStripColor(u: ReturnType<typeof stripUniforms>, k: number): THREE.Color {
+  return u.uColorPrev.value.clone().lerp(u.uColor.value, k);
+}
+
+/** Open pyramid from the apex at the origin along -z, with an `along` attribute (0 apex, 1 far). */
+function frustumGeometry(tanH: number, tanV: number, len: number): THREE.BufferGeometry {
+  const x = tanH * len;
+  const y = tanV * len;
+  const far = [
+    [-x, -y, -len],
+    [x, -y, -len],
+    [x, y, -len],
+    [-x, y, -len],
+  ];
+  const pos: number[] = [];
+  const along: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = far[i];
+    const b = far[(i + 1) % 4];
+    pos.push(0, 0, 0, ...a, ...b);
+    along.push(0, 1, 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('along', new THREE.Float32BufferAttribute(along, 1));
+  g.computeVertexNormals();
+  return g;
 }

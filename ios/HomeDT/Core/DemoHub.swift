@@ -10,6 +10,7 @@ import UIKit
 final class DemoHub: HomeHub {
     private(set) var status: HubStatus = .idle
     private(set) var states: [String: HAEntityState] = [:]
+    private(set) var latencyMs: Int? = 12
 
     /// Seconds the garage takes from closed to open.
     static let garageTravel: Double = 6
@@ -24,6 +25,9 @@ final class DemoHub: HomeHub {
     @ObservationIgnored private var listeners: [UUID: (HubEvent) -> Void] = [:]
     @ObservationIgnored private var timeline: Task<Void, Never>?
     @ObservationIgnored private var coverMoves: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var scripts: [Task<Void, Never>] = []
+    /// Holds CO at a scenario value instead of the timeline drift.
+    @ObservationIgnored private var coOverride: Int?
     /// Demo seconds since `start()`. The timeline is a pure function of this, so runs are repeatable.
     @ObservationIgnored private(set) var elapsed = 0
 
@@ -57,6 +61,8 @@ final class DemoHub: HomeHub {
     }
 
     func stop() {
+        scripts.forEach { $0.cancel() }
+        scripts = []
         timeline?.cancel()
         timeline = nil
         coverMoves.values.forEach { $0.cancel() }
@@ -75,6 +81,23 @@ final class DemoHub: HomeHub {
     func removeListener(_ id: UUID) {
         listeners.removeValue(forKey: id)
     }
+
+    func retry() {
+        guard status != .connected, !states.isEmpty else { return }
+        status = .connecting
+        run(after: 1.2) { $0.status = .connected }
+    }
+
+    /// A drop in the connection: states are kept as last known, as with the live hub.
+    func setOffline(_ offline: Bool) {
+        status = offline ? .failed("Hub offline") : .connected
+    }
+
+    func history(_ entityId: String, hours: Int) async throws -> [HistoryPoint] {
+        Self.series(for: entityId, current: states[entityId].flatMap { Double($0.state) }, hours: hours, now: AppClock.now)
+    }
+
+    func snapshot(_ entityId: String) async -> UIImage? { cameraSnapshot(entityId) }
 
     func callService(_ domain: String, _ service: String, entityId: String, data: [String: JSONValue]) async throws {
         guard status == .connected else { throw HAClientError.notConnected }
@@ -109,7 +132,7 @@ final class DemoHub: HomeHub {
                 if s.state != next { update(id, state: next) }
 
             case "air_quality":
-                let co = Self.coLevel(at: t)
+                let co = coOverride ?? Self.coLevel(at: t)
                 if s.state != String(co) { update(id, state: String(co)) }
                 if let co2 = d.related?["co2"], t % 5 == 0 {
                     update(co2, state: String(Int((610 + 35 * sin(Double(t) / 40)).rounded())))
@@ -265,7 +288,7 @@ final class DemoHub: HomeHub {
             entityId: id,
             state: state ?? s.state,
             attributes: s.attributes.merging(attributes) { _, b in b },
-            lastChanged: state != nil && state != s.state ? Date.now.ISO8601Format() : s.lastChanged
+            lastChanged: state != nil && state != s.state ? AppClock.now.ISO8601Format() : s.lastChanged
         )
         guard next != s else { return }
         states[id] = next
@@ -277,11 +300,11 @@ final class DemoHub: HomeHub {
     }
 
     static func initialStates(for devices: [Device]) -> [HAEntityState] {
-        let now = Date.now.ISO8601Format()
-        func st(_ id: String, _ name: String, _ state: String, _ attrs: [String: JSONValue] = [:]) -> HAEntityState {
+        let now = AppClock.now
+        func st(_ id: String, _ name: String, _ state: String, _ attrs: [String: JSONValue] = [:], minutesAgo: Double = 0) -> HAEntityState {
             var a = attrs
             a["friendly_name"] = .string(name)
-            return HAEntityState(entityId: id, state: state, attributes: a, lastChanged: now)
+            return HAEntityState(entityId: id, state: state, attributes: a, lastChanged: now.addingTimeInterval(-minutesAgo * 60).ISO8601Format())
         }
         var out: [HAEntityState] = []
         for d in devices {
@@ -294,6 +317,8 @@ final class DemoHub: HomeHub {
                     "color_mode": "color_temp",
                     "color_temp_kelvin": 3000,
                     "supported_color_modes": ["color_temp"],
+                    "min_color_temp_kelvin": 2700,
+                    "max_color_temp_kelvin": 6500,
                 ]))
             case "light_strip":
                 out.append(st(e, d.name, "on", [
@@ -307,7 +332,7 @@ final class DemoHub: HomeHub {
             case "switch":
                 out.append(st(e, d.name, "off"))
             case "garage_door":
-                out.append(st(e, d.name, "closed", ["current_position": 0, "device_class": "garage"]))
+                out.append(st(e, d.name, "closed", ["current_position": 0, "device_class": "garage"], minutesAgo: 2))
             case "tv":
                 out.append(st(e, d.name, "playing", [
                     "media_title": "Monday Night Football",
@@ -344,7 +369,7 @@ final class DemoHub: HomeHub {
             case "camera":
                 out.append(st(e, d.name, "idle", ["brand": "Demo"]))
             case "motion_sensor":
-                out.append(st(e, d.name, "off", ["device_class": "motion"]))
+                out.append(st(e, d.name, "off", ["device_class": "motion"], minutesAgo: 12))
             case "contact_sensor":
                 out.append(st(e, d.name, "off", ["device_class": "door"]))
             default:
@@ -353,6 +378,89 @@ final class DemoHub: HomeHub {
         }
         out.append(st(awayModeEntity, "Away mode", "off"))
         return out
+    }
+
+    // MARK: - Scenarios
+
+    /// Puts the hub into a known state for screenshots and recordings (`-scenario <name>`).
+    func apply(_ scenario: DemoScenario) {
+        let byKind = { (kind: String) in self.devices.filter { $0.kind == kind }.map(\.entityId) }
+        let co = byKind("air_quality").first
+        let garage = byKind("garage_door").first
+        let lights = byKind("light") + byKind("light_strip")
+        let media = byKind("tv") + byKind("soundbar")
+        switch scenario {
+        case .coElevated:
+            coOverride = 14
+            if let co { update(co, state: "14") }
+        case .coDanger:
+            coOverride = 42
+            if let co { update(co, state: "42") }
+        case .offline:
+            setOffline(true)
+        case .reconnecting:
+            status = .connecting
+        case .garageOpening:
+            if let garage { update(garage, state: "opening", attributes: ["current_position": 42]) }
+        case .garageOpen:
+            if let garage { update(garage, state: "open", attributes: ["current_position": 100]) }
+        case .garageUnavailable:
+            if let garage { update(garage, state: "unavailable") }
+        case .allOn:
+            for id in lights { update(id, state: "on", attributes: ["brightness": 230]) }
+            for id in media { update(id, state: "on") }
+        case .allOff:
+            for id in lights + media { update(id, state: "off") }
+        case .moodMovie:
+            break // the app runs the Movie mood itself (moods live in the app)
+        case .coRise:
+            guard let co else { return }
+            coOverride = 2
+            update(co, state: "2")
+            for (t, v) in [(2.0, 6), (3.5, 14), (6.5, 22), (8.0, 42), (12.0, 12), (15.0, 3)] {
+                run(after: t) { hub in
+                    hub.coOverride = v
+                    hub.update(co, state: String(v))
+                }
+            }
+        case .offlineReconnect:
+            run(after: 2) { $0.setOffline(true) }
+            run(after: 7) { $0.status = .connecting }
+            run(after: 9) { $0.status = .connected }
+        }
+    }
+
+    private func run(after seconds: Double, _ body: @escaping @MainActor (DemoHub) -> Void) {
+        scripts.append(Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled else { return }
+            body(self)
+        })
+    }
+
+    /// A believable 24 h series ending at the current value: a daily curve plus small deterministic ripples.
+    static func series(for entityId: String, current: Double?, hours: Int, now: Date) -> [HistoryPoint] {
+        let steps = hours * 4
+        if entityId.contains("motion") {
+            // Motion: short detections scattered through the day.
+            return (0...steps).map { i in
+                HistoryPoint(date: now.addingTimeInterval(-Double(steps - i) * 900), value: [7, 19, 23, 41, 52, 66, 71, 80, 88].contains(i) ? 1 : 0)
+            }
+        }
+        let isHumidity = entityId.contains("humidity")
+        let end = current ?? (isHumidity ? 41 : 70.2)
+        let amplitude = isHumidity ? 4.0 : 3.0
+        func shape(_ i: Int) -> Double {
+            let x = Double(i) / Double(steps)
+            return amplitude * sin(x * 2 * .pi - 1.2) + 0.6 * sin(Double(i) * 0.9) + 0.3 * cos(Double(i) * 2.3)
+        }
+        let offset = end - shape(steps)
+        return (0...steps).map { i in
+            HistoryPoint(
+                date: now.addingTimeInterval(-Double(steps - i) * 900),
+                value: ((offset + shape(i)) * 10).rounded() / 10
+            )
+        }
     }
 
     // MARK: - Camera

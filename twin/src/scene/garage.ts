@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { Layout } from '../types';
-import { clock, smoother } from '../clock';
+import { clock, linear, smooth, smoother } from '../clock';
 import { P } from './coords';
 
-const FULL_TRAVEL_S = 5; // closed to open
+const FULL_TRAVEL_S = 5; // closed to open, when the door reports no position
+const UPDATE_S = 1.0; // motion 31: each reported position is reached over 1 s, linear
 const LAYER_GROWTH = 0.045; // coil radius growth per turn
 
 interface Slat {
@@ -31,7 +32,12 @@ export class GarageDoor {
   private t0 = -1e9;
   private dur = 0;
   private last = -1;
+  private ease: (t: number) => number = smoother;
   private light?: THREE.RectAreaLight;
+  private readonly amber: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private readonly wedge: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  private readonly x0: number;
+  private readonly x1: number;
   private readonly wash: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly apron: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly sky: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -98,7 +104,18 @@ export class GarageDoor {
     );
     this.sky.position.copy(P((opening.from + opening.to) / 2, (opening.height + 0.4) / 2, -0.6));
     this.sky.rotation.y = Math.PI; // face into the building
-    this.group.add(this.wash, this.apron, this.sky);
+    // Amber wash on the floor inside the door while it moves (motion 31).
+    this.amber = flatDecal(gradientTexture('wash'), this.width + 1.5, 3.2);
+    this.amber.position.copy(P((opening.from + opening.to) / 2, 0.016, 1.6));
+    this.amber.visible = false;
+    // Daylight wedge: a soft volume from the opening onto the floor (design 5.3).
+    this.x0 = opening.from;
+    this.x1 = opening.to;
+    this.wedge = new THREE.Mesh(new THREE.BufferGeometry(), wedgeMaterial());
+    this.wedge.renderOrder = 7;
+    this.wedge.frustumCulled = false;
+    this.wedge.visible = false;
+    this.group.add(this.wash, this.apron, this.sky, this.amber, this.wedge);
     this.apply(0);
   }
 
@@ -155,6 +172,22 @@ export class GarageDoor {
     }
   }
 
+  /** See-through door while the front wall is faded (camera outside in front): 1 solid, lower = fainter. */
+  setOpacity(o: number): void {
+    for (const { inst } of this.instanced) {
+      const mats = Array.isArray(inst.material) ? inst.material : [inst.material];
+      for (const m of mats) {
+        const transparent = o < 0.999;
+        if (m.transparent !== transparent) {
+          m.transparent = transparent;
+          m.depthWrite = !transparent;
+          m.needsUpdate = true;
+        }
+        m.opacity = o;
+      }
+    }
+  }
+
   /** Real-time light for the daylight wash (optional, from the light budget). */
   setLight(light: THREE.RectAreaLight): void {
     this.light = light;
@@ -169,21 +202,27 @@ export class GarageDoor {
   /** 0 closed .. 1 open. */
   value(now = clock.now): number {
     if (this.dur <= 0) return this.to;
-    return this.from + (this.to - this.from) * smoother((now - this.t0) / this.dur);
+    return this.from + (this.to - this.from) * this.ease((now - this.t0) / this.dur);
   }
 
   get target(): number {
     return this.to;
   }
 
-  setTarget(f: number, now = clock.now): void {
+  /** Move to `f` (0 closed, 1 open). A reported position is reached in 1 s, linear (motion 31); a bare
+   * open or close runs at the door's full-travel speed. */
+  setTarget(f: number, reported = false, now = clock.now): void {
     f = THREE.MathUtils.clamp(f, 0, 1);
     if (f === this.to) return;
     this.from = this.value(now);
     this.to = f;
     this.t0 = now;
-    this.dur = Math.max(0.6, Math.abs(f - this.from) * FULL_TRAVEL_S);
+    this.dur = reported ? UPDATE_S : Math.max(0.6, Math.abs(f - this.from) * FULL_TRAVEL_S);
+    this.ease = reported ? linear : smoother;
   }
+
+  /** Door state from Home Assistant: amber wash while opening or closing. */
+  moving = new Fade01();
 
   snap(f: number): void {
     this.from = this.to = f;
@@ -198,6 +237,42 @@ export class GarageDoor {
     const c = camera.position;
     const inside = c.x > 0 && c.x < this.bounds.x && c.z < -0.3 && c.z > -this.bounds.z;
     this.sky.visible = f > 0.001 && inside;
+    const m = this.moving.value(now);
+    this.amber.visible = m > 0.001;
+    this.amber.material.color.setRGB(1, 0.69, 0.13).multiplyScalar(0.28 * m);
+  }
+
+  /** Rebuild the wedge for the current opening: the sun slants in, so the floor patch reaches deeper
+   * the higher the door is. */
+  private updateWedge(open: number, k: number): void {
+    this.wedge.visible = k > 0.001;
+    if (!this.wedge.visible) return;
+    const h = Math.max(0.05, open * this.height);
+    const depth = 1.5 + 6.5 * open;
+    const spread = 0.6 + 1.2 * open;
+    const v = (x: number, y: number, z: number) => P(x, y, z);
+    const BL = v(this.x0, 0.01, 0.12);
+    const BR = v(this.x1, 0.01, 0.12);
+    const TL = v(this.x0, h, 0.12);
+    const TR = v(this.x1, h, 0.12);
+    const FL = v(this.x0 - spread, 0.01, depth);
+    const FR = v(this.x1 + spread, 0.01, depth);
+    const tris: [THREE.Vector3, number][] = [
+      [TL, 0], [TR, 0], [FR, 1], [TL, 0], [FR, 1], [FL, 1], // top sheet
+      [BL, 0], [TL, 0], [FL, 1], // left side
+      [BR, 0], [FR, 1], [TR, 0], // right side
+      [BL, 0], [FR, 1], [BR, 0], [BL, 0], [FL, 1], [FR, 1], // floor patch
+    ];
+    const pos = new Float32Array(tris.length * 3);
+    const dep = new Float32Array(tris.length);
+    tris.forEach(([p, d], i) => {
+      p.toArray(pos, i * 3);
+      dep[i] = d;
+    });
+    const g = this.wedge.geometry;
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1));
+    this.wedge.material.uniforms.uAmount.value = k;
   }
 
   private apply(f: number): void {
@@ -229,6 +304,7 @@ export class GarageDoor {
     this.wash.scale.set(1, 0.35 + 0.65 * k, 1);
     this.wash.position.z = -(0.0 + 4 * (0.35 + 0.65 * k));
     this.apron.material.color.setRGB(0.5, 0.58, 0.7).multiplyScalar(k * 0.2);
+    this.updateWedge(open, k);
     this.sky.material.color.setRGB(1, 1, 1).multiplyScalar(0.25 + 0.75 * k);
     if (this.light) {
       const h = Math.max(0.01, open * this.height);
@@ -237,6 +313,45 @@ export class GarageDoor {
       this.light.intensity = 4.5 * k;
     }
   }
+}
+
+/** 0..1 fade with a fixed 0.3 s smooth ramp, driven by the clock. */
+class Fade01 {
+  private from = 0;
+  private to = 0;
+  private t0 = -1e9;
+  set(on: boolean, now = clock.now): void {
+    const v = on ? 1 : 0;
+    if (v === this.to) return;
+    this.from = this.value(now);
+    this.to = v;
+    this.t0 = now;
+  }
+  value(now = clock.now): number {
+    return this.from + (this.to - this.from) * smooth((now - this.t0) / 0.3);
+  }
+}
+
+/** Additive daylight volume, brightest at the opening and fading into the room. */
+function wedgeMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uAmount: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      attribute float aDepth;
+      varying float vDepth;
+      void main() { vDepth = aDepth; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying float vDepth;
+      uniform float uAmount;
+      void main() {
+        float a = pow(1.0 - vDepth, 1.6) * uAmount;
+        gl_FragColor = vec4(vec3(0.78, 0.86, 1.0) * a * 0.075, 1.0);
+      }`,
+  });
 }
 
 function flatDecal(map: THREE.Texture, w: number, d: number) {
