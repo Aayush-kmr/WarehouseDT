@@ -1,140 +1,243 @@
 import XCTest
 
-/// Walks every screen in demo mode and attaches a screenshot of each with a stable name.
-/// scripts/shots.sh runs these and exports the attachments to ios/shots/<name>.png.
+/// Every screen in docs/prompts/round2/ios-screens.md, in demo mode, with stable names.
+/// scripts/shots.sh runs these and exports each attachment to ios/shots/<name>.png.
 @MainActor
 final class ScreenshotTests: XCTestCase {
+    // MARK: Login
+
+    /// Sign-in through the demo hub (`-demoAuth`): first visit, wrong password, two-factor, connecting,
+    /// then a relaunch greets the username typed at sign-in.
     func testLogin() {
-        let app = HomeDTApp.launch(demo: false)
-        XCTAssertTrue(app.buttons["Sign in"].waitForExistence(timeout: 10))
-        snap("login")
+        var app = App.launch(["-demoAuth", "-resetUser", "-loginStep", "connecting"], demo: false)
+        let greeting = App.element(app, "login.greeting")
+        XCTAssertTrue(greeting.waitForExistence(timeout: 15))
+        XCTAssertEqual(greeting.label, "Welcome")
+        App.waitForTwin(app)
+        snap("login-first")
+
+        App.type("home.example.com", into: app.textFields["Hub address"])
+        App.type("ash", into: app.textFields["Username"])
+        App.type("wrong", into: app.secureTextFields["Password"])
+        app.buttons["Sign in"].tap()
+        XCTAssertTrue(App.containing(app, "Wrong username or password.").waitForExistence(timeout: 5))
+        App.settle(0.8)
+        snap("login-error")
+
+        let password = app.secureTextFields["Password"]
+        password.tap()
+        password.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "secret")
+        app.buttons["Sign in"].tap()
+        let code = app.textFields["Two-factor code"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5), "two-factor step didn't show")
+        App.settle(1)
+        app.typeText("123")
+        App.settle(0.4)
+        snap("login-2fa")
+
+        app.typeText("456")
+        XCTAssertTrue(App.element(app, "login.connecting").waitForExistence(timeout: 8), "connecting step didn't show")
+        XCTAssertTrue(App.waitFor(timeout: 5) { greeting.label == "Welcome, ash" }, "greeting is \(greeting.label)")
+        App.settle(2.5)
+        snap("login-connecting")
+
+        // Relaunch: the username typed at sign-in is remembered on the device.
+        app.terminate()
+        app = App.launch(["-demoAuth"], demo: false)
+        let remembered = App.element(app, "login.greeting")
+        XCTAssertTrue(remembered.waitForExistence(timeout: 15))
+        XCTAssertEqual(remembered.label, "Welcome, ash")
+        App.waitForTwin(app)
+        snap("login-remembered")
     }
 
-    func testWarehouseTabLoadsTwinOverCustomScheme() {
-        let app = HomeDTApp.launch()
-        HomeDTApp.waitForTwin(app)
+    func testLoading() {
+        let app = App.launch(["-holdLoading"])
+        XCTAssertTrue(app.tabBars.buttons["Devices"].waitForExistence(timeout: 15))
+        App.settle(2)
+        snap("loading")
+    }
+
+    func testTwinLoadsOverCustomScheme() {
+        let app = App.launch()
+        App.waitForTwin(app, settle: 0)
         let url = app.staticTexts["twin.ready"].value as? String ?? ""
         XCTAssertTrue(url.hasPrefix("homedt://twin/"), "twin loaded from \(url)")
-        snap("tab-warehouse")
     }
 
-    func testLightsTabAndLightCard() {
-        let app = HomeDTApp.launch()
-        HomeDTApp.openTab("Lights", in: app)
-        let light = app.buttons["Man cave light"]
-        XCTAssertTrue(light.waitForExistence(timeout: 10))
-        snap("tab-lights")
-        light.tap()
-        XCTAssertTrue(app.navigationBars["Man cave light"].waitForExistence(timeout: 5))
-        HomeDTApp.settle()
-        snap("card-light")
+    // MARK: Devices
+
+    func testDevices() {
+        let app = App.launch()
+        App.waitForTwin(app)
+        snap("devices-half")
+        snap("garage-closed")
+
+        App.dragSheet(app, toY: 106)
+        XCTAssertTrue(app.textFields["Search devices"].waitForExistence(timeout: 3), "search didn't appear at full")
+        snap("devices-full")
+
+        App.type("light", into: app.textFields["Search devices"])
+        App.settle(0.8)
+        snap("devices-search")
+        app.buttons["Cancel"].tap()
+        App.settle(0.6)
+
+        App.dragSheet(app, toY: 608)
+        App.settle(1.5)
+        snap("devices-peek")
+        XCTAssertTrue(App.element(app, "pin.cluster").exists, "no cluster pin on screen")
+        snap("pins-cluster")
     }
 
-    func testScenesTab() {
-        let app = HomeDTApp.launch()
-        HomeDTApp.openTab("Scenes", in: app)
-        XCTAssertTrue(app.switches.firstMatch.waitForExistence(timeout: 10))
-        snap("tab-scenes")
+    func testPinSelected() {
+        let app = App.launch(["-detent", "peek"])
+        App.waitForTwin(app)
+        let pin = app.buttons["pin.parking_motion"].exists ? app.buttons["pin.parking_motion"] : app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin.' AND identifier != 'pin.cluster'")).firstMatch
+        XCTAssertTrue(pin.waitForExistence(timeout: 5), "no pin to tap")
+        pin.tap()
+        XCTAssertTrue(app.buttons["card.close"].waitForExistence(timeout: 5))
+        App.settle(1.5)
+        snap("pins-selected")
     }
 
-    func testClimateTabAndClimateCard() {
-        let app = HomeDTApp.launch()
-        HomeDTApp.openTab("Climate", in: app)
-        let row = HomeDTApp.button(startingWith: "Thermostat", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        snap("tab-climate")
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Thermostat"].waitForExistence(timeout: 5))
-        HomeDTApp.settle()
-        snap("card-climate")
+    // MARK: Cards
+
+    func testCards() {
+        let cards: [(shot: String, device: String, extra: [String])] = [
+            ("card-strip", "tv_stand_strip", []),
+            ("card-light", "parking_light_left", ["-scenario", "all_on"]),
+            ("card-light-temp", "man_cave_light", []),
+            ("card-thermostat", "thermostat", []),
+            ("card-tv", "tv", []),
+            ("card-soundbar", "soundbar", []),
+            ("card-garage", "garage_door", []),
+            ("card-camera", "garage_camera", []),
+            ("card-sensor", "tv_stand_sensor", []),
+            ("card-motion", "parking_motion", []),
+        ]
+        for card in cards {
+            XCTContext.runActivity(named: card.shot) { _ in
+                let app = App.launch(["-open", card.device] + card.extra)
+                App.waitForTwin(app)
+                XCTAssertTrue(app.buttons["card.close"].waitForExistence(timeout: 5), "\(card.device) card didn't open")
+                App.settle(1)
+                snap(card.shot)
+                app.terminate()
+            }
+        }
     }
 
-    func testSecurityTabAndGarageCard() {
-        let app = HomeDTApp.launch()
-        HomeDTApp.openTab("Security", in: app)
-        let row = HomeDTApp.button(startingWith: "Garage door", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        HomeDTApp.settle()
-        snap("tab-security")
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Garage door"].waitForExistence(timeout: 5))
-        HomeDTApp.settle()
-        snap("card-garage")
+    // MARK: Tabs
+
+    func testTabs() {
+        let app = App.launch()
+        App.waitForTwin(app)
+        App.tab("Glow", in: app)
+        snap("glow-half")
+        App.tab("Moods", in: app)
+        snap("moods-half")
+        App.tab("Climate", in: app)
+        App.settle(0.6)
+        snap("climate-half")
+        App.dragSheet(app, toY: 106)
+        App.settle(0.8)
+        snap("climate-full")
     }
 
-    /// The TV and camera cards only open from a twin tap, so these use `-open`.
-    func testMediaCard() {
-        let app = HomeDTApp.launch(["-open", "media_player.samsung_tv"])
-        XCTAssertTrue(app.navigationBars["TV"].waitForExistence(timeout: 10))
-        HomeDTApp.settle()
-        snap("card-media")
+    func testMoodActive() {
+        let app = App.launch(["-tab", "moods", "-scenario", "mood_movie"])
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "Active").waitForExistence(timeout: 10), "Movie never became active")
+        App.settle(1.5)
+        snap("moods-active")
     }
 
-    func testCameraCard() {
-        let app = HomeDTApp.launch(["-open", "camera.garage"])
-        XCTAssertTrue(app.navigationBars["Garage camera"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.images.firstMatch.waitForExistence(timeout: 5))
-        HomeDTApp.settle()
-        snap("card-camera")
+    func testCO() {
+        var app = App.launch(["-tab", "climate", "-scenario", "co_elevated"])
+        App.waitForTwin(app)
+        XCTAssertTrue(App.element(app, "banner").waitForExistence(timeout: 5))
+        snap("climate-co-elevated")
+        app.terminate()
+
+        app = App.launch(["-tab", "climate", "-scenario", "co_danger"])
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "CO is high").waitForExistence(timeout: 5))
+        snap("climate-co-danger")
+        app.terminate()
+
+        app = App.launch(["-scenario", "co_danger"])
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "CO is high").waitForExistence(timeout: 5))
+        snap("banner-co-danger")
     }
 
-    func testSettingsAndDesignSystem() {
-        let app = HomeDTApp.launch()
-        let gear = app.buttons["Settings"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 10))
-        gear.tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
-        HomeDTApp.settle()
+    // MARK: Garage
+
+    func testGarage() {
+        var app = App.launch(["-holdFaceID"])
+        App.waitForTwin(app)
+        let slide = app.buttons["garage.slide"]
+        XCTAssertTrue(slide.waitForExistence(timeout: 5))
+        App.slideToOpen(app, slide)
+        XCTAssertTrue(App.containing(app, "Confirm with Face ID").waitForExistence(timeout: 3), "no confirming state")
+        App.settle(0.6)
+        snap("garage-confirming")
+        app.terminate()
+
+        for (shot, scenario, word) in [("garage-opening", "garage_opening", "Opening"), ("garage-open", "garage_open", "Open"), ("garage-unavailable", "garage_unavailable", "Unavailable")] {
+            app = App.launch(["-scenario", scenario])
+            App.waitForTwin(app)
+            XCTAssertTrue(App.containing(app, word).waitForExistence(timeout: 5), "\(shot): no \(word)")
+            snap(shot)
+            app.terminate()
+        }
+    }
+
+    // MARK: Banners
+
+    func testBanners() {
+        var app = App.launch(["-scenario", "offline"])
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "Hub offline").waitForExistence(timeout: 8), "no offline banner")
+        App.settle(0.8)
+        snap("banner-offline")
+        app.terminate()
+
+        app = App.launch(["-scenario", "reconnecting"])
+        App.waitForTwin(app)
+        XCTAssertTrue(App.containing(app, "Reconnecting").waitForExistence(timeout: 8), "no reconnecting banner")
+        App.settle(0.8)
+        snap("banner-reconnecting")
+    }
+
+    // MARK: Settings and accessibility
+
+    func testSettings() {
+        let app = App.launch(["-settings"])
+        App.waitForTwin(app)
+        XCTAssertTrue(app.buttons["Sign out"].waitForExistence(timeout: 5))
+        App.settle(0.8)
         snap("settings")
-
-        let link = app.buttons["Design system"]
-        for _ in 0..<4 where !link.isHittable { app.swipeUp() }
-        link.tap()
-        XCTAssertTrue(app.navigationBars["Design system"].waitForExistence(timeout: 5))
-        HomeDTApp.settle()
-        snap("design-system")
-        app.swipeUp()
-        app.swipeUp()
-        HomeDTApp.settle()
-        snap("design-system-components")
     }
 
-    private func snap(_ name: String) {
-        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = name
-        shot.lifetime = .keepAlways
-        add(shot)
-    }
-}
+    func testDynamicTypeAX3() {
+        let ax3 = ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        var app = App.launch(ax3)
+        App.waitForTwin(app)
+        snap("ax3-devices")
+        app.terminate()
 
-/// Launch and navigation helpers shared by the screenshot and motion tests.
-@MainActor
-enum HomeDTApp {
-    static func launch(_ extra: [String] = [], demo: Bool = true) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = (demo ? ["-demo"] : []) + ["-uitest"] + extra
-        app.launch()
-        return app
+        app = App.launch(ax3 + ["-open", "thermostat"])
+        App.waitForTwin(app)
+        XCTAssertTrue(app.buttons["card.close"].waitForExistence(timeout: 5))
+        App.settle(1)
+        snap("ax3-card-thermostat")
     }
 
-    /// Waits for the twin's `ready` message, then lets the first frames render.
-    static func waitForTwin(_ app: XCUIApplication, settle seconds: TimeInterval = 2.5) {
-        XCTAssertTrue(app.staticTexts["twin.ready"].waitForExistence(timeout: 20), "twin never sent ready")
-        Thread.sleep(forTimeInterval: seconds)
-    }
-
-    static func openTab(_ name: String, in app: XCUIApplication) {
-        let tab = app.tabBars.buttons[name].exists ? app.tabBars.buttons[name] : app.buttons[name]
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "no tab \(name)")
-        tab.tap()
-    }
-
-    static func button(startingWith label: String, in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
-    }
-
-    /// Lets sheet and tab animations finish so screenshots are repeatable.
-    static func settle(_ seconds: TimeInterval = 1.2) {
-        Thread.sleep(forTimeInterval: seconds)
+    func testReduceTransparency() {
+        let app = App.launch(["-reduceTransparency"])
+        App.waitForTwin(app)
+        snap("reduce-transparency-devices")
     }
 }

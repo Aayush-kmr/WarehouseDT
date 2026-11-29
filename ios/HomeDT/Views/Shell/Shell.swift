@@ -4,7 +4,7 @@ import SwiftUI
 /// behind each tab, and the custom sheet over it (design.md 2.1, 3.24).
 struct MainShell: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         TabView(selection: Binding(get: { model.tab }, set: { model.requestTab($0, reduceMotion: reduceMotion) })) {
@@ -25,7 +25,7 @@ struct TabStage: View {
     let tab: AppTab
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Namespace private var morph
     @State private var topBlock: CGFloat = 116
 
@@ -211,7 +211,7 @@ struct FloatingButtons: View {
 struct MoodWaveLayer: View {
     let size: CGSize
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var radius: CGFloat = 0
     @State private var opacity: Double = 0
 

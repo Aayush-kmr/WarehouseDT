@@ -58,6 +58,7 @@ struct LevelPill: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(spoken(shown))
+        .accessibilityIdentifier(label.lowercased())
         .accessibilityAdjustableAction { dir in
             let next = dir == .increment ? value + accessibilityStep : value - accessibilityStep
             onChange(min(max(next, range.lowerBound), range.upperBound))

@@ -9,7 +9,7 @@ struct ThermostatDial: View {
     let info: DeviceInfo
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var pending: Double?
     @State private var sendTask: Task<Void, Never>?
     @State private var detentTick = 0
@@ -330,7 +330,7 @@ struct Sparkline: View {
     let color: Color
     let format: (Double) -> String
     @Environment(Session.self) private var session
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var points: [HistoryPoint] = []
     @State private var drawn: CGFloat = 0
     @State private var scrub: HistoryPoint?

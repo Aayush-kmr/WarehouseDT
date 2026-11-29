@@ -7,7 +7,7 @@ struct PinsLayer: View {
     let sheetTop: CGFloat
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         let items = layout()
@@ -72,7 +72,8 @@ struct PinsLayer: View {
     /// than 44 pt merged into clusters. The selected pin never clusters. Ordered by zone, then name.
     private func layout() -> [PinItem] {
         let anchors = model.bridge.anchors
-        let band = (DS.Frame.safeTop + 16)...(sheetTop - 34)
+        let top = DS.Frame.safeTop + 16
+        let band = top...max(top, sheetTop - 34)
         let infos = session.orderedDevices
             .filter { tab.showsPin($0.kind) }
             .sorted { ($0.zone.rawValue == $1.zone.rawValue) ? $0.name < $1.name : Zone.allCases.firstIndex(of: $0.zone)! < Zone.allCases.firstIndex(of: $1.zone)! }

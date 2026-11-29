@@ -56,6 +56,19 @@ enum Motion {
     static let reducedMood = Animation.easeInOut(duration: 0.4)
 }
 
+extension EnvironmentValues {
+    /// iOS Reduce Motion, or the `-reduceMotion` launch flag (the simulator has no switch for it).
+    @Entry var reduceMotion = false
+}
+
+/// Publishes the system Reduce Motion setting (plus the launch flag) as `\.reduceMotion`.
+struct ReduceMotionSource: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var system
+    func body(content: Content) -> some View {
+        content.environment(\.reduceMotion, system || LaunchOptions.reduceMotion)
+    }
+}
+
 extension View {
     /// Shake 3 x 6 pt over 0.36 s each time `trigger` changes (motions 13, 28, 40).
     /// With Reduce Motion the shake becomes a `danger` border flash for 0.6 s.
@@ -86,7 +99,7 @@ struct PressStyle: ButtonStyle {
 private struct ShakeModifier<S: Shape>: ViewModifier {
     let trigger: Int
     let shape: S
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var progress: CGFloat = 0
     @State private var flash = false
 

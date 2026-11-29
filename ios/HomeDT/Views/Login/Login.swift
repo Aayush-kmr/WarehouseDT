@@ -8,7 +8,7 @@ struct LoginScreen: View {
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
     @Environment(\.accent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     enum Step: Int { case signIn, twoFactor, connecting }
     enum Field: Hashable { case hub, username, password, code }
@@ -59,6 +59,7 @@ struct LoginScreen: View {
         }
         .ignoresSafeArea(.keyboard)
         .onAppear {
+            if LaunchOptions.resetUser { hubURL = "" }
             if hubURL.isEmpty, session.useDevHub { hubURL = Session.devHubURL }
             if let u = session.username, username.isEmpty { username = u }
         }

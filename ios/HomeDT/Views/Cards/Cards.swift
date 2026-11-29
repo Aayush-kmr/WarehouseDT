@@ -122,7 +122,7 @@ struct CardError: View {
 struct StripCard: View {
     let info: DeviceInfo
     @Environment(Session.self) private var session
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var error: String?
     @State private var ripple: (color: RGB, point: CGPoint, tick: Int)?
     @State private var rippleScale: CGFloat = 0

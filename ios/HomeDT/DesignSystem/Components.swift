@@ -195,7 +195,7 @@ private struct SecondaryText: ViewModifier {
 }
 
 private struct NumberRoll: ViewModifier {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         if reduceMotion { content.contentTransition(.opacity) } else { content.contentTransition(.numericText()) }
     }

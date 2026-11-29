@@ -14,6 +14,7 @@ struct HomeDTApp: App {
                 .tint(model.accent.color)
                 .preferredColorScheme(.dark)
                 .hapticSink()
+                .modifier(ReduceMotionSource())
         }
     }
 }
@@ -22,7 +23,7 @@ struct HomeDTApp: App {
 struct AppRoot: View {
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var showLogin: Bool?
 
     var body: some View {

@@ -17,7 +17,8 @@ import Foundation
 ///   -focus <device id>  fly the twin camera to that device once it loads
 ///   -holdLoading        keep the native loading state up (for the loading screenshot)
 ///   -holdFaceID         keep the garage in its Face ID confirming state (screenshot)
-///   -loginStep <step>   2fa, error or connecting: show that login step with demo values
+///   -loginStep connecting  hold the login connecting step (screenshot)
+///   -reduceMotion       force the Reduce Motion fallbacks (same reason)
 ///   -reduceTransparency force the Reduce Transparency fallbacks (the simulator has no CLI switch for it)
 enum LaunchOptions {
     static let arguments = ProcessInfo.processInfo.arguments
@@ -41,6 +42,7 @@ enum LaunchOptions {
     static let holdFaceID = arguments.contains("-holdFaceID")
     static let loginStep = value(after: "-loginStep")
     static let reduceTransparency = arguments.contains("-reduceTransparency")
+    static let reduceMotion = arguments.contains("-reduceMotion")
     #else
     static let demoAuth = false
     static let resetUser = false
@@ -54,6 +56,7 @@ enum LaunchOptions {
     static let holdFaceID = false
     static let loginStep: String? = nil
     static let reduceTransparency = false
+    static let reduceMotion = false
     #endif
 
     private static func value(after flag: String) -> String? {

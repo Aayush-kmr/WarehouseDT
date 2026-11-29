@@ -198,7 +198,7 @@ struct SlideToOpen: View {
     let onComplete: () -> Void
 
     @Environment(\.accent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var offset: CGFloat = 0
     @State private var crossed = 0
     @State private var past = false

@@ -43,7 +43,8 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         web.scrollView.isScrollEnabled = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        web.accessibilityLabel = "Warehouse model"
+        // VoiceOver reads the native pins over the model, not the twin's DOM (design.md 7.1).
+        web.accessibilityElementsHidden = true
         #if DEBUG
         web.isInspectable = true
         #endif

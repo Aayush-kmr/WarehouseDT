@@ -46,7 +46,7 @@ struct SheetOverlay<Top: View, Content: View>: View {
     @ViewBuilder var top: Top
     @ViewBuilder var content: Content
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var dragTop: CGFloat?
     @State private var dragStart: CGFloat?
     @State private var scrollOffset: CGFloat = 0
@@ -182,6 +182,7 @@ struct SheetHeader<Trailing: View>: View {
         HStack {
             Text(title).ds(.titleLarge).foregroundStyle(DS.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("sheet.title")
             Spacer()
             trailing
         }
