@@ -333,10 +333,10 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
     func watchDebugTargets() {
         guard LaunchOptions.testMarkers else { return }
         Task { [weak self] in
-            while let self {
-                self.webView.evaluateJavaScript(Self.targetsJS) { [weak self] result, _ in
-                    if let json = result as? String, !json.isEmpty, json != self?.debugTargets { self?.debugTargets = json }
-                }
+            while !Task.isCancelled {
+                guard let web = self?.webView else { return }
+                let json = (try? await web.evaluateJavaScript(Self.targetsJS)) as? String
+                if let json, !json.isEmpty, let self, json != self.debugTargets { self.debugTargets = json }
                 try? await Task.sleep(for: .milliseconds(500))
             }
         }

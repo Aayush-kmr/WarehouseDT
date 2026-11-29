@@ -1,10 +1,16 @@
-check.sh  2026-11-29T03:53:53Z
+check.sh  2026-11-29T06:46:55Z
 xcode:    Xcode 27.2 Build version 27B52 
 device:   iPhone 17 Pro (iOS-27-2)
 
 PASS  build: clean build-for-testing, 0 errors, 0 warnings
-PASS  tests: 52 passed, 0 failed, 1 skipped (unit, screenshots, motion scenarios, accessibility walk)
+PASS  tests: 77 passed, 0 failed, 1 skipped (unit, screenshots, motion scenarios, accessibility walk)
 PASS  accessibility: every tab, card and Settings walked, no control without a label
+PASS  round 3: a sheet drag sends viewport interactive true every frame, then one false
+PASS  round 3: the garage slide previews 0 to 0.15 and clears on a short release
+PASS  round 3: each haptic style maps to its UIKit feedback
+PASS  round 3: haptic count and interval are honored
+PASS  round 3: tilt starts and stops with want, stops in the background, 30 per second max
+PASS  round 3: no easter egg, preview or play path calls callService
 PASS  copy: no Swift string literal or .strings entry contains the app name or an em dash
 
 RESULT  PASS
