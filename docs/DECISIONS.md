@@ -4,6 +4,11 @@ Newest first. One line of why per decision.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-11-29 | Hub hardware: a Raspberry Pi or a spare computer at the warehouse, running Home Assistant OS | Free; Tapo is local and needs the warehouse network |
+| 2026-11-29 | Garage opens only near the warehouse (150 m zone from HA), checked in the app and again in a hub script; remote open is an emergency action with Face ID, typed confirmation, notifications to everyone and a 5 minute auto-close | Aayush's safety rule; no single check can open the door |
+| 2026-11-29 | Remote access through a Cloudflare tunnel with Cloudflare Access service tokens; no open router ports | Only the app can even reach the hub from outside |
+| 2026-11-29 | Paid Apple developer account; the app does its own push (APNs through a small relay on the hub) and its own location (registers with HA's `mobile_app` API, watches only the warehouse region). No companion app | One app for everything; also gives TestFlight and no 7-day re-signing |
+| 2026-11-29 | The warehouse location lives only in Home Assistant (`zone.warehouse`), never in git or the app bundle | Keeps the address private |
 | 2026-11-28 | Round 3 "play": model on top, sheet drives zoom, play gestures, tab camera moves, live previews, four easter eggs (car rev, comfy couch, shake for party, toy diorama); bridge 1.3 | Aayush wants the model to feel premium and fun, and the menu and model to feel like one surface |
 | 2026-11-28 | Easter eggs and previews are visual only and never call a service | Play must never open the garage or change a light by accident |
 | 2026-11-28 | Cars park nose out, facing the garage door | Aayush's call |

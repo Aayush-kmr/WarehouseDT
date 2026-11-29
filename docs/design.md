@@ -774,3 +774,72 @@ None of these appear in any menu. All are visual only, all respect Reduce Motion
 - The login hand-off (motion 41) becomes one continuous shot: the camera starts high and wide behind the glass card and dollies down into the Devices framing as the card fades.
 - Pins appear with a staggered pop (30 ms apart, spring (0.35, 0.6)) the first time the model shows, and whenever the tab's pin set changes.
 - Sheet glass picks up a faint tint of the dominant light color in the model (accent at 6%) so the menu feels lit by the room.
+
+---
+
+## 10. Garage safety (Round 4)
+
+Aayush's rule: **the garage opens only when you're at the warehouse.** Closing always works from anywhere. Opening from far away is an emergency action with extra steps. Each layer below is enforced on its own, so one failure doesn't open the door.
+
+### 10.1 Layers
+
+| # | Layer | Where | Rule |
+| --- | --- | --- | --- |
+| 1 | Near only | App | Open works only with a fresh GPS fix (taken in the last 30 s, accuracy 100 m or better) inside the warehouse zone. The app decides **before** you touch the slide (10.6), so opening never waits on location. The zone (center and radius, default 150 m) is read from Home Assistant's `zone.warehouse`; it is never stored in git or in the app bundle |
+| 2 | Hub check | Home Assistant | The app never calls `cover.open_cover`. It calls `script.homedt_garage_open` with its fix. The script opens only if the fix is inside `zone.warehouse` and the caller's phone tracker (this app's own registration with Home Assistant) hasn't reported a spot more than 1 km away in the last 10 minutes |
+| 3 | Face ID | App | Every open, near or remote |
+| 4 | Locked door to the hub | Network | No open router ports. Remote access only through a Cloudflare tunnel; Cloudflare Access lets through only requests carrying the app's service token (stored in the Keychain at sign-in, never in git). Home Assistant has two-factor on every account and bans an IP after 5 failed logins |
+| 5 | Watchdog | Home Assistant | If the door opens without a fresh approval from layer 2 (wall button, another app or anything else), or stays open while nobody's phone is in the zone, both phones get an alert with a Close action |
+
+### 10.2 Remote open (emergency)
+
+- Off the zone, the accessory and the garage card show **Get closer to open** instead of the slide. A small **Remote open** button sits under it.
+- Remote open asks for Face ID, then shows a sheet: what will happen, a field where you type `OPEN`, and the button **Open remotely**.
+- It calls `script.homedt_garage_remote_open`. Home Assistant notifies every phone ("Garage opened remotely by {username}"), and closes the door again after 5 minutes unless someone in the zone taps **Keep open**. A 30 s warning notification comes before the auto-close.
+- Remote open is logged in Home Assistant's logbook with the username.
+
+### 10.3 Location
+
+- This app is the only app on the phone. No Home Assistant companion app.
+- At sign-in the app registers itself with Home Assistant as a mobile device (Home Assistant's `mobile_app` API), which gives each phone a tracker and a notify service.
+- **Location:** a fresh fix at the moment you open (when in use). With **Always** permission, the app also watches one region, the warehouse zone, and reports only arriving and leaving. No continuous tracking, no location history in the app.
+- **Push notifications:** the app registers for Apple push (needs the paid Apple developer account) and gives Home Assistant its push token. A small push relay on the hub holds the Apple key and delivers the alerts. Notification actions (Close, Keep open) run in the app without opening it.
+- If location permission is off: the slide is replaced by **Turn on location to open**, which opens Settings. Without Always permission everything still works; the watchdog just can't tell whether anyone is in the zone, so it alerts on every open.
+
+### 10.4 Copy
+
+| Where | Text |
+| --- | --- |
+| Accessory, away | Garage door / Get closer to open |
+| Accessory, checking (rare: no fix yet) | Finding you |
+| Away button | Remote open |
+| Remote sheet title | Open from here? |
+| Remote sheet body | You're not at the warehouse. The door will open, everyone gets a notification, and it closes again in 5 minutes unless someone there keeps it open. |
+| Remote field | Type OPEN to confirm |
+| Remote button | Open remotely |
+| Hub refused | The hub couldn't confirm you're at the warehouse. Try again closer to the door. |
+| No permission | Turn on location to open |
+| Notification, remote | Garage opened remotely by {username} |
+| Notification, warning | Garage closes in 30 seconds / Keep open |
+| Notification, watchdog | Garage opened and nobody is there / Close |
+| Notification, other source | Garage opened from the wall button or another app |
+
+### 10.5 Motion
+
+| Animation | Trigger | Detail |
+| --- | --- | --- |
+| Checking (rare) | Slide released past 85% with no fresh fix | Knob holds at the end with a small spinner while a fix arrives (2 s max), then Face ID. Normally skipped |
+| Away state | Fix outside the zone | Slide cross-fades to the away text over 0.25 s; warning haptic once |
+| Remote sheet | Remote open tapped | Standard sheet with spring (0.42, 0.86); the field shakes on a wrong word |
+| Auto-close countdown | Remote open running | Accessory shows a 5:00 countdown ring in `warn` |
+
+### 10.6 Fast open: decide before the tap
+
+The garage must feel instant. Location is settled before the button is ever touched:
+
+- **App open:** location updates run while the app is in the foreground (best accuracy, 10 m distance filter), so there is always a fix less than 30 s old. The accessory already shows the slide (near) or the away state (far) the moment the app appears.
+- **Launch:** if the warehouse region monitor says you're inside, the slide shows at once, before the first fix arrives.
+- **Slide starts:** if the cached fix is older than 20 s, a refresh starts while your finger is still moving, so it's ready on release.
+- **Release:** Face ID, then one call to `script.homedt_garage_open` with the cached fix. The hub script checks with templates only (no waits) and opens.
+- **Budget:** release to the door command reaching Home Assistant in **1.5 s or less** on the phone, Face ID included; the hub script in **100 ms or less**.
+- Location updates stop when the app goes to the background (only the region monitor stays).

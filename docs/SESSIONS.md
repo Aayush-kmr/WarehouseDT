@@ -79,3 +79,17 @@ cd ~/Documents/GitHub/WarehouseDT-twin && git switch -c twin/play main
 | --- | --- | --- |
 | ios-play | `WarehouseDT-ios` | `Read docs/prompts/round3/README.md and docs/prompts/round3/ios-play.md, then do the brief.` |
 | twin-play | `WarehouseDT-twin` | `Read docs/prompts/round3/README.md and docs/prompts/round3/twin-play.md, then do the brief.` |
+
+## Round 4
+
+After Round 3 is merged into `main`. The hub folder gets a new branch (its dev hub keeps running).
+
+```bash
+cd ~/Documents/GitHub/WarehouseDT-hub && git switch -c hub/safety main
+cd ~/Documents/GitHub/WarehouseDT-ios && git switch -c ios/safety main
+```
+
+| Session | Where | Kickoff |
+| --- | --- | --- |
+| hub-safety | `WarehouseDT-hub` | `Read docs/prompts/round4/README.md and docs/prompts/round4/hub-safety.md, then do the brief.` |
+| ios-safety | `WarehouseDT-ios` | `Read docs/prompts/round4/README.md and docs/prompts/round4/ios-safety.md, then do the brief.` |
