@@ -26,6 +26,8 @@ final class PerfTests: XCTestCase {
         // The model is up once its pins pop (within half a second of `shown`).
         let pin = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin.'")).firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 40), "the model never showed its pins")
+        // Attached (PROFILE=1) the test can get here before the sheet is up.
+        XCTAssertTrue(app.staticTexts["sheet.title"].waitForExistence(timeout: 20), "no sheet")
         let t0 = Date()
         let sheetTop = App.sheetTop(app)
         let width = app.frame.width

@@ -165,7 +165,7 @@ Aayush reported lag, dropped frames and a crash on his iPhone 15 Pro (iOS 27.2.1
 Pulled with `devicectl ... --domain-type systemCrashLogs`. There are two HomeDT reports from this afternoon. There are no jetsam or memory kills: the newest `JetsamEvent` is from 01:44, before the install, and none mentions WebContent.
 
 **Cause in one line:**
-- The abort was UIKit losing a pin's view in the middle of a touch: the pins layer removed and re-inserted pin views up to 30 times a second as the twin's anchors moved.
+- The abort was UIKit finding a missing view while it delayed a touch. My first reading was the pins layer removing pins under a finger, but that's **not confirmed: the same abort came back after the fix** (see "Still open" below).
 - The second report was the watchdog killing the app at exit. It was a hot (thermal "Serious") Debug build whose main thread was rebuilding charts on every anchors message.
 
 The details:
@@ -173,7 +173,7 @@ The details:
   - `NSInvalidArgumentException: *** -[__NSArrayM insertObject:atIndex:]: object cannot be nil`, inside `-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]`. There are no app frames in the stack.
   - A gesture recognizer's view was gone while UIKit was delaying its touch.
   - `PinsLayer` keyed each pin by its cluster ID (`cluster.a.b`, which changes whenever membership changes) and dropped pins outside the band. So pins, and with them their tap gestures (which SwiftUI now runs on UIKit gesture recognizers), left the hierarchy many times a second while the camera moved, a finger could be on one.
-  - The stack doesn't name the view, so this is the cause the evidence fits, not a certainty. The fix removes the whole class: pins never leave the hierarchy.
+  - The stack doesn't name the view. Pins now never leave the hierarchy, but that didn't stop it: it happened again at 18:29 on the merged Release build (see "Still open").
 - **`HomeDT-2026-11-29-162822.ips`, SIGKILL `0x8BADF00D`:**
   - "Failed to terminate gracefully after 5.0s", in the background, with thermal state Serious and 71% CPU.
   - The main thread was inside `TwinBridge.anchors.setter`, then a SwiftUI flush, then `Sparkline.lowBound`, which ran a `map` over all the history points for every point of the chart (O(n²)).
@@ -227,7 +227,7 @@ Release build, demo mode, Devices tab, thermal Serious. Logs are in `ios/shots/d
 **5. A stall seen once in 9 runs.** During a party that overlapped a sheet drag, the main thread stalled for 2.7 s and the twin's frame counter dropped to 0 for good. The page still answered JavaScript, and nothing was written to the crash folder. Two reruns with the probe watching `isContextLost()` and `visibilityState` didn't reproduce it: the context was never lost and the page was always visible. The cause is unconfirmed (see "For the twin").
 
 ### Fixed on the app side
-- **Pins stay mounted (the crash).**
+- **Pins stay mounted.** This was meant to fix the abort, and it doesn't (see "Still open"). It's kept for the cost, since a camera move no longer rebuilds pins.
   - Every pin of the tab keeps its device ID for good. Off-screen, under-the-sheet and clustered pins are hidden (opacity 0, no hit testing, hidden from VoiceOver), not removed. A cluster is drawn by its first member's slot.
   - Each pin's face (glyph, tap, VoiceOver strings) is its own `Equatable` view keyed on the device's entities, the cluster's members and the selection. A camera move or sheet drag now only changes position, opacity and hit testing.
   - Test: `PinPlacementTests` (placement, clustering, the selected pin, hidden pins).
@@ -261,7 +261,67 @@ These are probe-only runs (no Instruments), Release, the same test. Each cell is
 - The dropped frames that remain don't come from the app's main thread. It's 25 to 35% busy and still hitches 7 to 16 times a second in exactly the phases where the twin keeps the GPU at 80 to 92%.
 - The lag Aayush sees is mostly the twin's GPU load plus the phone being hot. The twin numbers are below.
 
+### After the Round 4 merge (twin/perf: render on demand, phone tier)
+On `main` at `f43bd83`, merged into `ios/safety` (a fast-forward; nothing in `ios/` changed). The twin was rebuilt with `npm install && npm run build:ios`, then Release was built with the Personal Team and installed through the test runs.
+
+**Thermal.** The phone was cool this time. It was Nominal before the first run (checked with Instruments' Thermal State), and the probe-only run went from Nominal (idle) to Fair (from the orbit on). The Instruments run right after it started Fair and reached Serious from the sheet drag on. The earlier numbers were all taken at Serious, so part of the gain below is the cooler phone.
+
+The summary now also has "twin drawn/s": frames the twin actually drew, from the new `stats().frames`. With render on demand, `requestAnimationFrame` keeps ticking at 60 while it rests, so "twin fps" alone overstates the work. "Twin GPU ms" is its fence-measured frame cost.
+
+**Probe-only, same test** (`perf-merged-clean` against `perf-pinface-clean` from before the merge). Main-thread fps / hitches a second; twin frames drawn a second (GPU ms):
+
+| Phase | Before the merge (Serious) | After the merge | Thermal after |
+| --- | --- | --- | --- |
+| Idle | 61.5 / 1.1; twin 31.5 drawn | 61.0 / 1.1; twin **12** drawn (12.8 ms) | Nominal |
+| Orbit | 51.2 / 7.0; twin 26.4 | **58.1 / 2.7**; twin **53.5** (16.7 ms) | Fair |
+| Sheet drag | 58.0 / 15.7; twin 24.0 | 59.8 / 16.2; twin 37.2 (24.7 ms) | Fair |
+| Party (egg active) | 60.2 / 8.1; twin 27 | 62.6 / 8.2; twin **40.4** (29.5 ms) | Fair |
+| After | 62.2 / 1.0; twin 36.2 | 61.8 / 0; twin **1.8** (rests) | Fair |
+
+- The "Party (egg active)" row uses the seconds the app reported the egg running. In every run, before and after, the sheet phase ran long and the egg overlapped the end of the drag, so the table's "party" phase rows don't isolate it.
+- In "Idle", the twin's 12 drawn a second is the start of the run still settling (pins popping, the demo's first changes). "After" shows it at rest: 1.8 frames a second.
+
+**With Instruments** (`perf-merged` against `perf-baseline` / `perf-fixed`, both Serious):
+
+| | Before the merge (Serious) | After the merge |
+| --- | --- | --- |
+| GPU busy at rest | 87 to 89% | **53%** (Fair) |
+| GPU busy while orbiting or dragging | 77 to 92% | 92% (Fair, then Serious): it still uses what it gets while moving, but now draws 44 frames a second instead of 23 to 28 |
+| WebContent CPU at rest | 31 to 35% | **7.4%** |
+| WebKit GPU process CPU at rest | 14.5 to 18% | **2.4%** |
+| WebContent memory | 283 to 315 MB | **225 to 241 MB** |
+| WebKit GPU process memory | 117 to 126 MB | **86 to 115 MB** |
+| App memory | 41 to 45 MB | 43 to 50 MB |
+| Display fps (Core Animation), any phase | 46 to 60 | 56 to 60 |
+
+**Twin renderer:** tier `phone`.
+
+| | Before the merge | After the merge |
+| --- | --- | --- |
+| Pixel ratio | 1.5 to 2 (adaptive) | 0.85 to 1.25 (adaptive) |
+| Reflection | Turned off after a few seconds | Off |
+| Triangles | 870k to 950k | 265k to 341k |
+| Draw calls | 171 to 186 | 107 to 128 |
+| Programs | 95 to 158 | 59 to 60 |
+| Textures | 59 | 25 |
+
+**What's left:**
+- **Orbit** is now close to 60 on both threads.
+- **Sheet drags** still show about 16 hitches a second on the main thread, in every build before and after, while its frame rate stays at 58 to 60. That suggests the display link's interval changing during the drag inflates the counter, but this isn't confirmed. Instruments counted 95 hitches over the whole after-merge run, the longest 33 ms.
+- **The party** is the heaviest moment: 40 frames a second at about 30 ms of GPU each.
+
+### Still open: the touch abort
+The same `NSInvalidArgumentException` (`insertObject:atIndex:` nil, inside `-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]`) happened again at **18:29** (`HomeDT-2026-11-29-182935.ips`). This was the merged Release build, in the Time Profiler pass, on the first orbit touch, with pins that never leave the hierarchy. So the pins layer wasn't, or wasn't only, the cause.
+
+That's 2 aborts in about 20 app runs on the phone today: 16:27 in Aayush's own use (Debug) and 18:29 here (Release). It never happened in the simulator. The stack has no app frames and doesn't name the recognizer.
+
+Next step: reproduce it with the debugger attached and a breakpoint on `objc_exception_throw`, then read which gesture recognizer and view the touch was being delayed for. The suspects are the WKWebView's own deferring gesture recognizers, next to the SwiftUI gestures over it (pins, sheet), or a UIKit bug in iOS 27.2.
+
+The Time Profiler pass after the merge didn't complete: the first try hit this abort, and the second failed to find the sheet header right after attaching (the test now waits for it). So there's no after-merge main-thread profile. The probe shows the main thread at 58 to 62 fps in every phase.
+
 ### For the twin
+Round 4's twin/perf has since addressed items 1 to 6: render on demand, the phone tier, lighter cars and half the shader programs. See "After the Round 4 merge" above for the numbers. Item 8 (a lost WebGL context) is still worth checking.
+
 For the 3D session. All numbers are from the iPhone 15 Pro: `devicePixelRatio` 3, so the canvas is 786x1704 at the twin's cap of 2, thermal Serious. Variant rows come from `perf-twin-variants.log`, with the adaptive step turned off so each variant holds. The ones marked GPU % come from the same experiment run with system-wide Instruments on.
 
 1. **It renders every frame, even when nothing moves.**
@@ -307,7 +367,7 @@ For the 3D session. All numbers are from the iPhone 15 Pro: `devicePixelRatio` 3
    - What was done:
      - Built Debug for the iPhone 15 Pro with `DEVELOPMENT_TEAM=<your Personal Team ID>`, passed on the command line only. `project.yml` still has a blank team.
      - Signed "Apple Development" with "iOS Team Provisioning Profile: com.aayushkumar.homedt", installed with `devicectl`, and launched. It is running on the phone.
-     - Since the performance work, the phone has the Release build from `device-perf.sh` (with all the fixes up to the pin face split). Rebuild with the command below for the last one.
+     - The phone now has the Release build of `main` at `f43bd83` (with twin/perf), installed by the after-merge `device-perf.sh` runs.
      - The entitlements are `application-identifier`, `team-identifier` and `get-task-allow`, with no `aps-environment`. So this build registers with the hub without a push token, and its profile expires after 7 days.
    - Still needed:
      - Sign in on the phone to the dev hub at `http://<the Mac's LAN address>:8123` (`NSAllowsLocalNetworking` allows plain HTTP on the local network; allow Local Network when asked). Two-factor needs Aayush.

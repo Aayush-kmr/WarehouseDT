@@ -143,8 +143,16 @@ def mean(xs): return round(st.mean(xs), 1) if xs else None
 def mx(xs): return round(max(xs), 1) if xs else None
 
 print(f"device-perf  {label}  {config}  {datetime.now().isoformat(timespec='seconds')}")
-heads = ["phase", "display fps", "GPU %", "app fps", "app hitch/s", "twin fps", "twin worst ms", "anchors/s", "pin layouts/s",
-         "charts/s", "app CPU%", "WebContent CPU%", "GPU proc CPU%", "app MB", "WebContent MB", "GPU proc MB", "thermal"]
+heads = ["phase", "display fps", "GPU %", "app fps", "app hitch/s", "twin fps", "twin drawn/s", "twin GPU ms", "twin worst ms",
+         "anchors/s", "pin layouts/s", "charts/s", "app CPU%", "WebContent CPU%", "GPU proc CPU%", "app MB", "WebContent MB",
+         "GPU proc MB", "thermal"]
+# Frames the twin actually drew in each sample (render on demand: requestAnimationFrame keeps ticking while it rests).
+THERMAL = ["Nominal", "Fair", "Serious", "Critical"]
+prev = None
+for s in samples:
+    f = (s.get("twin") or {}).get("s", {}).get("frames")
+    s["drawn"] = f - prev if f is not None and prev is not None and f >= prev else None
+    prev = f
 print("  " + " | ".join(heads))
 summary = {}
 for name, a, b in phases:
@@ -157,18 +165,19 @@ for name, a, b in phases:
     row = dict(
         display=mean([r[2] for r in f]), gpu=mean([r[3] for r in f]),
         app=mean([s["fps"] for s in win]), hitch=mean([s["hitches"] for s in win]),
-        twin=mean([t.get("n", 0) for t in tw]), worst=mx([t.get("worst", 0) for t in tw]),
+        twin=mean([t.get("n", 0) for t in tw]), drawn=mean([s["drawn"] for s in win if s.get("drawn") is not None]),
+        gpums=mean([t["s"]["gpuMs"] for t in tw if t.get("s", {}).get("gpuMs")]), worst=mx([t.get("worst", 0) for t in tw]),
         anchors=mean([s["counts"].get("anchors", 0) for s in win]), pins=mean([s["counts"].get("pins.layout", 0) for s in win]),
         charts=mean([s["counts"].get("sparkline.chart", 0) for s in win]),
         cpu=mean(proc("app", 1)), wcpu=mean(proc("webcontent", 1)), gcpu=mean(proc("gpu", 1)),
         mem=mx([s["memMB"] for s in win] or proc("app", 2)), wmem=mx(proc("webcontent", 2)), gmem=mx(proc("gpu", 2)),
-        thermal=th[0] if th else "?")
+        thermal=th[0] if th else (THERMAL[max(x["thermal"] for x in win)] if win else "?"))
     summary[name] = row
     print("  " + " | ".join(str(v) for v in [name, *row.values()]))
 stats = [s["twin"]["s"] for s in samples if s.get("twin", {}).get("s")]
 if stats:
     last = stats[-1]
-    print(f"  twin renderer: dpr {last.get('dpr')}, reflections {last.get('reflections')}, draw calls {last.get('calls')} "
+    print(f"  twin renderer: tier {last.get('tier')}, dpr {last.get('dpr')}, reflections {last.get('reflections')}, draw calls {last.get('calls')} "
           f"(reflection {last.get('reflectionCalls')}), triangles {last.get('triangles')}, textures {last.get('textures')}, "
           f"programs {last.get('programs')}, frame ms {last.get('frameMs')}")
     print(f"  twin pixel ratio over the run: {sorted({s.get('dpr') for s in stats})}; reflections: {sorted({str(s.get('reflections')) for s in stats})}")
