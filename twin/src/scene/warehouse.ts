@@ -97,6 +97,7 @@ export function setupWarehouse(gltf: GLTF, layout: Layout): Warehouse {
     const materials: THREE.MeshStandardMaterial[] = [];
     for (const m of meshes) {
       const mat = (m.material as THREE.MeshStandardMaterial).clone();
+      mat.userData.fades = true; // both variants compile at load (Renderer.compile)
       m.material = mat;
       materials.push(mat);
     }

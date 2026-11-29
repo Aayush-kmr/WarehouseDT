@@ -159,6 +159,7 @@ export class GarageDoor {
         return { slat, local: new THREE.Matrix4().copy(pivot.matrixWorld).invert().multiply(mesh.matrixWorld) };
       });
       this.instanced.push({ inst, offsets });
+      for (const m of Array.isArray(inst.material) ? inst.material : [inst.material]) m.userData.fades = true;
     }
   }
 
@@ -268,6 +269,12 @@ export class GarageDoor {
     this.t0 = now;
     this.dur = reported ? UPDATE_S : Math.max(0.6, Math.abs(f - this.from) * FULL_TRAVEL_S);
     this.ease = reported ? linear : smoother;
+    clock.wake(now + this.dur);
+  }
+
+  /** True while the door travels or a preview is up or settling (render on demand). */
+  busy(now = clock.now): boolean {
+    return !!this.pv || (this.dur > 0 && now - this.t0 < this.dur);
   }
 
   /** Door state from Home Assistant: amber wash while opening or closing. */
@@ -277,6 +284,7 @@ export class GarageDoor {
     this.from = this.to = f;
     this.dur = 0;
     this.pv = undefined;
+    clock.wake();
   }
 
   update(camera: THREE.Camera, now = clock.now): void {
@@ -377,6 +385,7 @@ class Fade01 {
     this.from = this.value(now);
     this.to = v;
     this.t0 = now;
+    clock.wake(now + 0.3);
   }
   value(now = clock.now): number {
     return this.from + (this.to - this.from) * smooth((now - this.t0) / 0.3);
@@ -399,7 +408,7 @@ function wedgeMaterial(): THREE.ShaderMaterial {
       varying float vDepth;
       uniform float uAmount;
       void main() {
-        float a = pow(1.0 - vDepth, 1.6) * uAmount;
+        float a = pow(clamp(1.0 - vDepth, 0.0, 1.0), 1.6) * uAmount;
         gl_FragColor = vec4(vec3(0.78, 0.86, 1.0) * a * 0.075, 1.0);
       }`,
   });

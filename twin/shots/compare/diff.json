@@ -1,0 +1,19 @@
+{
+  "ref": "HEAD",
+  "left": "full tier (before)",
+  "right": "phone tier (after)",
+  "meanAbsDiff": {
+    "tab-devices": 0.8,
+    "preset-parking": 1.25,
+    "preset-man_cave": 1.54,
+    "preset-garage": 2.88,
+    "tab-glow": 0.67,
+    "tab-moods": 1.61,
+    "tab-climate": 0.73,
+    "egg-party-peak": 1.68,
+    "egg-diorama-float": 1.64,
+    "select-light": 1.54,
+    "co-danger": 0.67,
+    "mood-party-mid": 1.71
+  }
+}

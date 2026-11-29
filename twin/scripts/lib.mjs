@@ -35,7 +35,7 @@ export async function launch() {
  * window.webkit.messageHandlers.homedt that records outbound messages in window.__out, so the page
  * behaves exactly as inside the app (waits for init, sends anchors and shown).
  */
-export async function openTwin(browser, url, viewport = PHONE, { query = 'shots', native = false } = {}) {
+export async function openTwin(browser, url, viewport = PHONE, { query = 'shots', native = false, dpr } = {}) {
   const ctx = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: viewport.deviceScaleFactor ?? 1,
@@ -52,7 +52,8 @@ export async function openTwin(browser, url, viewport = PHONE, { query = 'shots'
       window.webkit = { messageHandlers: { homedt: { postMessage: (m) => window.__out.push({ t: performance.now(), ...JSON.parse(JSON.stringify(m)) }) } } };
     });
   }
-  const q = [query, `dpr=${viewport.deviceScaleFactor ?? 1}`].filter(Boolean).join('&');
+  // `dpr: null` leaves the pixel ratio to the twin's quality tier.
+  const q = [query, dpr === null ? '' : `dpr=${dpr ?? viewport.deviceScaleFactor ?? 1}`].filter(Boolean).join('&');
   await page.goto(`${url}?${q}`);
   await page.waitForFunction(() => window.__twin?.debug, null, { timeout: 30000 });
   await page.evaluate(() => window.__twin.debug.ready);

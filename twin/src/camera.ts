@@ -35,6 +35,8 @@ const PARALLAX_MAX = 2 * DEG; // 9.3
 const PARALLAX_TILT = 0.35; // rad of phone tilt for the full parallax
 const PARALLAX_PIN_PT = 6; // anchors never move more than this
 const TILT_TAU = 0.1; // s; eased over about 0.3 s
+/** Tilt changes smaller than this (rad, about 0.1 pt of parallax) don't wake the twin. */
+const TILT_DEADZONE = 0.006;
 const MOODS_DRIFT = 8 * DEG; // 9.4: +-8 degrees of azimuth on a 12 s loop
 const MOODS_PULL = 1.1; // overview pulled back 10%
 
@@ -277,7 +279,8 @@ export class CameraRig {
       case 'moods': {
         const v = this.presetView('overview', half);
         v.dist *= MOODS_PULL;
-        if (!this.reduceMotion) v.az += MOODS_DRIFT * Math.sin((now / 12) * Math.PI * 2);
+        // A decor loop: on the ambient clock, so it holds still while the twin sleeps (render on demand).
+        if (!this.reduceMotion) v.az += MOODS_DRIFT * Math.sin(((now - clock.idle) / 12) * Math.PI * 2);
         return v;
       }
       case 'climate': {
@@ -435,6 +438,7 @@ export class CameraRig {
 
   private go(intent: Intent, instant: boolean, dur: number, ease = flightEase): void {
     this.stopMomentum();
+    clock.wake();
     if (instant) {
       this.flight = undefined;
       this.intent = intent;
@@ -452,6 +456,7 @@ export class CameraRig {
       return;
     }
     this.flight = { from: cloneView(this.view), to: intent, t0: clock.now, dur, ease };
+    clock.wake(clock.now + dur);
     this.intent = intent;
     this.checkMoved();
   }
@@ -524,10 +529,37 @@ export class CameraRig {
 
   // --- Parallax and pose -----------------------------------------------------------------------------
 
-  /** Phone tilt (radians, relative to when tilt started). */
+  /** Phone tilt (radians, relative to when tilt started). Samples within TILT_DEADZONE of the eased tilt
+   * are dropped, so a phone held still (30 samples a second of sensor noise) lets the twin sleep. */
   setTilt(pitch: number, roll: number): void {
-    this.tiltTarget.pitch = Number.isFinite(pitch) ? pitch : 0;
-    this.tiltTarget.roll = Number.isFinite(roll) ? roll : 0;
+    const p = Number.isFinite(pitch) ? pitch : 0;
+    const r = Number.isFinite(roll) ? roll : 0;
+    const wantsMotion = this.parallax || this.diorama;
+    if (wantsMotion && Math.max(Math.abs(p - this.tiltNow.pitch), Math.abs(r - this.tiltNow.roll)) < TILT_DEADZONE && (p !== 0 || r !== 0)) return;
+    this.tiltTarget.pitch = p;
+    this.tiltTarget.roll = r;
+    if (wantsMotion) clock.wake();
+  }
+
+  /**
+   * Render on demand: true while the camera is still moving on its own (a flight, momentum, a rubber
+   * band, a spring, parallax easing) or a finger is down.
+   */
+  busy(now = clock.now): boolean {
+    if (this.flight || this.gesture.active) return true;
+    if (this.vel.az || this.vel.el || this.vel.zoom) return true;
+    if (this.insetTop.moving(now) || this.insetBottom.moving(now) || this.pull.moving(now)) return true;
+    const tilting = Math.abs(this.tiltTarget.pitch - this.tiltNow.pitch) > 1e-4 || Math.abs(this.tiltTarget.roll - this.tiltNow.roll) > 1e-4;
+    if (tilting && (this.parallax || this.diorama)) return true;
+    if (this.intent.kind === 'free') {
+      const v = this.view;
+      if (!this.isTop && (v.el < EL_MIN - 1e-5 || v.el > EL_MAX + 1e-5)) return true;
+      const [lo, hi] = this.zoomLimits();
+      const eq = this.equivalentDistance();
+      if (eq < lo * (1 - 1e-5) || eq > hi * (1 + 1e-5)) return true;
+    }
+    // The Moods tab camera drifts on the ambient clock; only flights and gestures wake it.
+    return false;
   }
 
   /** Jump the eased tilt to its target (staged shots). */
@@ -825,6 +857,7 @@ export class Gestures {
       'wheel',
       (e) => {
         e.preventDefault();
+        clock.wake();
         if (this.rig.diorama) {
           if (e.deltaY < 0) this.rig.onDioramaPinchIn?.();
           return;
@@ -838,6 +871,7 @@ export class Gestures {
 
   /** One pointer event, from the DOM or a script (debug.touch). */
   input(phase: 'down' | 'move' | 'up', id: number, x: number, y: number, cancel = false): void {
+    clock.wake();
     if (phase === 'down') this.onDown(id, x, y);
     else if (phase === 'move') this.onMove(id, x, y);
     else this.onUp(id, x, y, cancel);

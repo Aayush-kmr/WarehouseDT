@@ -1,6 +1,6 @@
 {
-  "date": "2026-11-29T17:10:51.646Z",
-  "passed": 80,
+  "date": "2026-11-29T23:02:36.847Z",
+  "passed": 87,
   "failed": 0,
   "framing": {
     "peek": {
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "1325 ms"
+      "detail": "1131 ms"
     },
     {
       "name": "no anchors before init",
@@ -263,7 +263,7 @@
     {
       "name": "anchors keep up at about 30 per second during a sheet drag",
       "ok": true,
-      "detail": "30 in 1 s"
+      "detail": "29 in 1 s"
     },
     {
       "name": "pull below peek zooms in, never past 1.15x, and settles on release",
@@ -278,7 +278,7 @@
     {
       "name": "tab moods drifts slowly (12 s loop, up to 8 degrees)",
       "ok": true,
-      "detail": "-5.7 degrees in 3 s"
+      "detail": "-5.9 degrees in 3 s"
     },
     {
       "name": "cameraMoved true when an orbit leaves the tab default",
@@ -429,6 +429,41 @@
       "name": "every egg sent start and end",
       "ok": true,
       "detail": ""
+    },
+    {
+      "name": "render on demand: no frames while nothing changes",
+      "ok": true,
+      "detail": "0 frames in 1.5 s"
+    },
+    {
+      "name": "a state change draws frames, then the twin sleeps again",
+      "ok": true,
+      "detail": "36 in 0.6 s, 38 in the next 2 s, 0 after"
+    },
+    {
+      "name": "tilt noise inside the dead zone keeps the twin asleep",
+      "ok": true,
+      "detail": "0 frames"
+    },
+    {
+      "name": "a real tilt wakes the parallax",
+      "ok": true,
+      "detail": "48 frames"
+    },
+    {
+      "name": "nothing is drawn while the page is hidden (app in the background)",
+      "ok": true,
+      "detail": "0 hidden, 26 after"
+    },
+    {
+      "name": "Chrome on a Mac picks the full tier",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "an iPhone picks the phone tier: lighter cars, pixel ratio 1.25, no reflection pass",
+      "ok": true,
+      "detail": "phone, dpr 1.25, 339846 tris, 124 calls"
     },
     {
       "name": "no page errors",

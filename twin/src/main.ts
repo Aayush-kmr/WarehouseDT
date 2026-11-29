@@ -8,13 +8,15 @@ import { StateStore } from './state';
 import { BRIDGE_VERSION, EGGS, isNative, listen, send as bridgeSend, TABS, type EggName, type Inbound, type Outbound, type Tab } from './bridge';
 import { clock, ColorFade, easeInOut, Fade, smooth } from './clock';
 import { Renderer } from './render';
+import { pickQuality } from './quality';
+import { startPerfHud } from './perf';
 import { BandCamera, CameraRig, FOV, type Intent } from './camera';
 import { Look } from './look';
 import { loadEnvironment, loadGLTF } from './scene/assets';
 import { setupWarehouse, type Warehouse } from './scene/warehouse';
 import { buildCars, LampHalos, RevFx, type CarRig } from './scene/cars';
 import { CO_COLORS, createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
-import { hazeMaterial, moodWaveMaterial, VIEWPORT } from './scene/fx';
+import { hazeMaterial, lightPool, moodWaveMaterial, VIEWPORT } from './scene/fx';
 import { REFLECT_LAYER, SHADOW_LAYER } from './scene/reflection';
 import { P, toLayout } from './scene/coords';
 import { SCENARIOS, scenarioStates, type Scenario } from './scenarios';
@@ -35,11 +37,13 @@ scene.background = backgroundTexture();
 scene.fog = new THREE.Fog(0x0b0f1a, 25, 60);
 const camera = new BandCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 300);
 camera.layers.enable(REFLECT_LAYER);
-const renderer = new Renderer(app, scene, camera, {
-  dpr: SHOTS ? Number(params.get('dpr')) || window.devicePixelRatio : undefined,
+const quality = pickQuality(params);
+const renderer = new Renderer(app, scene, camera, quality, {
+  // Shots pass their pixel ratio; `dpr` also pins it on a device (perf experiments).
+  dpr: Number(params.get('dpr')) || undefined,
   adaptive: !SHOTS,
 });
-RectAreaLightUniformsLib.init();
+if (quality.lights === 'all') RectAreaLightUniformsLib.init();
 
 const labels = new CSS2DRenderer();
 labels.setSize(window.innerWidth, window.innerHeight);
@@ -69,10 +73,17 @@ scene.add(hemi, key, key.target);
 key.target.position.copy(P(6, 0, 9));
 
 // Moods tab: two colored lights orbiting the man cave (always in the scene, so no shader recompiles).
-const orbit = [new THREE.PointLight(0xffffff, 0, 9, 1.6), new THREE.PointLight(0xffffff, 0, 9, 1.6)];
+// The phone tier fakes them with two soft floor pools that drift the same way.
+const orbit = quality.lights === 'all' ? [new THREE.PointLight(0xffffff, 0, 9, 1.6), new THREE.PointLight(0xffffff, 0, 9, 1.6)] : [];
+const orbitPools = quality.lights === 'all' ? [] : [lightPool(4.6, 4.6), lightPool(4.6, 4.6)];
 for (const l of orbit) {
   l.layers.enable(REFLECT_LAYER);
   scene.add(l);
+}
+for (const p of orbitPools) {
+  p.position.y = 0.018;
+  p.visible = false;
+  scene.add(p);
 }
 
 // --- World state ----------------------------------------------------------------
@@ -172,9 +183,14 @@ const env: Env = {
   },
   allocLight(make, wantsShadow) {
     if (lightsUsed >= MAX_LIGHTS) return undefined;
-    lightsUsed++;
     const l = make();
-    l.castShadow = wantsShadow && shadowsUsed < MAX_SHADOWS;
+    // Phone tier: only the fixtures' spot lights are real; area and point light glow is emissive and pools.
+    if (quality.lights === 'few' && !(l as unknown as THREE.SpotLight).isSpotLight) {
+      l.dispose();
+      return undefined;
+    }
+    lightsUsed++;
+    l.castShadow = quality.shadows && wantsShadow && shadowsUsed < MAX_SHADOWS;
     if (l.castShadow) {
       shadowsUsed++;
       (l as unknown as THREE.SpotLight).shadow.camera.layers.set(SHADOW_LAYER);
@@ -183,7 +199,7 @@ const env: Env = {
     return l;
   },
   bloom(obj) {
-    renderer.bloom.selection.add(obj);
+    renderer.addBloom(obj);
     obj.layers.enable(REFLECT_LAYER);
   },
   security: () => security,
@@ -198,7 +214,11 @@ async function load(): Promise<void> {
   const gltfP = loadGLTF(renderer.gl, './models/warehouse.glb');
   let resolvePh!: (m: Map<string, THREE.Object3D>) => void;
   const placeholders = new Promise<Map<string, THREE.Object3D>>((r) => (resolvePh = r));
-  const carsP = buildCars(renderer.gl, layout, placeholders, (m) => send({ type: 'log', level: 'warn', message: m }));
+  const carsP = buildCars(renderer.gl, layout, placeholders, (m) => send({ type: 'log', level: 'warn', message: m }), {
+    lod: quality.carLod,
+    // Proxies only draw into shadow maps and the floor reflection.
+    proxies: quality.shadows || quality.reflection,
+  });
   const [envMap, gltf] = await Promise.all([loadEnvironment(renderer.gl), gltfP]);
   scene.environment = envMap;
   warehouse = setupWarehouse(gltf, layout);
@@ -207,10 +227,10 @@ async function load(): Promise<void> {
   // The lot around the building stays on the canvas (it doesn't lift with the toy diorama).
   surroundings = buildSurroundings(layout);
   eggs.ground.add(surroundings.root);
-  renderer.bloom.selection.add(surroundings.glow);
+  renderer.addBloom(surroundings.glow);
   // Egg shader patches go on before the Look patches and before anything compiles.
   eggs.build(warehouse.root, scene);
-  renderer.reflection.attach(warehouse.floor);
+  if (quality.reflection) renderer.reflection.attach(warehouse.floor);
   for (const g of warehouse.glows) env.bloom(g);
   for (const [id, f] of warehouse.fixtures) fixtureHome.set(id, { parent: f.parent!, matrix: f.matrix.clone() });
   if (warehouse.garage) {
@@ -221,7 +241,7 @@ async function load(): Promise<void> {
   cars = await carsP;
   for (const c of cars) {
     scene.add(c.root);
-    for (const m of c.lightMeshes) renderer.bloom.selection.add(m);
+    for (const m of c.lightMeshes) renderer.addBloom(m);
     c.setLights(0, 0);
     c.reduceMotion = reduceMotion;
   }
@@ -236,7 +256,7 @@ async function load(): Promise<void> {
   rig.setLayout(layout);
   rig.goPreset('overview', true);
   // Compile every program before the first frame so it is not a long stall.
-  await renderer.gl.compileAsync(scene, camera).catch(() => undefined);
+  await renderer.compile(scene).catch(() => undefined);
 }
 
 function buildDevices(next: Device[]): void {
@@ -255,7 +275,7 @@ function buildDevices(next: Device[]): void {
     if (o instanceof CSS2DObject) o.element.remove();
   });
   viewsRoot.clear();
-  lightsUsed = warehouse.garage ? 1 : 0;
+  lightsUsed = warehouse.garage && quality.lights === 'all' ? 1 : 0;
   shadowsUsed = 0;
   devices = next;
   views = devices.map((d) => createDeviceView(d, env, viewsRoot, warehouse!.fixtures.get(d.id), warehouse!.anchors.get(d.id)));
@@ -362,6 +382,7 @@ function updateBrightness(instant = false): void {
 }
 
 store.onChange((entityId) => {
+  clock.wake();
   if (!online) return; // offline: device lights hold their last state (design 5.3)
   for (const v of views) {
     if (!v.entities.includes(entityId)) continue;
@@ -600,9 +621,14 @@ function updateWant(): void {
   send({ type: 'want', tilt: want });
   if (!want) rig.setTilt(0, 0);
 }
-document.addEventListener('visibilitychange', updateWant);
+document.addEventListener('visibilitychange', () => {
+  updateWant();
+  if (document.visibilityState !== 'hidden') clock.wake();
+});
 
 function handle(msg: Inbound): void {
+  // Render on demand: every message can change the picture (tilt wakes the camera rig itself, past a dead zone).
+  if (msg.type !== 'tilt') clock.wake();
   switch (msg.type) {
     case 'init': {
       // The model is built from the bundled layout; a pushed layout updates the camera bounds only.
@@ -737,7 +763,7 @@ function frame(): void {
       const k = Math.max(haze.alert.value(now - i * 0.35), L.w.climate);
       const a = 1 - Math.pow(1 - T * k, 1 / haze.layers.length);
       m.visible = a > 0.001;
-      m.material.uniforms.uTime.value = reduceMotion ? 0 : now;
+      m.material.uniforms.uTime.value = reduceMotion ? 0 : clock.ambient;
       m.material.uniforms.uOpacity.value = a;
       m.material.uniforms.uColor.value.copy(color);
     });
@@ -767,11 +793,18 @@ function frame(): void {
     // Moods tab: the active palette drifts around the man cave on a 12 s loop.
     const mk = L.w.moods * mood.active.value(now);
     const c = caveCenter();
+    const orbitAt = (i: number) => (reduceMotion ? 0.6 : (clock.ambient / 12) * Math.PI * 2) + i * Math.PI;
     orbit.forEach((l, i) => {
-      const a = (reduceMotion ? 0.6 : (now / 12) * Math.PI * 2) + i * Math.PI;
+      const a = orbitAt(i);
       l.position.set(c.x + Math.cos(a) * 2.3, 1.7, c.z + Math.sin(a) * 1.8);
       l.color.copy(i ? mood.c2 : mood.c1);
       l.intensity = mk * 14;
+    });
+    orbitPools.forEach((p, i) => {
+      const a = orbitAt(i);
+      p.position.set(c.x + Math.cos(a) * 2.3, 0.018, c.z + Math.sin(a) * 1.8);
+      p.material.color.copy(i ? mood.c2 : mood.c1).multiplyScalar(mk * 0.55);
+      p.visible = mk > 0.001;
     });
 
     // Lighting: baseline scaled per tab.
@@ -780,7 +813,7 @@ function frame(): void {
     hemi.intensity = (0.15 + 0.08 * w) * L.light;
     key.intensity = 0.35 * L.light;
     renderer.exposure = brightness.exposure.value(now);
-    renderer.bloom.intensity = L.bloom;
+    renderer.bloomIntensity = L.bloom;
     scene.environmentIntensity = brightness.env.value(now) * L.light;
 
     // Climate tab heat shimmer over the heater area, while heating.
@@ -788,7 +821,7 @@ function frame(): void {
     const heater = views.find((v) => v.heat);
     const shimmer = heater?.heat && !reduceMotion ? heater.heat.level(now) * L.w.climate : 0;
     lookFx.u('uShimmer').value = shimmer > 0.001 && screenRect(heater!.heat!.box, lookFx.u('uRect').value) ? shimmer : 0;
-    lookFx.u('uTime').value = now;
+    lookFx.u('uTime').value = clock.ambient;
     lookFx.u('uDesat').value = look.offlineDesat(now);
   }
   // Parallax stays within 6 pt of every pin on screen; it rests while the diorama is up.
@@ -825,6 +858,7 @@ function frame(): void {
   }
   if (!SHOTS) labels.render(scene, camera);
   sendAnchors();
+  if (stillMoving(now)) clock.wake(now);
   if (!shownSent && warehouse && cars.length === layout.parking.length) {
     shownSent = true;
     // The frame is on screen once the browser presents it, at the next animation frame.
@@ -833,6 +867,43 @@ function frame(): void {
       send({ type: 'shown', ms: shownMs });
     });
   }
+}
+
+const lastView = { world: new THREE.Matrix4(), proj: new THREE.Matrix4() };
+/**
+ * Render on demand: is anything still animating that no Fade or Spring covers? Signals keep the twin
+ * awake (a CO alert's haze and hazards, the heat shimmer, eggs, the garage, a mood wave, a dissolve);
+ * decor loops on the ambient clock don't. A camera that moved since the last frame always counts.
+ */
+function stillMoving(now: number): boolean {
+  return busyReasons(now, true).length > 0;
+}
+
+/** What keeps the twin awake right now (debug: `__twin.debug.awakeReasons()`). */
+function busyReasons(now: number, first = false): string[] {
+  const out: string[] = [];
+  const add = (why: string, on: unknown) => {
+    if (on) out.push(why);
+    return first && out.length > 0;
+  };
+  const camMoved = !matrixClose(lastView.world, camera.matrixWorld) || !matrixClose(lastView.proj, camera.projectionMatrix);
+  if (first) {
+    lastView.world.copy(camera.matrixWorld);
+    lastView.proj.copy(camera.projectionMatrix);
+  }
+  if (add('camera moved', camMoved) || add('camera rig', rig.busy(now)) || add('eggs', eggs.busy(now))) return out;
+  if (add('dissolve', pendingCut || renderer.dissolve.alpha > 0.001) || add('garage', warehouse?.garage?.busy(now))) return out;
+  if (add('cars', cars.some((c) => c.busy(now)))) return out;
+  for (const v of views) if (add(`device ${v.device.id}`, v.busy?.(now))) return out;
+  if (add('mood wave', mood.mesh?.visible)) return out;
+  if (add('CO alert haze', !reduceMotion && haze.alert.value(now) > 0.001)) return out; // the haze keeps drifting
+  add('heat shimmer', (renderer.look.u('uShimmer').value as number) > 0.001);
+  return out;
+}
+
+function matrixClose(a: THREE.Matrix4, b: THREE.Matrix4): boolean {
+  for (let i = 0; i < 16; i++) if (Math.abs(a.elements[i] - b.elements[i]) > 1e-6) return false;
+  return true;
 }
 
 /** Project a world box to a screen UV rect (0..1, y up). False when it is behind the camera. */
@@ -897,13 +968,24 @@ function sendAnchors(): void {
   send({ type: 'anchors', anchors: next });
 }
 
+let drawnWakes = -1;
+/**
+ * One animation frame. Render on demand: nothing is drawn (and decor time stands still) while the page
+ * is hidden or the app is in the background, or while nothing changes; see `clock.wake`.
+ */
 function loop(): void {
   requestAnimationFrame(loop);
   clock.tick();
+  if (document.visibilityState === 'hidden' || (!clock.awake && clock.wakes === drawnWakes)) {
+    clock.sleep();
+    return;
+  }
   frame();
+  drawnWakes = clock.wakes;
 }
 
 window.addEventListener('resize', () => {
+  clock.wake();
   renderer.resize();
   labels.setSize(window.innerWidth, window.innerHeight);
   VIEWPORT.value.set(window.innerWidth, window.innerHeight);
@@ -934,6 +1016,22 @@ const ready = load().then(() => {
   updateBrightness(true);
   send({ type: 'ready', version: BRIDGE_VERSION });
   if (!isNative()) updateWant();
+  if (params.has('perf') && params.get('perf') !== '0') {
+    startPerfHud(
+      {
+        stats: () => renderer.stats(),
+        awake: () => clock.awake,
+        touch: (phase, id, x, y) => rig.gesture.input(phase, id, x, y),
+        viewport: (top, bottom, interactive) => handle({ type: 'viewport', insetTop: top, insetBottom: bottom, interactive }),
+        party: () => eggs.shake(),
+        reset: () => {
+          eggs.reset();
+          rig.recenter(true);
+        },
+      },
+      { auto: params.has('auto') },
+    );
+  }
 });
 
 const debug = {
@@ -1090,6 +1188,11 @@ const debug = {
       rig.gesture.input('up', 9, sx, sy);
     }
   },
+  /** Where the draw calls and triangles come from: visible meshes per top-level group, lights, materials. */
+  census: () => census(),
+  awakeReasons: () => busyReasons(clock.now),
+  /** Debug: compiled shader programs by name. */
+  programs: () => (renderer.gl.info.programs ?? []).map((p) => p.name),
   carScreen: (id: string) => {
     const c = cars.find((x) => x.bay.id === id);
     if (!c) return undefined;
@@ -1104,6 +1207,37 @@ if (SHOTS) clock.pause();
 loop();
 
 // --- Helpers -----------------------------------------------------------------------
+function census(): Record<string, unknown> {
+  const groups: Record<string, { meshes: number; triangles: number; materials: Set<string>; casters: number }> = {};
+  const lights: string[] = [];
+  const groupOf = (o: THREE.Object3D): string => {
+    const path: string[] = [];
+    for (let p: THREE.Object3D | null = o; p && p !== scene; p = p.parent) path.unshift(p.name || p.type);
+    if (path[0] === 'warehouse') return `warehouse/${path[1] ?? ''}`;
+    if (path[0] === 'devices') return 'devices';
+    return path[0] ?? '?';
+  };
+  scene.traverseVisible((o) => {
+    const l = o as THREE.Light;
+    if (l.isLight) lights.push(`${l.type}${l.castShadow ? ' (shadow)' : ''} ${l.intensity.toFixed(2)}`);
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || !m.layers.test(camera.layers)) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    if (mats.every((x) => !x.visible)) return;
+    const g = (groups[groupOf(o)] ??= { meshes: 0, triangles: 0, materials: new Set(), casters: 0 });
+    g.meshes++;
+    const geo = m.geometry;
+    const count = geo.index ? geo.index.count : geo.attributes.position.count;
+    g.triangles += (count / 3) * ((m as unknown as THREE.InstancedMesh).count ?? 1);
+    for (const x of mats) g.materials.add(`${x.type}:${x.name}`);
+    if (m.castShadow) g.casters++;
+  });
+  return {
+    groups: Object.fromEntries(Object.entries(groups).map(([k, v]) => [k, { ...v, materials: v.materials.size }])),
+    lights,
+  };
+}
+
 function sceneTextures(): { where: string; texture: THREE.Texture }[] {
   const found = new Map<THREE.Texture, string>();
   const add = (v: unknown, where: string) => {

@@ -1,0 +1,90 @@
+{
+  "date": "2026-11-29T22:21:32.355Z",
+  "view": {
+    "width": 393,
+    "height": 852,
+    "deviceScaleFactor": 3
+  },
+  "frames": 90,
+  "tiers": {
+    "full": {
+      "scenarios": {
+        "idle": {
+          "ms": 10.3,
+          "p90": 12.5,
+          "calls": 182,
+          "triangles": 949059,
+          "programs": 94,
+          "dpr": 2,
+          "canvas": [
+            786,
+            1704
+          ]
+        },
+        "orbit": {
+          "ms": 9.08,
+          "p90": 9.5,
+          "calls": 182,
+          "triangles": 949059,
+          "programs": 94,
+          "dpr": 2,
+          "canvas": [
+            786,
+            1704
+          ]
+        },
+        "sheet": {
+          "ms": 9.15,
+          "p90": 9.5,
+          "calls": 184,
+          "triangles": 949563,
+          "programs": 94,
+          "dpr": 2,
+          "canvas": [
+            786,
+            1704
+          ]
+        },
+        "party": {
+          "ms": 11.77,
+          "p90": 12.1,
+          "calls": 142,
+          "triangles": 578885,
+          "programs": 95,
+          "dpr": 2,
+          "canvas": [
+            786,
+            1704
+          ]
+        },
+        "climate": {
+          "ms": 9.56,
+          "p90": 9.8,
+          "calls": 188,
+          "triangles": 949071,
+          "programs": 96,
+          "dpr": 2,
+          "canvas": [
+            786,
+            1704
+          ]
+        }
+      },
+      "errors": [],
+      "onDemand": {
+        "idle": {
+          "frames": 0,
+          "draws": 0
+        },
+        "change": {
+          "frames": 74,
+          "draws": 13468
+        },
+        "settled": {
+          "frames": 0,
+          "draws": 0
+        }
+      }
+    }
+  }
+}

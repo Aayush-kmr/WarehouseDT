@@ -172,6 +172,7 @@ export class Eggs {
     if (this.couchActive) return;
     this.couchT0 = now;
     this.couchActive = true;
+    clock.wake(now);
     this.egg('comfy_couch', true);
     this.haptic('soft');
   }
@@ -193,6 +194,7 @@ export class Eggs {
     // The rainbow chase runs 8 s from the shake (the ball lowers during its first 1.2 s), then the ball rises.
     const stopAt = now + PARTY_S;
     this.party = { t0: now, stopAt, end: stopAt + (reduce ? FADE_RM_S : BALL_RISE_S), reduce, dropFrom: 1, early: false };
+    clock.wake(now);
     this.egg('party', true);
     this.haptic('success');
   }
@@ -256,6 +258,13 @@ export class Eggs {
     this.wasDio = false;
     this.env.rig.diorama = false;
     this.update(clock.now);
+    clock.wake();
+  }
+
+  /** Render on demand: an egg is animating (the toy diorama floats for as long as it is up). */
+  busy(now = clock.now): boolean {
+    const a = this.active(now);
+    return a.car_rev || a.comfy_couch || a.party || a.diorama;
   }
 
   /** Which eggs are running (debug and tests). */
