@@ -3,16 +3,17 @@
 three.js 3D twin of the warehouse: a Blender-built mesh scene lit like a product render, with the four real cars and a cozy man cave. Runs standalone in a browser (with a mock control panel) or inside the iOS app's `WKWebView`, served from the app bundle at `homedt://twin/`.
 
 ```bash
-npm install && npx playwright install chromium
+npm install && npx playwright install chromium webkit
 npm run dev              # browser at http://localhost:5173, mock panel bottom left
 npm run build            # typecheck + build the dist/ folder (index.html + assets, all local)
 npm run build:ios        # build, then copy dist/ into ios/HomeDT/Resources/twin/
 npm run check:contracts  # validate contracts/*.json
+npm run check:webkit     # read every scene texture back through WebKit's WebGL (speckle check) + shots/webkit/
 npm run model            # rebuild public/models/warehouse.glb with Blender (about 1.5 min)
 npm run test             # bridge 1.3 tests: anchors, framing, gestures, eggs, previews -> shots/tests.json
 npm run shots            # the Round 2 and 3 shots at 1206x2622 + shots/stats.json (party budget too)
 npm run record [-- clip] # WebM clips into shots/motion/
-npm run verify           # typecheck, build, contracts, tests, shots; fails on any budget breach
+npm run verify           # typecheck, build, contracts, tests, WebKit textures, shots; fails on any budget breach
 ```
 
 - **Model:** `model/build_warehouse.py` rebuilds the scene from `contracts/layout.json` and `devices.json` (Blender 5.x), bakes AO and a soft base light, and calls `model/compress.mjs` (meshopt + KTX2). It also adds the cozy props (cushions, throw, pouf, plants, string lights, lamp, books, print) with three vertex-colored materials. Node and material conventions are in the script header.
@@ -23,4 +24,5 @@ npm run verify           # typecheck, build, contracts, tests, shots; fails on a
 - **Previews and eggs:** `preview` shows a control's result before Home Assistant confirms it (lights, strip, warmth, thermostat, garage up to 15%, soundbar volume); a real `state` replaces it. `src/eggs.ts` holds the four easter eggs (car rev, comfy couch, party, toy diorama): visual and haptic only, each with its Reduce Motion version. The couch, cushion, plant and string light motion and the disco spots are shader patches, so they cost no draw calls.
 - **App link:** all communication goes through `src/bridge.ts` (`contracts/bridge-protocol.md`, v1.3). `shown` is sent after the first presented frame with the warehouse and all cars. In the browser, tapping a device toggles it; in the app, a tap opens the native control card.
 - **Debug:** `window.__twin.debug` (stats, frameFit, cameraState, anchors, setState, camera, tabCamera, select, viewport, tab, touch, tilt, egg, sent, step, settle, and more). The mock panel has rows for the sheet drag, each preview, tilt, shake and every egg. All animations run on one clock, so shots and clips are deterministic. Add `?shots` to the URL to hide the panel and labels and start with time paused.
-- **Headless renders** use Playwright's Chromium. Clips are encoded in the page with WebCodecs, so no ffmpeg is needed.
+- **Textures:** made in code (`computedTexture`, `softRectTexture` in `src/scene/fx.ts`), never on a 2D canvas with transparency. WebKit dithers canvas gradients per channel, and the un-premultiply on upload turns that into colored speckles; `check:webkit` fails if one comes back.
+- **Headless renders** use Playwright's Chromium (`TWIN_BROWSER=webkit` switches the shared launcher to WebKit). Clips are encoded in the page with WebCodecs, so no ffmpeg is needed.

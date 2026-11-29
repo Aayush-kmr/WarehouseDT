@@ -1,4 +1,4 @@
-// npm run verify: typecheck, build, check:contracts, bridge tests, shots; exits non-zero on any failure
+// npm run verify: typecheck, build, check:contracts, bridge tests, WebKit textures, shots; exits non-zero on any failure
 // or budget breach.
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ run('npx tsc --noEmit');
 run('npx vite build');
 run('node scripts/check-contracts.mjs');
 run('node scripts/test.mjs');
+run('node scripts/webkit.mjs');
 run('node scripts/shots.mjs');
 
 const s = JSON.parse(readFileSync(join(SHOTS_DIR, 'stats.json'), 'utf8'));

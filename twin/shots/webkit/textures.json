@@ -1,0 +1,348 @@
+{
+  "date": "2026-11-29T17:11:33.325Z",
+  "textures": [
+    {
+      "where": "scene.background",
+      "kind": "canvas",
+      "source": "canvas",
+      "width": 16,
+      "height": 512,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "scene.environment",
+      "kind": "texture",
+      "source": "none",
+      "skipped": true
+    },
+    {
+      "where": "Mesh.map",
+      "kind": "data",
+      "source": "array",
+      "width": 128,
+      "height": 128,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "Mesh.map",
+      "kind": "data",
+      "source": "array",
+      "width": 256,
+      "height": 256,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "bathroom_1.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "bathroom_2.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "bathroom_3.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "bathroom_4.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "floor.map",
+      "kind": "compressed",
+      "source": "none",
+      "width": 1020,
+      "height": 1528,
+      "skipped": true
+    },
+    {
+      "where": "floor.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "floor.roughnessMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 1020,
+      "height": 1528,
+      "skipped": true
+    },
+    {
+      "where": "garage_rails.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "roof_ceiling.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_decor_1.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_decor_2.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_decor_3.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_1.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_1.normalMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 256,
+      "height": 256,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_2.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_4.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_5.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_6.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_7.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_8.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "static_man_cave_9.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "wall_back.aoMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 2048,
+      "height": 2048,
+      "skipped": true
+    },
+    {
+      "where": "Mesh.map",
+      "kind": "data",
+      "source": "array",
+      "width": 64,
+      "height": 128,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "Mesh.map",
+      "kind": "data",
+      "source": "array",
+      "width": 64,
+      "height": 128,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "Mesh.map",
+      "kind": "data",
+      "source": "array",
+      "width": 64,
+      "height": 128,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "Mesh.map",
+      "kind": "data",
+      "source": "array",
+      "width": 64,
+      "height": 128,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "contact_shadow.map",
+      "kind": "data",
+      "source": "array",
+      "width": 128,
+      "height": 128,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "badge.map",
+      "kind": "compressed",
+      "source": "none",
+      "width": 512,
+      "height": 512,
+      "skipped": true
+    },
+    {
+      "where": "badge.normalMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 256,
+      "height": 256,
+      "skipped": true
+    },
+    {
+      "where": "rim.map",
+      "kind": "compressed",
+      "source": "none",
+      "width": 512,
+      "height": 512,
+      "skipped": true
+    },
+    {
+      "where": "rim.roughnessMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 512,
+      "height": 512,
+      "skipped": true
+    },
+    {
+      "where": "badge.map",
+      "kind": "compressed",
+      "source": "none",
+      "width": 256,
+      "height": 256,
+      "skipped": true
+    },
+    {
+      "where": "badge.normalMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 256,
+      "height": 256,
+      "skipped": true
+    },
+    {
+      "where": "badge.roughnessMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 256,
+      "height": 256,
+      "skipped": true
+    },
+    {
+      "where": "tire.normalMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 512,
+      "height": 512,
+      "skipped": true
+    },
+    {
+      "where": "badge.map",
+      "kind": "compressed",
+      "source": "none",
+      "width": 1024,
+      "height": 1024,
+      "skipped": true
+    },
+    {
+      "where": "badge.normalMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 512,
+      "height": 512,
+      "skipped": true
+    },
+    {
+      "where": "badge.roughnessMap",
+      "kind": "compressed",
+      "source": "none",
+      "width": 512,
+      "height": 512,
+      "skipped": true
+    }
+  ],
+  "errors": []
+}
