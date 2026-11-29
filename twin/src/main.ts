@@ -1051,6 +1051,7 @@ const debug = {
     else eggs.dioramaLift();
   },
   eggs: () => eggs.active(),
+  couchPieces: () => eggs.couchPieces,
   probe: (id: string) => views.find((v) => v.device.id === id)?.probe?.(clock.now),
   garage: () => ({ value: warehouse?.garage?.value() ?? 0, target: warehouse?.garage?.target ?? 0, previewing: !!warehouse?.garage?.previewing }),
   /** Screen point (CSS) of a layout point, for scripted taps. */
@@ -1058,6 +1059,28 @@ const debug = {
     camera.updateMatrixWorld();
     const v = P(x, y, z).project(camera);
     return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+  },
+  /** Rear three-quarter view of one car (clips of the car rev). */
+  frameCar: (id: string, instant = true) => {
+    const c = cars.find((x) => x.bay.id === id);
+    if (!c) return;
+    const [cx, cz] = c.bay.center;
+    const [w, l] = c.bay.size;
+    const box = new THREE.Box3().setFromPoints([P(cx - w / 2 - 0.6, 0, cz - l / 2 - 0.4), P(cx + w / 2 + 0.6, 1.5, cz + l / 2 + 1.6)]);
+    rig.frameBoxFrom(box, (cx < layout.building.width / 2 ? 165 : 155) * (Math.PI / 180), (30 * Math.PI) / 180, instant);
+    rig.update();
+    warehouse?.updateFades(camera, instant);
+  },
+  /** Tap a layout point `count` times through the gesture layer (2 = a double tap). */
+  tapLayout: (x: number, y: number, z: number, count = 1) => {
+    camera.updateMatrixWorld();
+    const v = P(x, y, z).project(camera);
+    const sx = ((v.x + 1) / 2) * window.innerWidth;
+    const sy = ((1 - v.y) / 2) * window.innerHeight;
+    for (let i = 0; i < count; i++) {
+      rig.gesture.input('down', 9, sx, sy);
+      rig.gesture.input('up', 9, sx, sy);
+    }
   },
   carScreen: (id: string) => {
     const c = cars.find((x) => x.bay.id === id);

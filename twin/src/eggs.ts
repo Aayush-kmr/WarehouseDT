@@ -63,6 +63,8 @@ export class Eggs {
   private shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private table: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private pose = new THREE.Matrix4();
+  /** What the comfy couch found in the model (debug and the report). */
+  couchPieces: Record<string, number> = {};
 
   constructor(private env: EggEnv) {
     this.ground.name = 'ground';
@@ -99,7 +101,7 @@ export class Eggs {
     this.table.scale.set(W * 3.2, L * 2.6, 1);
     this.table.position.copy(P(W / 2, -0.018, L / 2));
     root.updateMatrixWorld(true);
-    prepareCouch(root, layout);
+    this.couchPieces = prepareCouch(root, layout);
     const cave = layout.zones.find((z) => z.id === 'man_cave')?.rect ?? [W * 0.6, 0, W, L * 0.27];
     couchU.uWaveX.value.set(cave[0] - 0.2, cave[2] + 0.4);
 
@@ -484,7 +486,7 @@ float couchSpring(float t) {
  *   aBounce: (delay s, kind 1 seat squash | 2 cushion hop | 3 backrest, piece bottom y, piece height)
  *   aWiggle: (plant base y, plant height, phase)
  */
-function prepareCouch(root: THREE.Object3D, layout: Layout): void {
+function prepareCouch(root: THREE.Object3D, layout: Layout): Record<string, number> {
   const couch = layout.furniture.find((f) => f.type === 'u_couch');
   const rect = couch?.rect ?? [9, 0.6, 11.8, 4.2];
   // Path along the U (open toward -x): one arm, the base, the other arm. Cushions bounce in this order.
@@ -592,6 +594,8 @@ function prepareCouch(root: THREE.Object3D, layout: Layout): void {
 
   // String lights (and the lamp and cove, which share the material, below 1.7 m are left alone).
   for (const mesh of meshes('warm_glow')) patchTwinkle(mesh.material as THREE.MeshStandardMaterial);
+  const count = (k: number) => pieces.filter((p) => p.kind === k).length;
+  return { seats: count(1), cushions: count(2), backrests: count(3), plants: plants.length };
 }
 
 /** Plant positions as the Blender script places them (model/build_warehouse.py, build_decor). */
@@ -686,8 +690,8 @@ function patchBounce(mat: THREE.MeshStandardMaterial): void {
           vec3 ew = (modelMatrix * vec4(transformed, 1.0)).xyz;
           float rel = clamp((ew.y - aBounce.z) / aBounce.w, 0.0, 1.0);
           vec3 d = vec3(0.0);
-          if (aBounce.y < 1.5) d.y = -b * 0.16 * aBounce.w * rel;           // seat squash
-          else if (aBounce.y < 2.5) d.y = b * 0.08 - max(-b, 0.0) * 0.06 * aBounce.w * rel; // cushion hop
+          if (aBounce.y < 1.5) d.y = -b * 0.26 * aBounce.w * rel;           // seat squash
+          else if (aBounce.y < 2.5) d.y = b * 0.14 - max(-b, 0.0) * 0.1 * aBounce.w * rel; // cushion hop
           else d.y = -b * 0.05 * aBounce.w * rel;                          // backrest
           transformed += inverse(mat3(modelMatrix)) * d;
         }

@@ -417,6 +417,12 @@ export class CameraRig {
     this.go(back, instant, RETURN_S);
   }
 
+  /** Frame a box from a given side (debug: rear three-quarter views of the cars). */
+  frameBoxFrom(box: THREE.Box3, az: number, el: number, instant = false): void {
+    this.restore = undefined;
+    this.go({ kind: 'box', box, az, el }, instant, FLY_S);
+  }
+
   /** Double tap on a zone: frame its box from the current side. */
   frameBox(box: THREE.Box3, instant = false): void {
     this.restore = undefined;

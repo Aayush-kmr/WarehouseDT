@@ -24,11 +24,14 @@ vec3 discoSpots(vec3 p, vec3 n) {
   const float M = 13.0;
   float lon = atan(d.z, d.x);
   float lat = asin(clamp(d.y, -1.0, 1.0));
-  vec2 cell = floor(vec2((lon / 6.2831853 + 0.5) * N, (lat / 3.1415927 + 0.5) * M));
+  // Rings of facets: fewer per ring toward the poles, so spots keep their spacing (no fan under the ball).
+  float row = floor((lat / 3.1415927 + 0.5) * M);
+  float ring = max(3.0, floor(N * cos(((row + 0.5) / M - 0.5) * 3.1415927) + 0.5));
+  vec2 cell = vec2(floor((lon / 6.2831853 + 0.5) * ring), row);
   float h = discoHash(cell);
   if (h < 0.3) return vec3(0.0);
   vec2 jit = vec2(discoHash(cell + 7.1), discoHash(cell + 3.7)) * 0.5 + 0.25;
-  float clon = ((cell.x + jit.x) / N - 0.5) * 6.2831853;
+  float clon = ((cell.x + jit.x) / ring - 0.5) * 6.2831853;
   float clat = ((cell.y + jit.y) / M - 0.5) * 3.1415927;
   vec3 cd = vec3(cos(clat) * cos(clon), sin(clat), cos(clat) * sin(clon));
   float ang = acos(clamp(dot(d, cd), -1.0, 1.0));

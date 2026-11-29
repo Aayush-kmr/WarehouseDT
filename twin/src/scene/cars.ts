@@ -313,7 +313,8 @@ export class CarRig {
       head = Math.max(head, flash);
       if (this.reduceMotion) tail = Math.max(tail, flash);
       else {
-        tail = Math.max(tail, smooth(rt / 0.08) * (1 - smooth((rt - 1.0) / 0.7)));
+        // The Taycan keeps its red low so the blue sweep reads.
+        tail = Math.max(tail, smooth(rt / 0.08) * (1 - smooth((rt - 1.0) / 0.7)) * (this.flavor === 'taycan' ? 0.3 : 1));
         squat = SQUAT * springImpulse(rt - 0.04, SQUAT_SPRING.response, SQUAT_SPRING.damping);
         if (this.flavor === 'taycan') {
           this.sweep.uRevSweep.value = -1.25 + 2.5 * smooth((rt - 0.1) / 0.75);
@@ -365,8 +366,10 @@ function patchLightBar(mat: THREE.MeshStandardMaterial, u: Record<string, { valu
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         if (uRevAmt > 0.001) {
-          float rx = (vRevX / uRevHalf - uRevSweep) / 0.22;
-          totalEmissiveRadiance += vec3(0.12, 0.42, 1.0) * 7.0 * exp(-rx * rx) * uRevAmt;
+          float rx = (vRevX / uRevHalf - uRevSweep) / 0.3;
+          float band = exp(-rx * rx) * uRevAmt;
+          // The band replaces the red under it, so it reads blue, with a faint blue wash across the bar.
+          totalEmissiveRadiance = totalEmissiveRadiance * (1.0 - 0.92 * band) + vec3(0.05, 0.3, 1.0) * (6.5 * band + 0.6 * uRevAmt);
         }`,
       );
   };

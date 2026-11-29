@@ -26,6 +26,8 @@ const check = (ok, msg) => {
 };
 check(s.maxDrawCalls <= BUDGET.drawCalls, `draw calls (max over shots, full frame) ${s.maxDrawCalls} <= ${BUDGET.drawCalls}`);
 check(s.maxTriangles <= BUDGET.triangles, `triangles (max over shots) ${s.maxTriangles} <= ${BUDGET.triangles}`);
+check(s.party?.maxDrawCalls <= BUDGET.drawCalls && s.party?.overview?.running && s.party?.man_cave?.running, `draw calls with the party egg running ${s.party?.maxDrawCalls} <= ${BUDGET.drawCalls}`);
+check(s.party?.maxTriangles <= BUDGET.triangles, `triangles with the party egg running ${s.party?.maxTriangles} <= ${BUDGET.triangles}`);
 check(s.distBytes <= BUDGET.distBytes, `dist/ ${(s.distBytes / 1e6).toFixed(1)} MB <= 40 MB`);
 check(typeof s.shownMs?.median === 'number', `shownMs recorded (${s.shownMs?.median} ms headless)`);
 const slow = s.shots.filter((x) => x.renderMs >= BUDGET.shotMs);
