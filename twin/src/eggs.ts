@@ -36,7 +36,7 @@ const BALL_RISE_S = 1.2;
 const FADE_RM_S = 0.4;
 const BALL_R = 0.3;
 // Diorama.
-const LIFT_M = 1.6;
+const LIFT_M = 2.6;
 const TILT_MAX = (8 * Math.PI) / 180;
 const LIFT_SPRING = { response: 0.7, damping: 0.72 };
 const LAND_SPRING = { response: 0.38, damping: 0.5 };
@@ -61,6 +61,7 @@ export class Eggs {
   private party?: { t0: number; stopAt: number; end: number; reduce: boolean; dropFrom: number; early: boolean };
   private dio?: { t0: number; landing: boolean; landT0: number; hit: boolean; lift: Spring; reduce: boolean; tilt: { x: number; z: number } };
   private shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private table: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private pose = new THREE.Matrix4();
 
   constructor(private env: EggEnv) {
@@ -73,7 +74,15 @@ export class Eggs {
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.renderOrder = -1;
     this.shadow.visible = false;
-    this.ground.add(this.shadow);
+    // A soft pool of light on the canvas, so the shadow reads against the dark background.
+    this.table = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0x000000, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, fog: false }),
+    );
+    this.table.rotation.x = -Math.PI / 2;
+    this.table.renderOrder = -2;
+    this.table.visible = false;
+    this.ground.add(this.table, this.shadow);
   }
 
   // --- Setup ---------------------------------------------------------------------------------------
@@ -87,6 +96,8 @@ export class Eggs {
     const { width: W, length: L, height: H } = layout.building;
     this.shadow.scale.set(W * 1.25, L * 1.18, 1);
     this.shadow.position.copy(P(W / 2, -0.015, L / 2));
+    this.table.scale.set(W * 3.2, L * 2.6, 1);
+    this.table.position.copy(P(W / 2, -0.018, L / 2));
     root.updateMatrixWorld(true);
     prepareCouch(root, layout);
     const cave = layout.zones.find((z) => z.id === 'man_cave')?.rect ?? [W * 0.6, 0, W, L * 0.27];
@@ -230,6 +241,20 @@ export class Eggs {
     return d.landing ? Math.abs(x) : x;
   }
 
+  /** Drop every egg at once, without messages (staged shots and clips start clean). */
+  reset(): void {
+    this.taps.clear();
+    this.revs = [];
+    for (const c of this.env.cars()) c.resetRev();
+    this.couchActive = false;
+    this.couchT0 = -1e9;
+    this.party = undefined;
+    this.dio = undefined;
+    this.wasDio = false;
+    this.env.rig.diorama = false;
+    this.update(clock.now);
+  }
+
   /** Which eggs are running (debug and tests). */
   active(now = clock.now): Record<EggName, boolean> {
     return {
@@ -328,6 +353,7 @@ export class Eggs {
       this.ground.matrix.identity();
       this.ground.matrixWorldNeedsUpdate = true;
       this.shadow.visible = false;
+      this.table.visible = false;
       this.env.tiltShift(0, 0.5);
       return;
     }
@@ -370,9 +396,11 @@ export class Eggs {
     this.ground.matrix.copy(rig.groundMatrix);
     this.ground.matrixWorldNeedsUpdate = true;
     const k = THREE.MathUtils.clamp(h / LIFT_M, 0, 1.2);
-    this.shadow.visible = k > 0.005;
-    this.shadow.material.opacity = 0.75 * Math.min(1, k);
-    const s = 1 + 0.18 * k;
+    this.shadow.visible = this.table.visible = k > 0.005;
+    this.shadow.material.opacity = 0.85 * Math.min(1, k);
+    this.table.material.color.setRGB(0.16, 0.2, 0.32).multiplyScalar(Math.min(1, k));
+    // Higher means a larger, softer shadow.
+    const s = 0.95 + 0.2 * k;
     this.shadow.scale.set(W * 1.25 * s, L * 1.18 * s, 1);
     // Sharp band around the band center, where the model floats.
     const b = rig.band();

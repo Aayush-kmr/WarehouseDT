@@ -96,6 +96,10 @@ export class CarRig {
     return true;
   }
 
+  resetRev(): void {
+    this.revT0 = -1e9;
+  }
+
   /** Seconds into the current rev, or -1 when not revving. */
   revTime(now = clock.now): number {
     const t = now - this.revT0;

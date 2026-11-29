@@ -409,6 +409,7 @@ rig.onTap = (x, y) => {
 
 function deviceAt(): DeviceView | undefined {
   for (const h of raycaster.intersectObjects(views.map((v) => v.root), true)) {
+    if (!h.object.userData.pick) continue;
     const id = h.object.userData.deviceId as string | undefined;
     const view = id ? views.find((v) => v.device.id === id) : undefined;
     if (view) return view;
@@ -705,6 +706,7 @@ function setOnline(on: boolean, instant = false): void {
 let anchorsDirty = true;
 let anchorsForce = false;
 let lastAnchorsAt = -1e9;
+const ANCHOR_MS = 1000 / 30;
 let lastAnchors: Record<string, [number, number, boolean]> = {};
 let shownMs: number | undefined;
 let shownSent = false;
@@ -872,7 +874,7 @@ function computeAnchors(): Record<string, [number, number, boolean]> {
 function sendAnchors(): void {
   if (!views.length || !initialized) return;
   const t = performance.now();
-  if (!anchorsForce && t - lastAnchorsAt < 1000 / 30) return;
+  if (!anchorsForce && t - lastAnchorsAt < ANCHOR_MS) return;
   const next = computeAnchors();
   const changed =
     anchorsForce ||
@@ -884,7 +886,8 @@ function sendAnchors(): void {
   if (!changed) return;
   anchorsForce = false;
   anchorsDirty = false;
-  lastAnchorsAt = t;
+  // A fixed 30 per second cadence that stays aligned with 60 and 120 Hz frames.
+  lastAnchorsAt = Math.max(lastAnchorsAt + ANCHOR_MS, t - ANCHOR_MS);
   lastAnchors = next;
   send({ type: 'anchors', anchors: next });
 }
@@ -918,6 +921,8 @@ const ready = load().then(() => {
         scenario: setScenario,
         send: (m) => handle(m),
         select: (id) => select(id),
+        egg: (name, arg) => debug.egg(name, arg),
+        cars: cars.map((c) => ({ id: c.bay.id, model: c.bay.model })),
       });
     }
   }
@@ -1030,7 +1035,11 @@ const debug = {
   touch: (phase: 'down' | 'move' | 'up', id: number, x: number, y: number) => rig.gesture.input(phase, id, x, y),
   moved: () => rig.isMoved,
   pull: () => rig.pullZoom(),
-  tilt: (pitch: number, roll: number) => rig.setTilt(pitch, roll),
+  tilt: (pitch: number, roll: number, instant = false) => {
+    rig.setTilt(pitch, roll);
+    if (instant) rig.snapTilt();
+  },
+  resetEggs: () => eggs.reset(),
   wantTilt: () => wantTilt,
   /** Run an egg directly (the mock panel and scripts). car_rev takes a bay id (default all four). */
   egg: (name: EggName, arg?: string) => {
@@ -1042,6 +1051,8 @@ const debug = {
     else eggs.dioramaLift();
   },
   eggs: () => eggs.active(),
+  probe: (id: string) => views.find((v) => v.device.id === id)?.probe?.(clock.now),
+  garage: () => ({ value: warehouse?.garage?.value() ?? 0, target: warehouse?.garage?.target ?? 0, previewing: !!warehouse?.garage?.previewing }),
   /** Screen point (CSS) of a layout point, for scripted taps. */
   screenOf: (x: number, y: number, z: number) => {
     camera.updateMatrixWorld();
@@ -1086,7 +1097,7 @@ function ground(): THREE.Object3D {
   );
   m.rotation.x = -Math.PI / 2;
   m.position.copy(P(W / 2, -0.02, L / 2));
-  m.renderOrder = -1;
+  m.renderOrder = -3;
   m.name = 'ground';
   return m;
 }

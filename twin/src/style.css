@@ -76,3 +76,13 @@ body.edit-mode canvas {
   min-width: 52px;
   align-self: center;
 }
+.mock-panel .slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: rgba(235, 235, 245, 0.75);
+  font-size: 11px;
+}
+.mock-panel .slider input {
+  width: 90px;
+}

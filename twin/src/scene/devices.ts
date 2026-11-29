@@ -67,6 +67,8 @@ export interface DeviceView {
   preview?(attrs: Record<string, unknown> | null, store: StateStore): void;
   /** Party egg (9.6): rainbow chase override, k 0..1, this light's hue 0..1. Visual only. */
   party?(k: number, hue: number, time: number): void;
+  /** Debug and tests: the shown level (lights, strip, heat, soundbar) and whether a preview is up. */
+  probe?(now: number): { level: number; previewing: boolean };
 }
 
 /** A real state with preview attributes on top. A previewed color replaces every other color form. */
@@ -394,6 +396,7 @@ export function createDeviceView(
           partyK = k;
           partyColor.setHSL(hue, 0.95, 0.55);
         },
+        probe: (now) => ({ level: level.value(now), previewing }),
         mood(c, at, fade) {
           moodColor.copy(c);
           moodAt = at;
@@ -541,6 +544,7 @@ export function createDeviceView(
           u.uParty.value = k;
           u.uPartyTime.value = time;
         },
+        probe: (now) => ({ level: lvl.value(now), previewing }),
         tick(now) {
           u.uPulse.value = pulse.value(now) > 1 ? -1 : pulse.value(now);
           if (now >= moodAt) {
@@ -891,6 +895,9 @@ export function createDeviceView(
     }
   }
   root.traverse((o) => (o.userData.deviceId = device.id));
+  // Taps pick the hitbox and the fixture itself, never the floor pools, cones or rings around it.
+  root.traverse((o) => (o.userData.pick = o.name === 'hitbox'));
+  fixture?.traverse((o) => (o.userData.pick = o.name !== 'rim' && o.name !== 'outline'));
   return view;
 }
 

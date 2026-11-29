@@ -1,4 +1,4 @@
-// Renders the Round 2 shots at 1206 x 2622 (402 x 874 at 3x, peek insets unless noted) into
+// Renders the Round 2 and Round 3 shots at 1206 x 2622 (402 x 874 at 3x, peek insets unless noted) into
 // shots/<name>.png and writes shots/stats.json (draw calls, triangles, folder bytes, shownMs, framing).
 // Usage: npm run shots [-- <name> ...] (filters; default all). Needs a build in dist/ (npm run build).
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
@@ -40,7 +40,18 @@ export const SHOTS = {
   'mood-party-mid': { tab: 'moods', actions: [{ t: 0, call: 'mood', args: ['party', PARTY] }], at: 0.6 },
   'mood-movie-mid': { tab: 'moods', actions: [{ t: 0, call: 'mood', args: ['movie', MOVIE] }], at: 0.6 },
   'reduce-motion-climate': { tab: 'climate', state: 'heating', reduce: true, at: 0.5 },
+  // Round 3 (design 9).
+  'tab-camera-devices': { tab: 'devices', tabCamera: true },
+  'tab-camera-glow': { tab: 'glow', tabCamera: true },
+  'tab-camera-moods': { tab: 'moods', tabCamera: true, actions: [{ t: 0, call: 'mood', args: ['party', PARTY] }], at: 4.5 },
+  'tab-camera-climate': { tab: 'climate', tabCamera: true, state: 'heating', at: 0.5 },
+  'egg-party-peak': { preset: 'man_cave', actions: [{ t: 0, call: 'egg', args: ['party'] }], at: 3.2 },
+  'egg-diorama-float': { actions: [{ t: 0, call: 'egg', args: ['diorama'] }, { t: 0, call: 'tilt', args: [0.22, -0.28] }], at: 2.6 },
+  'preview-garage-15': { preset: 'garage', actions: [{ t: 0, ...msg({ type: 'preview', deviceId: 'garage_door', attributes: { current_position: 15 } }) }], at: 1 },
 };
+
+/** Shots whose stats are the party egg's budget frame (stats.json > party). */
+export const PARTY_SHOTS = ['egg-party-peak'];
 
 const isMain = process.argv[1]?.endsWith('shots.mjs');
 if (isMain) {
@@ -96,6 +107,7 @@ if (isMain) {
       distGzipBytes: dist.gzip,
       shownMs,
       framing,
+      party: await partyStats(page),
       shots,
       errors,
     };
@@ -106,6 +118,22 @@ if (isMain) {
 
   await browser.close();
   await server.close();
+}
+
+/**
+ * Draw calls and triangles while the party egg runs (ball lowered, spots and chase at full), at the
+ * overview and the man cave: the full frame, shadows, reflection, bloom and post included.
+ */
+async function partyStats(page) {
+  const out = {};
+  for (const preset of ['overview', 'man_cave']) {
+    await stage(page, { preset, actions: [{ t: 0, call: 'egg', args: ['party'] }], at: 3.2 });
+    const s = await page.evaluate(() => ({ stats: window.__twin.debug.stats(), eggs: window.__twin.debug.eggs() }));
+    out[preset] = { drawCalls: s.stats.calls, triangles: s.stats.triangles, running: s.eggs.party };
+  }
+  out.maxDrawCalls = Math.max(...Object.values(out).map((x) => x.drawCalls));
+  out.maxTriangles = Math.max(...Object.values(out).filter((x) => x.triangles).map((x) => x.triangles));
+  return out;
 }
 
 /**

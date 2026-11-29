@@ -87,7 +87,7 @@ export class TiltShiftEffect extends Effect {
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
         float k = smoothstep(uBand, uBand + 0.28, abs(uv.y - uFocus)) * uAmount;
         if (k < 0.01) { outputColor = inputColor; return; }
-        vec2 r = texelSize * 7.0 * k;
+        vec2 r = texelSize * 13.0 * k;
         vec4 acc = inputColor * 0.2;
         acc += texture2D(inputBuffer, uv + vec2( 1.0,  0.0) * r) * 0.1;
         acc += texture2D(inputBuffer, uv + vec2(-1.0,  0.0) * r) * 0.1;

@@ -1,10 +1,13 @@
-// npm run test (also part of npm run verify): bridge 1.2 tests in headless Chrome with a fake native
+// npm run test (also part of npm run verify): bridge 1.3 tests in headless Chrome with a fake native
 // message handler, so the twin behaves exactly as inside the app.
 //   anchors:  three known devices projected independently (three.js camera rebuilt from raw camera state,
 //             lens shift applied by hand) must match the `anchors` message within 2 pt
 //   viewport: at peek, half and full the building's projected box sits inside the band with a 4% margin
 //             and fills at least 80% of the limiting dimension (computed here, not by the twin)
 //   messages: every 1.2 inbound message has its effect; unknown messages are ignored
+//   round 3:  interactive viewport, pull below peek, tab cameras, play gestures (momentum, haptics,
+//             cameraMoved, parallax within 6 pt), every egg's start, end and haptics, preview handover,
+//             and no service intent ever leaving the twin during eggs and previews
 // Writes shots/tests.json. Needs a build in dist/.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -239,6 +242,279 @@ check('unknown messages are ignored (no error, no log)', errors.length === errCo
 await receive('{not json');
 const bad = (await out()).filter((m) => m.type === 'log' && m.level === 'error');
 check('malformed JSON is logged, not thrown', bad.length === 1 && errors.length === errCount);
+
+// --- Round 3 (bridge 1.3, design 9) ---------------------------------------------------------------------
+const touch = (phase, id, x, y) => d('touch', phase, id, x, y);
+const tap1 = async (x, y) => {
+  await touch('down', 1, x, y);
+  await touch('up', 1, x, y);
+};
+const sentNow = () => d('sent');
+const has = (list, m) => list.some((x) => Object.entries(m).every(([k, v]) => x[k] === v));
+const ALLOWED = new Set(['haptic', 'egg', 'want', 'cameraMoved', 'anchors', 'log']);
+await receive({ type: 'prefs', reduceMotion: false });
+await receive({ type: 'tab', tab: 'devices' });
+await receive({ type: 'camera', preset: 'overview' });
+await receive({ type: 'viewport', insetTop: INSETS.peek[0], insetBottom: INSETS.peek[1] });
+await step(1.5);
+
+// want tilt: on while visible and Reduce Motion is off.
+msgs = await out();
+check('want tilt is sent after init (page visible, Reduce Motion off)', has(msgs, { type: 'want', tilt: true }));
+await d('clearSent');
+await receive({ type: 'prefs', reduceMotion: true });
+await receive({ type: 'prefs', reduceMotion: false });
+let sent = await sentNow();
+check('want tilt turns off with Reduce Motion and back on', sent.filter((m) => m.type === 'want').map((m) => m.tilt).join() === 'false,true');
+
+// 9.2 interactive viewport: applied in the very next frame, no easing.
+await receive({ type: 'viewport', insetTop: 62, insetBottom: 420, interactive: true });
+await d('render');
+let cs = await d('cameraState');
+check('interactive viewport applies within one frame', cs.band.bottom === 420 && Math.abs(cs.shiftY - (420 - 62) / cs.height) < 1e-9, `band ${cs.band.top}/${cs.band.bottom}`);
+// Anchors keep up at 30 per second while the sheet is dragged (real frames, insets every frame).
+const before3 = (await out()).length;
+await page.evaluate(
+  () =>
+    new Promise((resolve) => {
+      const t0 = performance.now();
+      const f = () => {
+        const t = performance.now() - t0;
+        window.homedt.receive({ type: 'viewport', insetTop: 62, insetBottom: 266 + 220 * Math.sin((t / 1000) * Math.PI), interactive: true });
+        if (t < 1000) requestAnimationFrame(f);
+        else resolve();
+      };
+      requestAnimationFrame(f);
+    }),
+);
+const dragAnchors = (await out()).slice(before3).filter((m) => m.type === 'anchors');
+check('anchors keep up at about 30 per second during a sheet drag', dragAnchors.length >= 24 && dragAnchors.length <= 33, `${dragAnchors.length} in 1 s`);
+// Pulling below peek zooms in up to 1.15x; the final message settles back with the spring.
+await receive({ type: 'viewport', insetTop: 62, insetBottom: 150, interactive: true });
+const pulled = await d('pull');
+await receive({ type: 'viewport', insetTop: 62, insetBottom: 120, interactive: true });
+const pulledMore = await d('pull');
+await receive({ type: 'viewport', insetTop: INSETS.peek[0], insetBottom: INSETS.peek[1], interactive: false });
+await step(0.1);
+const settling = await d('pull');
+await step(2);
+check('pull below peek zooms in, never past 1.15x, and settles on release', pulled > 1.08 && pulledMore > pulled && pulledMore <= 1.15 && settling < pulledMore && settling > 1 && Math.abs((await d('pull')) - 1) < 1e-3, `${pulled.toFixed(3)} -> ${pulledMore.toFixed(3)}, settling ${settling.toFixed(3)}`);
+
+// 9.4 tab cameras.
+await receive({ type: 'tab', tab: 'glow' });
+await step(0.4);
+const glowMid = await d('cameraState');
+await step(0.8);
+const glowView = await d('view');
+check('tab glow glides to the man cave (0.9 s) without counting as moved', glowMid.flying && (await d('intent')) === 'tab' && glowView.equivalent < 40 && !(await d('moved')), `${glowView.equivalent.toFixed(1)} m`);
+await receive({ type: 'tab', tab: 'moods' });
+await step(1.2);
+const m1 = (await d('view')).az;
+await step(3);
+const m2 = (await d('view')).az;
+check('tab moods drifts slowly (12 s loop, up to 8 degrees)', Math.abs(m2 - m1) > 0.02 && Math.abs(m2 - m1) < (16 * Math.PI) / 180, `${(((m2 - m1) * 180) / Math.PI).toFixed(1)} degrees in 3 s`);
+await receive({ type: 'tab', tab: 'devices' });
+await step(1.2);
+
+// 9.3 cameraMoved: a pan leaves the default, a double tap on empty floor returns to it.
+await d('clearSent');
+await touch('down', 1, 200, 300);
+for (let i = 1; i <= 8; i++) {
+  await touch('move', 1, 200 + i * 14, 300 + i * 8);
+  await step(1 / 30);
+}
+await touch('up', 1, 312, 364);
+const atRelease = (await d('view')).target;
+await step(0.6);
+const afterMomentum = (await d('view')).target;
+await step(1.0);
+const settled = (await d('view')).target;
+sent = await sentNow();
+const glide = Math.hypot(afterMomentum[0] - atRelease[0], afterMomentum[2] - atRelease[2]);
+const tail = Math.hypot(settled[0] - afterMomentum[0], settled[2] - afterMomentum[2]);
+check('cameraMoved true when a pan leaves the tab default', has(sent, { type: 'cameraMoved', moved: true }) && (await d('moved')));
+check('pan has momentum that dies out in about 0.6 s', glide > 0.3 && tail < glide * 0.05, `${glide.toFixed(2)} m glide, ${tail.toFixed(3)} m after`);
+await d('clearSent');
+const [fx, fy] = await d('screenOf', 6.6, 0, 12.5);
+await tap1(fx, fy);
+await tap1(fx, fy);
+sent = await sentNow();
+await step(1.2);
+check('double tap on empty floor returns to the tab default (cameraMoved false, light haptic)', has(sent, { type: 'cameraMoved', moved: false }) && has(sent, { type: 'haptic', style: 'light' }) && (await d('intent')) === 'tab' && !(await d('moved')));
+
+// Two-finger twist: a light haptic every 90 degrees.
+await d('clearSent');
+await touch('down', 1, 101, 400);
+await touch('down', 2, 301, 400);
+for (let i = 1; i <= 24; i++) {
+  const a = (i * 5 * Math.PI) / 180;
+  await touch('move', 2, 201 + 100 * Math.cos(a), 400 + 100 * Math.sin(a));
+  await touch('move', 1, 201 - 100 * Math.cos(a), 400 - 100 * Math.sin(a));
+  await step(1 / 30);
+}
+await touch('up', 1, 0, 0);
+await touch('up', 2, 0, 0);
+await step(0.05);
+sent = await sentNow();
+check('rotation: one light haptic per 90 degrees (120 degree twist)', sent.filter((m) => m.type === 'haptic' && m.style === 'light').length === 1);
+await receive({ type: 'camera', preset: 'overview' });
+await step(1.2);
+
+// Parallax: full phone tilt turns the camera but moves no visible anchor more than 6 pt.
+await d('render');
+const a0 = await d('anchors');
+await d('tilt', 0.6, -0.6, true);
+await d('render');
+const a1 = await d('anchors');
+const shifts = Object.keys(a0).filter((k) => a0[k][2] && a1[k][2]).map((k) => Math.hypot(a1[k][0] - a0[k][0], a1[k][1] - a0[k][1]));
+check('parallax moves anchors, never more than 6 pt', Math.max(...shifts) > 1 && Math.max(...shifts) <= 6, `max ${Math.max(...shifts).toFixed(2)} pt`);
+await d('tilt', 0, 0, true);
+await d('render');
+
+// --- Eggs and previews: nothing but haptic, egg, want, cameraMoved, anchors or log leaves the twin.
+await d('clearSent');
+const eggStart = (await out()).length;
+
+// Car rev: three taps on the same car within 1.2 s; heavy x3 (Taycan soft x2); 3 s cooldown.
+const tripleTap = async (id) => {
+  const [x, y] = await d('carScreen', id);
+  for (let i = 0; i < 3; i++) await tap1(x, y);
+};
+await tripleTap('car_1');
+sent = await sentNow();
+check('car rev: three taps start it (egg car_rev, heavy x3 90 ms apart)', has(sent, { type: 'egg', name: 'car_rev', active: true }) && has(sent, { type: 'haptic', style: 'heavy', count: 3, interval: 90 }));
+await d('clearSent');
+await tripleTap('car_1');
+check('car rev: 3 s cooldown per car', !has(await sentNow(), { type: 'egg', name: 'car_rev', active: true }));
+await step(2.0);
+check('car rev: egg ends', has(await sentNow(), { type: 'egg', name: 'car_rev', active: false }));
+await d('clearSent');
+await tripleTap('car_3');
+sent = await sentNow();
+check('car rev: the Taycan plays soft x2', has(sent, { type: 'egg', name: 'car_rev', active: true }) && has(sent, { type: 'haptic', style: 'soft', count: 2, interval: 90 }));
+await step(2.0);
+
+// Comfy couch: long press 0.6 s on the couch.
+await d('clearSent');
+const [cx, cy] = await d('screenOf', 11.3, 0.44, 2.4);
+await touch('down', 1, cx, cy);
+await step(0.5);
+const early = await sentNow();
+await step(0.2);
+await touch('up', 1, cx, cy);
+sent = await sentNow();
+check('comfy couch: long press 0.6 s starts it (egg, soft haptic), no tap', !has(early, { type: 'egg', name: 'comfy_couch' }) && has(sent, { type: 'egg', name: 'comfy_couch', active: true }) && has(sent, { type: 'haptic', style: 'soft' }) && !has(sent, { type: 'tap' }));
+await step(3);
+check('comfy couch: egg ends', has(await sentNow(), { type: 'egg', name: 'comfy_couch', active: false }));
+
+// Shake for party: success on start, 8 s chase, the ball rises; a second shake ends it early.
+await d('clearSent');
+await receive({ type: 'shake' });
+sent = await sentNow();
+await step(4);
+const midParty = await d('eggs');
+await step(6);
+check('party: shake starts it (egg, success haptic) and it ends after the 8 s chase and the rise', has(sent, { type: 'egg', name: 'party', active: true }) && has(sent, { type: 'haptic', style: 'success' }) && midParty.party && has(await sentNow(), { type: 'egg', name: 'party', active: false }));
+await d('clearSent');
+await receive({ type: 'shake' });
+await step(2);
+await receive({ type: 'shake' });
+await step(1.4);
+check('party: shaking again ends it early', has(await sentNow(), { type: 'egg', name: 'party', active: false }) && !(await d('eggs')).party);
+
+// Toy diorama: pinch out past the overview (rigid haptic at the limit), hold 0.5 s, tap to land.
+await d('clearSent');
+await touch('down', 1, 51, 400);
+await touch('down', 2, 351, 400);
+for (let i = 1; i <= 14; i++) {
+  await touch('move', 1, 51 + i * 10, 400);
+  await touch('move', 2, 351 - i * 10, 400);
+  await step(1 / 30);
+}
+const beforeHold = await sentNow();
+await step(0.7);
+sent = await sentNow();
+check('zoom: rigid haptic once at the outer limit (rubber band)', beforeHold.filter((m) => m.type === 'haptic' && m.style === 'rigid').length === 1);
+check('diorama: holding past the limit 0.5 s lifts it (egg, light haptic)', !has(beforeHold, { type: 'egg', name: 'diorama' }) && has(sent, { type: 'egg', name: 'diorama', active: true }) && has(sent, { type: 'haptic', style: 'light' }));
+await touch('up', 1, 0, 0);
+await touch('up', 2, 0, 0);
+await step(1.5);
+await d('clearSent');
+await tap1(201, 300);
+sent = await sentNow();
+await step(2);
+const landed = await sentNow();
+check('diorama: a tap drops it back (rigid on landing, egg ends, no device tap)', !has(sent, { type: 'tap' }) && has(landed, { type: 'haptic', style: 'rigid' }) && has(landed, { type: 'egg', name: 'diorama', active: false }));
+await d('egg', 'diorama');
+await step(1.5);
+await d('clearSent');
+await touch('down', 1, 181, 400);
+await touch('down', 2, 221, 400);
+for (let i = 1; i <= 8; i++) {
+  await touch('move', 1, 181 - i * 12, 400);
+  await touch('move', 2, 221 + i * 12, 400);
+  await step(1 / 30);
+}
+await touch('up', 1, 0, 0);
+await touch('up', 2, 0, 0);
+await step(2);
+check('diorama: pinching back in drops it too', has(await sentNow(), { type: 'egg', name: 'diorama', active: false }));
+await receive({ type: 'camera', preset: 'overview' });
+await step(1.2);
+
+// 9.5 previews hand over to the real state.
+await receive({ type: 'state', state: { entity_id: 'light.man_cave', state: 'on', attributes: { brightness: 200, color_temp_kelvin: 2700 } } });
+await step(0.5);
+await receive({ type: 'preview', deviceId: 'man_cave_light', attributes: { brightness: 51 } });
+await step(2 / 30);
+const pv1 = await d('probe', 'man_cave_light');
+await receive({ type: 'state', state: { entity_id: 'light.man_cave', state: 'on', attributes: { brightness: 51, color_temp_kelvin: 2700 } } });
+const pv2 = await d('probe', 'man_cave_light');
+await step(0.3);
+const pv3 = await d('probe', 'man_cave_light');
+check('preview: brightness follows at once (no 150 ms throttle)', pv1.previewing && Math.abs(pv1.level - 0.2) < 0.01, `level ${pv1.level.toFixed(3)}`);
+check('preview then state: the real state takes over without a jump', !pv2.previewing && Math.abs(pv2.level - pv1.level) < 0.01 && Math.abs(pv3.level - 0.2) < 0.01);
+await receive({ type: 'preview', deviceId: 'man_cave_light', attributes: { brightness: 250 } });
+await step(0.1);
+await receive({ type: 'preview', deviceId: 'man_cave_light', clear: true });
+await step(0.5);
+const pv4 = await d('probe', 'man_cave_light');
+check('preview clear: back to the last real state', !pv4.previewing && Math.abs(pv4.level - 0.2) < 0.01);
+// Garage: lifts up to 15%, drops back with a bounce on clear, real position takes over.
+await receive({ type: 'preview', deviceId: 'garage_door', attributes: { current_position: 40 } });
+await step(0.6);
+const g1 = await d('garage');
+await receive({ type: 'preview', deviceId: 'garage_door', clear: true });
+const drops = [];
+for (let i = 0; i < 30; i++) {
+  await step(1 / 30);
+  drops.push((await d('garage')).value);
+}
+const firstLow = drops.findIndex((v) => v < 0.004);
+const bounce = Math.max(...drops.slice(firstLow));
+check('preview garage: lifts to 15% at most', g1.previewing && Math.abs(g1.value - 0.15) < 0.005, `${(g1.value * 100).toFixed(1)}%`);
+check('preview garage: release short drops back with a small bounce', firstLow > 0 && bounce > 0.004 && bounce < 0.05 && drops[drops.length - 1] < 1e-3, `bounce ${(bounce * 100).toFixed(1)}%`);
+await receive({ type: 'preview', deviceId: 'garage_door', attributes: { current_position: 15 } });
+await step(0.6);
+const g2 = await d('garage');
+await receive({ type: 'state', state: { entity_id: 'cover.garage_door', state: 'opening', attributes: { current_position: 30 } } });
+const g3 = await d('garage');
+await step(1.2);
+const g4 = await d('garage');
+check('preview garage then state: the real position takes over from 15%', !g3.previewing && Math.abs(g3.value - g2.value) < 0.005 && Math.abs(g4.value - 0.3) < 0.005);
+await receive({ type: 'state', state: { entity_id: 'cover.garage_door', state: 'closed', attributes: { current_position: 0 } } });
+await receive({ type: 'preview', deviceId: 'tv_stand_strip', attributes: { rgb_color: [255, 0, 120] } });
+await receive({ type: 'preview', deviceId: 'thermostat', attributes: { temperature: 74 } });
+await receive({ type: 'preview', deviceId: 'tv', attributes: { volume_level: 0.8 } });
+await receive({ type: 'preview', deviceId: 'soundbar', attributes: { volume_level: 0.6 } });
+await step(0.5);
+for (const id of ['tv_stand_strip', 'thermostat', 'tv', 'soundbar']) await receive({ type: 'preview', deviceId: id, clear: true });
+await step(0.5);
+const eggMsgs = (await out()).slice(eggStart);
+const bad3 = eggMsgs.filter((m) => !ALLOWED.has(m.type));
+check('eggs and previews send only haptic, egg, want, cameraMoved, anchors or log (no service intent)', bad3.length === 0, bad3.map((m) => m.type).join(', '));
+check('every egg sent start and end', ['car_rev', 'comfy_couch', 'party', 'diorama'].every((n) => has(eggMsgs, { type: 'egg', name: n, active: true }) && has(eggMsgs, { type: 'egg', name: n, active: false })));
+
 check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
 await browser.close();

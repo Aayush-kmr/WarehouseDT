@@ -17,6 +17,9 @@ export interface MockHooks {
   scenario(name: Scenario): void;
   send(msg: Inbound): void;
   select(deviceId: string | null): void;
+  /** Run an easter egg directly (car_rev takes a bay id). */
+  egg(name: 'car_rev' | 'comfy_couch' | 'party' | 'diorama', arg?: string): void;
+  cars: { id: string; model?: string }[];
 }
 
 /** Mood colors (design 1.1). The second color is the other light that drifts in the Moods tab. */
@@ -156,6 +159,93 @@ export function startMock(store: StateStore, devices: Device[], hooks: MockHooks
   });
   button(cams, 'Clear', () => hooks.select(null));
 
+  // --- Round 3: sheet drag, previews, tilt, shake and the eggs ---------------------------------------
+  const slider = (parent: HTMLElement, label: string, min: number, max: number, value: number, step: number, input: (v: number) => void, change?: (v: number) => void) => {
+    const wrap = document.createElement('label');
+    wrap.className = 'slider';
+    wrap.textContent = label;
+    const r = document.createElement('input');
+    r.type = 'range';
+    r.min = String(min);
+    r.max = String(max);
+    r.step = String(step);
+    r.value = String(value);
+    r.oninput = () => input(Number(r.value));
+    if (change) r.onchange = () => change(Number(r.value));
+    wrap.appendChild(r);
+    parent.appendChild(wrap);
+    return r;
+  };
+  const drag = row('Sheet drag');
+  const H = window.innerHeight;
+  const detents = Object.values(INSETS).slice(1).map(([, b]) => (b * H) / 874);
+  const sendInsets = (bottom: number, interactive: boolean) => hooks.send({ type: 'viewport', insetTop: INSETS.peek[0], insetBottom: bottom, interactive });
+  const sheetSlider = slider(drag, 'bottom inset', 150, 768, INSETS.peek[1], 1, (v) => sendInsets(v, true), (v) => {
+    // Release: snap to the nearest detent, as the sheet does (motion 2).
+    const near = detents.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+    sheetSlider.value = String(near);
+    sendInsets(near, false);
+  });
+  button(drag, 'Sweep', () => {
+    // Peek to full and back, then a pull below peek: insets every frame, then the final settle.
+    const keys = [[0, 266], [0.9, 768], [1.8, 266], [2.4, 170], [2.9, 170]];
+    const t0 = performance.now();
+    const tick = () => {
+      const t = (performance.now() - t0) / 1000;
+      const i = keys.findIndex((k) => k[0] > t);
+      if (i < 0) return sendInsets(INSETS.peek[1], false);
+      const [ta, a] = keys[i - 1];
+      const [tb, b] = keys[i];
+      const k = (t - ta) / (tb - ta);
+      sendInsets(a + (b - a) * (0.5 - 0.5 * Math.cos(Math.PI * k)), true);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+
+  const pv = row('Preview');
+  const first = (k: Device['kind']) => byKind(k)[0];
+  const cave = devices.find((d) => d.kind === 'light' && d.zone === 'man_cave') ?? first('light');
+  const previewOf = (d: Device | undefined, attributes: Record<string, unknown>) => d && hooks.send({ type: 'preview', deviceId: d.id, attributes });
+  const commit = (d: Device | undefined, state: string, attrs: Record<string, unknown>) => d && patch(d.entity_id, state, attrs);
+  slider(pv, 'garage', 0, 100, 0, 1, (v) => previewOf(first('garage_door'), { current_position: v * 0.15 }), (v) => {
+    const g = first('garage_door');
+    if (!g) return;
+    if (v >= 85) toggleGarage(g); // past the threshold (and Face ID): the real door takes over
+    else hooks.send({ type: 'preview', deviceId: g.id, clear: true });
+  });
+  slider(pv, 'brightness', 0, 255, 190, 1, (v) => previewOf(cave, { brightness: v }), (v) => commit(cave, v > 0 ? 'on' : 'off', { brightness: v }));
+  slider(pv, 'warmth', 2200, 6500, 2700, 50, (v) => previewOf(cave, { color_temp_kelvin: v }), (v) => commit(cave, 'on', { color_temp_kelvin: v, rgb_color: undefined }));
+  const hueRgb = (h: number) => {
+    const c = new THREE.Color().setHSL(h / 360, 1, 0.5);
+    return [c.r, c.g, c.b].map((x) => Math.round(x * 255));
+  };
+  slider(pv, 'strip color', 0, 360, 25, 1, (v) => previewOf(first('light_strip'), { rgb_color: hueRgb(v) }), (v) => commit(first('light_strip'), 'on', { rgb_color: hueRgb(v), effect: 'None' }));
+  slider(pv, 'thermostat', 60, 80, 68, 1, (v) => previewOf(first('thermostat'), { temperature: v }), (v) => {
+    const t = first('thermostat');
+    const cur = Number(store.get(t?.entity_id)?.attributes['current_temperature'] ?? 68);
+    commit(t, 'heat', { temperature: v, hvac_action: v > cur ? 'heating' : 'idle' });
+  });
+  slider(pv, 'volume', 0, 1, 0.3, 0.01, (v) => previewOf(first('soundbar'), { volume_level: v }), (v) => commit(first('soundbar'), 'on', { volume_level: v }));
+  button(pv, 'Fail (clear all)', () => devices.forEach((d) => hooks.send({ type: 'preview', deviceId: d.id, clear: true })));
+
+  const tiltRow = row('Tilt');
+  const tilt = { pitch: 0, roll: 0 };
+  const sendTilt = () => hooks.send({ type: 'tilt', pitch: tilt.pitch, roll: tilt.roll });
+  const pitch = slider(tiltRow, 'pitch', -0.5, 0.5, 0, 0.01, (v) => ((tilt.pitch = v), sendTilt()));
+  const roll = slider(tiltRow, 'roll', -0.5, 0.5, 0, 0.01, (v) => ((tilt.roll = v), sendTilt()));
+  button(tiltRow, 'Level', () => {
+    tilt.pitch = tilt.roll = 0;
+    pitch.value = roll.value = '0';
+    sendTilt();
+  });
+
+  const eggRow = row('Eggs');
+  button(eggRow, 'Shake', () => hooks.send({ type: 'shake' }));
+  for (const c of hooks.cars) button(eggRow, `Rev ${(c.model ?? c.id).replace(/^(bmw|porsche|lamborghini)_/, '')}`, () => hooks.egg('car_rev', c.id));
+  button(eggRow, 'Couch', () => hooks.egg('comfy_couch'));
+  button(eggRow, 'Diorama', () => hooks.egg('diorama'));
+
   const moods = row('Mood');
   for (const [name, [hex]] of Object.entries(MOODS)) {
     const c = new THREE.Color(hex);
@@ -173,6 +263,8 @@ export function startMock(store: StateStore, devices: Device[], hooks: MockHooks
     if (msg.type === 'tap') {
       const d = devices.find((x) => x.id === msg.deviceId);
       if (d) toggle(d);
+    } else if (msg.type === 'haptic') {
+      console.debug(`[twin -> app] haptic ${msg.style}${msg.count ? ` x${msg.count}` : ''}`);
     } else if (msg.type !== 'anchors') {
       console.debug('[twin -> app]', msg);
     }

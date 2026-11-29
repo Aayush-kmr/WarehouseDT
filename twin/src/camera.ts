@@ -118,7 +118,7 @@ export class CameraRig {
   onMoved?: (moved: boolean) => void;
   /** Pinched out past the limit and held 0.5 s (toy diorama). */
   onDioramaHold?: () => void;
-  /** While the diorama is up: a pinch in drops it. */
+  /** While the diorama is up: pinching to zoom back in drops it. */
   onDioramaPinchIn?: () => void;
   /** Set by the diorama egg: gestures only land it. */
   diorama = false;
@@ -279,18 +279,17 @@ export class CameraRig {
         return v;
       }
       case 'climate': {
-        // Thermostat (right wall) and air monitor (back wall), with the floor between them for the haze.
-        const pts = this.layout ? this.climatePoints() : [];
-        const box = new THREE.Box3().setFromPoints(pts.length ? pts : [P(5, 0, 8), P(W, 2.4, L)]);
-        return this.fit(box, -38 * DEG, 42 * DEG, FOV, half);
+        // Thermostat (right wall) and air monitor (back wall), seen square to the line between them from
+        // the room side, with the floor in front of that corner for the haze.
+        return this.fit(new THREE.Box3().setFromPoints(this.climatePoints()), -56 * DEG, 46 * DEG, FOV, half);
       }
     }
   }
 
-  /** Corners of the Climate framing: the back-right quarter of the building, floor to 2.4 m. */
+  /** Corners of the Climate framing: the back-right corner of the building, floor to 2.2 m. */
   private climatePoints(): THREE.Vector3[] {
     const { width: W, length: L } = this.layout.building;
-    return [P(W * 0.45, 0, L * 0.42), P(W, 2.4, L)];
+    return [P(W * 0.46, 0, L * 0.46), P(W, 2.2, L)];
   }
 
   presetView(name: CameraPreset, half = this.bandNdc(this.band()).half): View {
@@ -490,6 +489,12 @@ export class CameraRig {
   setTilt(pitch: number, roll: number): void {
     this.tiltTarget.pitch = Number.isFinite(pitch) ? pitch : 0;
     this.tiltTarget.roll = Number.isFinite(roll) ? roll : 0;
+  }
+
+  /** Jump the eased tilt to its target (staged shots). */
+  snapTilt(): void {
+    this.tiltNow.pitch = this.tiltTarget.pitch;
+    this.tiltNow.roll = this.tiltTarget.roll;
   }
 
   /** Eased phone tilt, normalized to -1..1 at 0.35 rad (shared by parallax and the diorama). */
@@ -842,7 +847,8 @@ export class Gestures {
       this.pts.set(id, cur);
       if (this.pts.size >= 2 && !this.pinchedIn) {
         const [a, b] = [...this.pts.values()];
-        if (Math.hypot(b.x - a.x, b.y - a.y) < this.pinchStart * 0.88) {
+        // Pinching back in (fingers apart, zooming in) drops the toy.
+        if (Math.hypot(b.x - a.x, b.y - a.y) > this.pinchStart * 1.12) {
           this.pinchedIn = true;
           rig.onDioramaPinchIn?.();
         }
