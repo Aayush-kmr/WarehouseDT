@@ -24,6 +24,7 @@ struct AppRoot: View {
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
     @Environment(\.reduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @State private var showLogin: Bool?
 
     var body: some View {
@@ -49,6 +50,8 @@ struct AppRoot: View {
             if !signedIn { withAnimation(Motion.crossfade) { showLogin = true } }
         }
         .onChange(of: reduceMotion) { _, r in model.bridge.sendPrefs(reduceMotion: r) }
+        // Tilt runs only while the app is active (bridge 1.3).
+        .onChange(of: scenePhase, initial: true) { _, phase in model.bridge.setAppActive(phase == .active) }
     }
 
     /// Debug launch options that open a screen directly, for screenshots.
@@ -67,6 +70,12 @@ struct AppRoot: View {
         if let id = LaunchOptions.openDevice {
             try? await Task.sleep(for: .milliseconds(200))
             withAnimation(Motion.cardOpen) { model.select(id) }
+        }
+        if let egg = LaunchOptions.egg {
+            // Once the model is on screen, give the twin the same input the real trigger would.
+            while !model.bridge.isShown { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: .seconds(LaunchOptions.eggDelay))
+            model.runDemoEgg(egg)
         }
         #endif
     }

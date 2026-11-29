@@ -48,7 +48,8 @@ private struct GlassModifier<S: Shape>: ViewModifier {
 
     private var glass: Glass {
         switch variant {
-        case .sheet: .regular
+        // The sheet picks up the room's dominant light: accent at 6% (design.md 9.7).
+        case .sheet: .regular.tint(accent.color.opacity(0.06))
         case .control: .regular.interactive()
         case .tinted(let c): .regular.tint((c ?? accent.color).opacity(0.35)).interactive()
         case .alert(let c): .regular.tint(c.opacity(0.45))
@@ -58,6 +59,7 @@ private struct GlassModifier<S: Shape>: ViewModifier {
 
     private var tint: Color? {
         switch variant {
+        case .sheet: accent.color.opacity(0.06)
         case .tinted(let c): (c ?? accent.color).opacity(0.35)
         case .alert(let c): c.opacity(0.45)
         default: nil

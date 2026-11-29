@@ -142,8 +142,10 @@ final class AppModel {
 
     init() {
         tab = LaunchOptions.tab ?? .devices
-        detent = LaunchOptions.detent ?? .half
+        // The model sits in the band above the sheet: launch at peek (design.md 9.1).
+        detent = LaunchOptions.detent ?? .peek
         bridge.onTap = { [weak self] id in self?.select(id) }
+        garage.bridge = bridge
     }
 
     // MARK: - Hub
@@ -340,6 +342,54 @@ final class AppModel {
         sheetTop = top
         screenHeight = h
         bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, h - top))
+    }
+
+    /// Sheet drives zoom (design.md 9.2): every frame of a drag sends the insets with `interactive: true`,
+    /// rubber band below peek included; the release sends the snap target once with `interactive: false`.
+    func sheetDragged(top: CGFloat, screenHeight h: CGFloat, interactive: Bool) {
+        sheetTop = top
+        screenHeight = h
+        bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, h - top), interactive: interactive)
+    }
+
+    /// Motion 41 as one shot (9.7): as the sign-in card fades, the twin gets the Devices insets at peek and
+    /// glides from its high wide pose to the overview.
+    func loginHandoff(screen: CGSize) {
+        let metrics = SheetMetrics(size: screen)
+        let top = metrics.top(detent)
+        sheetTop = top
+        bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, screen.height - top))
+        bridge.sendCamera("overview")
+    }
+
+    // MARK: - Live previews (design.md 9.5): visual only, never a service call
+
+    func preview(_ info: DeviceInfo, _ attributes: [String: Any]) { bridge.sendPreview(info.id, attributes) }
+    func clearPreview(_ info: DeviceInfo) { bridge.clearPreview(info.id) }
+
+    /// The garage slide's knob moved: the door lifts up to 15% with it.
+    func garageSlideMoved(progress: Double) {
+        guard let id = garageDeviceId else { return }
+        bridge.sendPreview(id, PreviewAttributes.garage(progress: progress))
+    }
+
+    /// The slide was released short of the threshold or the drag was cancelled: the door drops back.
+    func garageSlideCancelled() {
+        guard let id = garageDeviceId else { return }
+        bridge.clearPreview(id)
+    }
+
+    private var garageDeviceId: String? { session?.devices.first { $0.kind == "garage_door" }?.id }
+
+    // MARK: - Easter egg demo hooks (-egg)
+
+    /// Gives the twin the same input a real trigger would. Shake is the party trigger; the others are
+    /// touches on the model, which the UI tests script, so here they only log.
+    func runDemoEgg(_ name: String) {
+        switch name {
+        case "party": bridge.sendShake()
+        default: bridge.send(["type": "log", "level": "info", "message": "egg \(name) is triggered by touch"])
+        }
     }
 
     // MARK: - Moods

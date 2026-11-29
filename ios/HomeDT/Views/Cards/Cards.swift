@@ -93,14 +93,16 @@ struct CardHost: View {
     }
 }
 
-/// Runs a call and, if it fails, reports "Couldn't reach {device}. Try again." (6.3).
+/// Runs a call and, if it fails, reports "Couldn't reach {device}. Try again." (6.3) and drops the device's
+/// live preview so the model returns to the last real state (9.5).
 @MainActor
-func attempt(_ info: DeviceInfo, _ errorText: Binding<String?>, _ work: @escaping () async throws -> Void) {
+func attempt(_ info: DeviceInfo, _ errorText: Binding<String?>, model: AppModel? = nil, _ work: @escaping () async throws -> Void) {
     Task {
         do {
             try await work()
             errorText.wrappedValue = nil
         } catch {
+            model?.clearPreview(info)
             errorText.wrappedValue = "Couldn't reach \(info.name). Try again."
             HapticCenter.shared.play(.warning)
         }
@@ -122,6 +124,7 @@ struct CardError: View {
 struct StripCard: View {
     let info: DeviceInfo
     @Environment(Session.self) private var session
+    @Environment(AppModel.self) private var model
     @Environment(\.reduceMotion) private var reduceMotion
     @State private var error: String?
     @State private var ripple: (color: RGB, point: CGPoint, tick: Int)?
@@ -134,16 +137,22 @@ struct StripCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Color")
                 ColorWheelPicker(color: info.lightColor, enabled: on) { c, _ in
-                    attempt(info, $error) { try await session.setColor(info, c) }
+                    attempt(info, $error, model: model) { try await session.setColor(info, c) }
                 } onRipple: { c, p in
                     playRipple(c, at: p == .zero ? CGPoint(x: 260, y: 84) : p)
+                } onPreview: { c in
+                    model.preview(info, PreviewAttributes.color(c))
+                } onCancel: {
+                    model.clearPreview(info)
                 }
             }
             .padding(.horizontal, DS.Space.margin)
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Brightness")
-                LevelPill(label: "Brightness", value: info.brightnessPct, fill: info.color, fillLuminance: info.lightColor.luminance, enabled: on) { pct in
-                    attempt(info, $error) { try await session.setBrightness(info, pct: pct) }
+                LevelPill(label: "Brightness", value: info.brightnessPct, fill: info.color, fillLuminance: info.lightColor.luminance, enabled: on,
+                          onPreview: { model.preview(info, PreviewAttributes.brightness(pct: $0)) },
+                          onCancel: { model.clearPreview(info) }) { pct in
+                    attempt(info, $error, model: model) { try await session.setBrightness(info, pct: pct) }
                 }
             }
             .padding(.horizontal, DS.Space.margin)
@@ -185,6 +194,7 @@ struct StripCard: View {
 struct LightCard: View {
     let info: DeviceInfo
     @Environment(Session.self) private var session
+    @Environment(AppModel.self) private var model
     @State private var error: String?
 
     var body: some View {
@@ -205,15 +215,19 @@ struct LightCard: View {
                 Text(on ? "\(info.brightnessPct)%" : "Off").ds(.valueLarge).foregroundStyle(DS.Colors.textPrimary).numberRoll()
                     .animation(Motion.pillSettle, value: info.brightnessPct)
                     .accessibilityHidden(true)
-                LevelPill(label: "Brightness", value: info.brightnessPct, fill: brightnessFill, fillLuminance: info.lightColor.luminance, enabled: on) { pct in
-                    attempt(info, $error) { try await session.setBrightness(info, pct: pct) }
+                LevelPill(label: "Brightness", value: info.brightnessPct, fill: brightnessFill, fillLuminance: info.lightColor.luminance, enabled: on,
+                          onPreview: { model.preview(info, PreviewAttributes.brightness(pct: $0)) },
+                          onCancel: { model.clearPreview(info) }) { pct in
+                    attempt(info, $error, model: model) { try await session.setBrightness(info, pct: pct) }
                 }
             }
             if info.hasWarmth {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel(text: "Warmth")
-                    ColorTempSlider(kelvin: info.kelvin ?? 3000, range: kelvinRange, enabled: on) { k in
-                        attempt(info, $error) { try await session.setKelvin(info, k) }
+                    ColorTempSlider(kelvin: info.kelvin ?? 3000, range: kelvinRange, enabled: on,
+                                    onPreview: { model.preview(info, PreviewAttributes.kelvin($0)) },
+                                    onCancel: { model.clearPreview(info) }) { k in
+                        attempt(info, $error, model: model) { try await session.setKelvin(info, k) }
                     }
                 }
             }
@@ -253,6 +267,7 @@ struct ThermostatCard: View {
 struct MediaCard: View {
     let info: DeviceInfo
     @Environment(Session.self) private var session
+    @Environment(AppModel.self) private var model
     @State private var error: String?
     @State private var pendingOn: Bool?
 
@@ -280,7 +295,9 @@ struct MediaCard: View {
                     IconButton(symbol: "minus", label: "Volume down") { volume(info.volume - 2) }
                     LevelPill(label: "Volume", value: info.volume, range: 0...100, width: 238, height: 44, symbol: "speaker.wave.2.fill",
                               fill: info.color.opacity(0.55), enabled: on, accessibilityStep: 2,
-                              spoken: { "\($0)" }, display: { "\($0)" }) { volume($0) }
+                              spoken: { "\($0)" }, display: { "\($0)" },
+                              onPreview: { model.preview(info, PreviewAttributes.volume($0)) },
+                              onCancel: { model.clearPreview(info) }) { volume($0) }
                     IconButton(symbol: "plus", label: "Volume up") { volume(info.volume + 2) }
                 }
                 .disabled(!on)
@@ -306,7 +323,7 @@ struct MediaCard: View {
     }
 
     private func volume(_ v: Int) {
-        attempt(info, $error) { try await session.setVolume(info, v) }
+        attempt(info, $error, model: model) { try await session.setVolume(info, v) }
     }
 }
 
@@ -333,7 +350,9 @@ struct GarageCard: View {
             }
             Group {
                 if info.state == "closed" {
-                    SlideToOpen(width: 346, height: 64, knob: 56, labelStyle: .headline, confirming: garage.confirming, resets: garage.resets) {
+                    SlideToOpen(width: 346, height: 64, knob: 56, labelStyle: .headline, confirming: garage.confirming, resets: garage.resets,
+                                onProgress: { model.garageSlideMoved(progress: $0) },
+                                onCancel: { model.garageSlideCancelled() }) {
                         Task { await garage.open(session) }
                     }
                     .shake(garage.failures, cornerRadius: 32)

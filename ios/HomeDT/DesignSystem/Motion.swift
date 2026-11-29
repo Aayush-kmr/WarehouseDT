@@ -47,6 +47,7 @@ enum Motion {
     static let searchReveal = Animation.spring(response: 0.35, dampingFraction: 0.85)           // 42
     static let press = Animation.spring(response: 0.2, dampingFraction: 0.7)                    // 44
     static let twinFade = Animation.easeInOut(duration: 0.4)                                     // loading -> twin
+    static let pinPop = Animation.spring(response: 0.35, dampingFraction: 0.6)                  // 9.7, 30 ms stagger
 
     // Reduce Motion (4.2)
     static let reducedSnap = Animation.spring(response: 0.3, dampingFraction: 1.0)

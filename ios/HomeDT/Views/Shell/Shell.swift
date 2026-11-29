@@ -17,6 +17,9 @@ struct MainShell: View {
         }
         .tabViewBottomAccessory { GarageAccessory() }
         .tabBarMinimizeBehavior(.never)
+        // Shake for party (design.md 9.6): anywhere in the main UI, never on the sign-in screen.
+        .onReceive(NotificationCenter.default.publisher(for: .deviceShaken)) { _ in model.bridge.sendShake() }
+        .onAppear { UIApplication.shared.applicationSupportsShakeToEdit = false }
     }
 }
 
@@ -70,7 +73,9 @@ struct TabStage: View {
                 mode: .fixed(CardHost.height(for: info)),
                 metrics: metrics,
                 onDismiss: { withAnimation(Motion.cardDismiss) { model.closeCard() } },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
+                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
+                grabberHidden: model.bridge.dioramaActive
             ) {
                 CardHeader(info: info, morph: morph)
             } content: {
@@ -84,7 +89,9 @@ struct TabStage: View {
                 mode: .fixed(metrics.fullHeight),
                 metrics: metrics,
                 onDismiss: { withAnimation(Motion.cardDismiss) { model.closeSettings() } },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
+                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
+                grabberHidden: model.bridge.dioramaActive
             ) {
                 SheetHeader(title: "Settings") {
                     IconButton(symbol: "xmark", label: "Close", size: 36) {
@@ -102,7 +109,9 @@ struct TabStage: View {
                 metrics: metrics,
                 scrollRequest: tab == .climate ? ("air", model.airScrollRequest) : nil,
                 onTopBlock: { topBlock = $0 },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
+                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
+                grabberHidden: model.bridge.dioramaActive
             ) {
                 TabSheetTop(tab: tab).tabContentPhase(model.contentPhase, reduceMotion: reduceMotion)
             } content: {
@@ -196,8 +205,13 @@ struct FloatingButtons: View {
     var body: some View {
         GlassEffectContainer(spacing: 16) {
             VStack(spacing: 8) {
+                // Only while the camera is off the tab's default framing (9.3), fading 0.2 s.
                 IconButton(symbol: "location.fill", label: "Recenter view", variant: .clear) { model.recenter() }
                     .accessibilityIdentifier("recenter")
+                    .opacity(model.bridge.cameraMoved ? 1 : 0)
+                    .allowsHitTesting(model.bridge.cameraMoved)
+                    .accessibilityHidden(!model.bridge.cameraMoved)
+                    .animation(.easeInOut(duration: 0.2), value: model.bridge.cameraMoved)
                 IconButton(symbol: model.is2D ? "view.3d" : "view.2d", label: model.is2D ? "Switch to 3D" : "Switch to 2D", variant: .clear) {
                     model.toggle2D()
                 }

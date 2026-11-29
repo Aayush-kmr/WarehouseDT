@@ -43,6 +43,10 @@ struct SheetOverlay<Top: View, Content: View>: View {
     var onDismiss: (() -> Void)?
     var onTopBlock: ((CGFloat) -> Void)?
     var onTopChange: ((CGFloat) -> Void)?
+    /// The sheet top on every frame of a drag (`true`), then once on release with the snap target (`false`).
+    var onDrag: ((CGFloat, Bool) -> Void)?
+    /// Hides the grabber hint (the toy diorama egg owns the screen, 9.6).
+    var grabberHidden = false
     @ViewBuilder var top: Top
     @ViewBuilder var content: Content
 
@@ -69,6 +73,8 @@ struct SheetOverlay<Top: View, Content: View>: View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 Capsule().fill(DS.Colors.textTertiary).frame(width: 36, height: 5).padding(.top, 6).padding(.bottom, 3)
+                    .opacity(grabberHidden ? 0 : 1)
+                    .animation(.easeInOut(duration: 0.2), value: grabberHidden)
                     .accessibilityHidden(true)
                 self.top
             }
@@ -130,7 +136,9 @@ struct SheetOverlay<Top: View, Content: View>: View {
                 guard let start = dragStart else { return }
                 var t = Transaction(animation: reduceMotion ? nil : Motion.sheetDrag)
                 t.disablesAnimations = reduceMotion
-                withTransaction(t) { dragTop = rubberBand(start + v.translation.height) }
+                let next = rubberBand(start + v.translation.height)
+                withTransaction(t) { dragTop = next }
+                onDrag?(next, true)
             }
             .onEnded { v in
                 guard let current = dragTop else { reset(); return }
@@ -140,11 +148,13 @@ struct SheetOverlay<Top: View, Content: View>: View {
                 case .detents:
                     let next = [SheetDetent.peek, .half, .full].min { abs(metrics.top($0) - projected) < abs(metrics.top($1) - projected) } ?? detent
                     if next != detent { detentTick += 1 }
+                    onDrag?(metrics.top(next), false)
                     withAnimation(snap) {
                         detent = next
                         dragTop = nil
                     }
                 case .fixed:
+                    onDrag?(targetTop, false)
                     if projected > targetTop + 110 {
                         withAnimation(Motion.cardDismiss) {
                             dragTop = nil

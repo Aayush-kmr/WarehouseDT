@@ -29,7 +29,9 @@ final class Session {
     private static let devHubKey = "debug.useDevHub"
     private static let demoKey = "debug.demoMode"
 
-    init(store: SecureStore = KeychainStore(), demoAuth: Bool = LaunchOptions.demoAuth, fresh: Bool = LaunchOptions.uiTest) {
+    /// `hub` runs the session on that hub as if in demo mode (tests).
+    init(store: SecureStore = KeychainStore(), demoAuth: Bool = LaunchOptions.demoAuth, fresh: Bool = LaunchOptions.uiTest,
+         hub injected: (any HomeHub)? = nil) {
         self.store = store
         self.demoAuth = demoAuth
         let prefix = demoAuth ? "demo." : ""
@@ -43,6 +45,7 @@ final class Session {
         if !fresh, !demoAuth, UserDefaults.standard.bool(forKey: Self.demoKey) { demo = true }
         if LaunchOptions.resetUser { account.forget() }
         #endif
+        if injected != nil { demo = true }
         isDemo = demo
         // A UI test run starts signed out of the live hub, but a demo sign-in keeps its remembered username
         // across launches so the remembered greeting can be shown.
@@ -50,7 +53,7 @@ final class Session {
         if !fresh, !demoAuth, let data = store.get(tokensKey) {
             tokens = try? JSONDecoder().decode(HATokens.self, from: data)
         }
-        hub = demo ? Self.makeDemoHub(devices) : client
+        hub = injected ?? (demo ? Self.makeDemoHub(devices) : client)
         client.tokensProvider = { [weak self] in
             guard let self else { throw HAClientError.notConnected }
             return try await self.validTokens()
