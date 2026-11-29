@@ -19,7 +19,8 @@ final class RealHubTests: XCTestCase {
         app.buttons["Account and settings"].firstMatch.tap()
         XCTAssertTrue(App.containing(app, "Connected").waitForExistence(timeout: 15), "hub status never reached Connected")
         XCTAssertTrue(App.containing(app, "localhost:8123").exists)
-        XCTAssertTrue(App.containing(app, "homedt-test").exists, "Settings should show the login username")
+        // Checked at the end so a session signed in before the username was stored still runs the rest.
+        let showsUsername = App.containing(app, "homedt-test").exists
         App.settle()
         snap("realhub-settings")
         app.buttons["Close"].firstMatch.tap()
@@ -71,6 +72,8 @@ final class RealHubTests: XCTestCase {
         snap("realhub-garage-open")
         app.buttons["garage.close"].tap()
         XCTAssertTrue(App.waitFor(timeout: 90) { garage().contains("Closed") }, "garage never closed: \(garage())")
+
+        XCTAssertTrue(showsUsername, "Settings should show the login username: sign out and sign in again on this build")
     }
 
     /// Prints a marker scripts/realhub.sh acts on, then gives it a moment.

@@ -3,10 +3,10 @@ Date: 2026-11-28
 Branch: `ios/screens` (commits on top of `1838e7b`)
 
 ## Done-when checklist
-- [x] `./scripts/check.sh` passes; `ios/shots/check.log` committed. RESULT PASS on 2026-11-29 01:19 UTC: clean `build-for-testing` with 0 errors and 0 warnings (Xcode 27.2, iPhone 17 Pro iOS 27.2); 52 tests passed, 0 failed, 1 skipped (`RealHubTests` skips itself unless run by `realhub.sh`); the accessibility walk across every tab, all 11 device cards and Settings found no control without a label; no Swift literal contains the app name or an em dash.
+- [x] `./scripts/check.sh` passes; `ios/shots/check.log` committed. RESULT PASS on 2026-11-29 03:53 UTC, rerun after the login label fix: clean `build-for-testing` with 0 errors and 0 warnings (Xcode 27.2, iPhone 17 Pro iOS 27.2); 52 tests passed, 0 failed, 1 skipped (`RealHubTests` skips itself unless run by `realhub.sh`); the accessibility walk across every tab, all 11 device cards and Settings found no control without a label; no Swift literal contains the app name or an em dash. The run before it failed `test_mood_wave` and `test_reduce_motion_pin_to_card` once: its recording shows the app leaving Moods for Devices at peek about 4 s after launch with no input from the test, which only a tab tap and a drag on the shared simulator do. Both passed alone, then in the full run above.
 - [x] Every screenshot and recording exists. `ios/shots/`: all 41 PNGs named in the brief (`./scripts/shots.sh`, 14 tests, 0 failures, iPhone 17 Pro iOS 27.2 simulator, demo mode, frozen timeline and clock). `ios/shots/motion/`: all 13 clips (`./scripts/record.sh all`, each driven by a `MotionScenarios` test that passed): `sheet-drag`, `tab-switch`, `pin-to-card`, `toggle`, `brightness-drag`, `color-ripple`, `mood-wave`, `garage-open`, `thermostat-drag`, `co-level-change`, `offline-reconnect`, `login-connect`, `reduce-motion-pin-to-card`. Each starts once the model is on screen, at 440 x 960 H.264, 59 MB in total.
 - [x] `login-remembered` shows `Welcome, ash`, the username typed at sign-in. `ScreenshotTests.testLogin` types `ash` on the sign-in screen, passes two-factor, relaunches and asserts the greeting label is exactly `Welcome, ash`. No screen shows an app name: `check.sh` scans every Swift literal for `HomeDT`, `SmarterHomes` and em dashes (0 hits), and the old wordmark, navigation titles and "Try the demo" button are gone.
-- [ ] `realhub.sh` passes on the new UI. Not run yet: it needs you to sign in as `homedt-test` with a two-factor code on the new sign-in screen. See Blockers.
+- [ ] `realhub.sh` passes on the new UI. Run on 2026-11-29 (03:40 UTC) against the dev hub: everything passes except one check. Passing: Settings shows Connected to `localhost:8123`; a pin opens its card with live state; a light toggled through the HA API shows up in the app; a light toggled from the app comes back from the hub; the garage opens by sliding, behind Face ID, and closes from the accessory without it. New shots: `realhub-settings`, `realhub-pin-card`, `realhub-lights`, `realhub-garage-open`. Failing: Settings shows no username. The simulator is still on the Round 1 session: the dev hub's only app refresh token for `homedt-test` was created 2026-11-28 23:21 UTC, before this build, so nobody has signed in on the new screen and no username was ever stored. See Blockers.
 - [x] Unit tests cover the dynamic accent, each mood against DemoHub, and the greeting from the stored login username. 24 tests in 6 suites pass (`HomeDTTests`): `AccentTests` (purple strip 100% + white light 100% stays within 15° of `#A259FF`'s hue; nothing on gives `#A259FF`; L 0.63 / 0.75), `MoodTests` (Party, Movie, Focus, Night, Away each asserted against DemoHub states; the active mood ends when a light is turned on by hand but not on timeline noise; a failed call marks the mood failed), `GreetingTests` (a sign-in typed as `Ash.K_01` stores and greets exactly that, never the hub's display name; a relaunch remembers it; sign out clears it), plus the Round 1 DemoHub and scheme handler tests and device copy.
 - [ ] Device run on your iPhone with the frame rate gauge. No team ID yet (`DEVELOPMENT_TEAM` is blank), so not done.
 - [x] `docs/reports/ios-screens.md` written.
@@ -54,6 +54,8 @@ Everything under `ios/`. The v1 tabs (Warehouse, Lights, Scenes, Security), `Dev
   - Night: every light 2700 K at 10%, strip, TV and soundbar off.
   - Away: all lights, the strip and media off, the garage closed, the thermostat to 55.
 - **Garage accessory at large text:** the accessory slot is a fixed 48 pt, so its text stops growing at AX1 and the Large Content Viewer shows it larger. The ModeSwitch stops at xxxLarge.
+- **No pins on the login backdrop (3.23):** the native pins were never on the login, but the twin draws its own text labels (`Air`, `Thermostat`) in a `.labels` layer, and they showed through. The bridge has no message for this, so while the login is up the app sets a class on the twin page that hides that layer (`TwinBridge.twinLabelsHidden`), reapplied after `ready`, and clears it when the login goes away. The five `login-*` shots are reshot (`./scripts/shots.sh testLogin`; `shots.sh` now takes one test name).
+- **realhub.sh:** enrolls Face ID on the simulator itself (without it iOS falls back to the passcode prompt and the matching face event does nothing), skips Xcode's own attachments when copying shots, and `RealHubTests` checks the username last so one run still covers everything else.
 - **Accessibility walk:** iOS 26 puts an unlabelled system switch inside every SwiftUI `Toggle`. VoiceOver reads the labelled toggle, so the walk treats a control nested in a labelled control as covered.
 
 ## How to rerun the proof
@@ -62,7 +64,7 @@ cd twin && npm install && npm run build:ios && cd ../ios   # the bundled twin mu
 ./scripts/check.sh            # -> shots/check.log
 ./scripts/shots.sh            # -> shots/*.png (41)
 ./scripts/record.sh all       # -> shots/motion/*.mp4 (13)
-# realhub: sign in on the simulator as homedt-test first (new sign-in screen), Face ID enrolled
+# realhub: sign in on the simulator as homedt-test first (new sign-in screen); the script enrolls Face ID
 ./scripts/realhub.sh          # -> shots/realhub-*.png
 xcodebuild test -project HomeDT.xcodeproj -scheme HomeDT -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:HomeDTTests
 ```
@@ -71,11 +73,11 @@ xcodebuild test -project HomeDT.xcodeproj -scheme HomeDT -destination 'platform=
 None. The app implements 1.2 as written.
 
 ## Notes for twin-integration (no contract change)
-- In the app the twin still draws its own text labels next to devices ("CO 2 ppm", "66.4° to 68° heating", "Air", "Thermostat"), which now duplicate the native pins and labels. Suggest hiding them when `isNative()`.
+- In the app the twin still draws its own text labels next to devices ("CO 2 ppm", "66.4° to 68° heating", "Air", "Thermostat"), which now duplicate the native pins and labels. Suggest hiding them when `isNative()`. Until then the app hides the `.labels` layer on the login only; if the class name changes, the labels come back on the login backdrop.
 - The current twin folder build (cars, environment map) takes over 10 s to its first frame on the simulator. The 8 s fallback can fire before the model draws, so the app holds the canvas color a little longer than it should. A `shown` message fixes this on the app side with no other change.
 - `ios/HomeDT/Resources/twin` on this branch had a stale single-file build without `anchors`. I rebuilt it from `twin/` (`npm run build:ios`, gitignored output). Rebuild after merging twin-integration.
 
 ## Blockers and questions for Aayush
-1. **Live hub run (needs you):** on the iPhone 17 Pro simulator, open the app, go to Settings, Sign out (the Round 1 session has no stored username), then sign in on the new screen. Hub `http://localhost:8123`, user `homedt-test`, your password, then the authenticator code. Tell me when you're signed in and I'll run `./scripts/realhub.sh`. It also checks that Settings shows `homedt-test`. The committed `realhub-*.png` files are from Round 1 until then.
+1. **Live hub username check (needs you):** the app on the simulator is still on its Round 1 session (hub token from 2026-11-28 23:21 UTC), so it has no stored username. In the app: Settings, Sign out, then sign in on the new screen with `http://localhost:8123`, `homedt-test`, your password and the authenticator code. Then `./scripts/realhub.sh` should pass in full; the other checks already pass.
 2. **Device run:** send your Apple team ID (or set `DEVELOPMENT_TEAM`) for the 30 s Devices recording with the frame rate gauge.
 3. **To confirm:** Change hub keeps the username (it's not a sign out), and the Dev hub toggle signs you out of a different hub so you can sign in to the local one.

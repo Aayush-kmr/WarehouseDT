@@ -10,6 +10,9 @@ cd "$IOS_DIR"
 ensure_project
 udid=$(sim_udid)
 sim_prepare "$udid"
+# Enroll Face ID, or opening the garage falls back to the passcode prompt and the "matching face" event does nothing.
+xcrun simctl spawn "$udid" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+xcrun simctl spawn "$udid" notifyutil -p com.apple.BiometricKit.enrollmentChanged
 HUB=${HUB:-http://localhost:8123}
 HA_TOKEN=$(security find-generic-password -s "${HA_TOKEN_SERVICE:-homedt-ha-token}" -w)
 
@@ -51,6 +54,7 @@ grep -E "Test Case .*(passed|failed|skipped)|error:|XCTAssert" "$log" | grep -v 
 xcrun xcresulttool export attachments --path "$result" --output-path "$IOS_DIR/build/realhub-export" >/dev/null 2>&1 || true
 if [[ -f "$IOS_DIR/build/realhub-export/manifest.json" ]]; then
   while IFS=$'\t' read -r file name; do
+    [[ $name =~ '^[a-z0-9-]+$' ]] || continue # skip Xcode's own failure attachments
     cp "$IOS_DIR/build/realhub-export/$file" "shots/$name.png" && echo "  shots/$name.png"
   done < <(jq -r '.[].attachments[] | [.exportedFileName, (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; ""))] | @tsv' "$IOS_DIR/build/realhub-export/manifest.json")
 fi

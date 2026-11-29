@@ -58,6 +58,7 @@ struct LoginScreen: View {
             }
         }
         .onAppear {
+            model.bridge.twinLabelsHidden = true
             if LaunchOptions.resetUser { hubURL = "" }
             if hubURL.isEmpty, session.useDevHub { hubURL = Session.devHubURL }
             if let u = session.username, username.isEmpty { username = u }
@@ -65,6 +66,7 @@ struct LoginScreen: View {
         .onChange(of: session.isSignedIn) { _, signedIn in
             if signedIn { connect() }
         }
+        .onDisappear { model.bridge.twinLabelsHidden = false }
     }
 
     // MARK: - Greeting

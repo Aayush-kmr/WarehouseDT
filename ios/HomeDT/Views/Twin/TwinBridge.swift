@@ -126,6 +126,22 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
     func sendPrefs(reduceMotion: Bool) { sendOnce("prefs", ["type": "prefs", "reduceMotion": reduceMotion]) }
     func sendStatus(online: Bool) { sendOnce("status", ["type": "status", "online": online]) }
 
+    /// Hides the twin's own text labels (its `.labels` layer) while the model is a backdrop: the login
+    /// shows no pins (design.md 3.23). The bridge has no message for this, so the app sets a class on the
+    /// page and a style rule hides the layer. Reapplied after `ready` in case the page reloaded.
+    @ObservationIgnored var twinLabelsHidden = false {
+        didSet { if twinLabelsHidden != oldValue { applyLabels() } }
+    }
+
+    private func applyLabels() {
+        webView.evaluateJavaScript("""
+        (function(){var d=document;if(!d.getElementById('homedt-backdrop')){var s=d.createElement('style');\
+        s.id='homedt-backdrop';s.textContent='html.homedt-backdrop .labels{display:none!important}';\
+        (d.head||d.documentElement).appendChild(s);}\
+        d.documentElement.classList.toggle('homedt-backdrop',\(twinLabelsHidden));})()
+        """, completionHandler: nil)
+    }
+
     /// Sends a message, and remembers it so it is replayed after `ready` and not repeated when unchanged.
     private func sendOnce(_ key: String, _ dict: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: dict, options: .sortedKeys) else { return }
@@ -160,6 +176,7 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
             sendInit()
             evaluate(#"{"type":"mode","mode":"view"}"#)
             for json in last.sorted(by: { $0.key < $1.key }).map(\.value) { evaluate(json) }
+            applyLabels()
             #if DEBUG
             if let device = LaunchOptions.focusDevice { sendFocus(device) }
             #endif
