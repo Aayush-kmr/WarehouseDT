@@ -184,7 +184,8 @@ final class AppModel {
             everConnected = true
             if let session { refreshAccent(session) }
         case .connecting, .failed:
-            guard everConnected else { return }
+            // Lost a connection we had: last known states are still on screen.
+            guard everConnected || session?.hub.states.isEmpty == false else { return }
             if connectionBanner == .offline || connectionBanner == .reconnecting {
                 setConnectionBanner(status == .connecting ? .reconnecting : .offline)
                 return

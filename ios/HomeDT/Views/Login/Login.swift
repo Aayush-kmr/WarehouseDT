@@ -57,7 +57,6 @@ struct LoginScreen: View {
                 .ignoresSafeArea(.container, edges: .bottom)
             }
         }
-        .ignoresSafeArea(.keyboard)
         .onAppear {
             if LaunchOptions.resetUser { hubURL = "" }
             if hubURL.isEmpty, session.useDevHub { hubURL = Session.devHubURL }
@@ -328,6 +327,7 @@ struct InputField<Trailing: View>: View {
     var focused = false
     @ViewBuilder var trailing: Trailing
     @Environment(\.accent) private var accent
+    @FocusState private var inner: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -345,6 +345,7 @@ struct InputField<Trailing: View>: View {
                     }
                     .ds(.body)
                     .foregroundStyle(DS.Colors.textPrimary)
+                    .focused($inner)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityLabel(label)
@@ -356,9 +357,11 @@ struct InputField<Trailing: View>: View {
             .padding(.trailing, 4)
             .frame(minHeight: 56)
             .background(DS.Colors.fill1, in: RoundedRectangle(cornerRadius: DS.Radius.cell, style: .continuous))
+            .contentShape(Rectangle())
+            .onTapGesture { inner = true }
             .overlay {
                 RoundedRectangle(cornerRadius: DS.Radius.cell, style: .continuous)
-                    .stroke(error != nil ? DS.Colors.danger : focused ? accent.color : .clear, lineWidth: 1)
+                    .stroke(error != nil ? DS.Colors.danger : (focused || inner) ? accent.color : .clear, lineWidth: 1)
             }
             if let error {
                 ErrorLine(text: error)

@@ -44,7 +44,7 @@ struct LevelPill: View {
                     .foregroundStyle(dark && fraction > 0.12 ? DS.Colors.canvas : DS.Colors.textPrimary)
                 Spacer()
                 Text(display(shown)).ds(.valueSmall)
-                    .foregroundStyle(dark && fraction > 0.9 ? DS.Colors.canvas : DS.Colors.textPrimary)
+                    .foregroundStyle(dark && fraction > 0.8 ? DS.Colors.canvas : DS.Colors.textPrimary)
                     .numberRoll()
             }
             .padding(.horizontal, 18)

@@ -114,6 +114,8 @@ struct GarageAccessory: View {
         }
         .accessibilityShowsLargeContentViewer { Label("Garage door, \(info.garageWord)", systemImage: info.symbol) }
         .accessibilityIdentifier("garage.accessory")
+        // The accessory slot is a fixed 48 pt; past AX1 the Large Content Viewer shows it bigger (7.2).
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .sensoryFeedback(Haptics.success, trigger: info.state) { old, new in
             (old == "opening" && new == "open") || (old == "closing" && new == "closed")
         }

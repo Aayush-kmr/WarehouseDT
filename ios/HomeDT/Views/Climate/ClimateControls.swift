@@ -207,7 +207,8 @@ struct ModeSwitch: View {
             segmentButton("Off", selected: !heat) { set(false) }
         }
         .padding(3)
-        .frame(width: 200, height: 40)
+        .frame(minWidth: 200, minHeight: 40)
+        .fixedSize()
         .background(DS.Colors.fill1, in: Capsule())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Thermostat mode")
@@ -343,7 +344,7 @@ struct Sparkline: View {
                 Text(title).ds(.subhead, weight: .semibold).foregroundStyle(DS.Colors.textPrimary)
                 Spacer()
                 Text(scrub.map { "\(format($0.value)), \($0.date.formatted(date: .omitted, time: .shortened))" }
-                     ?? session.hub.states[entityId].flatMap { Double($0.state) }.map(format) ?? "--")
+                     ?? currentValue.map(format) ?? "--")
                     .ds(.subhead, weight: .semibold).foregroundStyle(DS.Colors.textPrimary).numberRoll()
             }
             HStack(spacing: 6) {
@@ -399,6 +400,12 @@ struct Sparkline: View {
                         .onEnded { _ in scrub = nil }
                 )
         }
+    }
+
+    /// The live value; on/off sensors count as 1 and 0.
+    private var currentValue: Double? {
+        guard let s = session.hub.states[entityId]?.state else { return nil }
+        return Double(s) ?? (s == "on" ? 1 : s == "off" ? 0 : nil)
     }
 
     private var lowBound: Double { (points.map(\.value).min() ?? 0) - 0.5 }

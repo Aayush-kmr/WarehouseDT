@@ -34,6 +34,8 @@ targets:
       path: HomeDT/Info.plist
       properties:
         CFBundleDisplayName: SmarterHomes
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSFaceIDUsageDescription: Confirm it's you before opening the garage.

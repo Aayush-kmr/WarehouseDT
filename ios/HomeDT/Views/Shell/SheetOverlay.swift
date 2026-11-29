@@ -72,6 +72,7 @@ struct SheetOverlay<Top: View, Content: View>: View {
                     .accessibilityHidden(true)
                 self.top
             }
+            .fixedSize(horizontal: false, vertical: true)
             .background(scrollOffset > 4 ? DS.Colors.fill1 : .clear)
             .animation(.easeInOut(duration: 0.15), value: scrollOffset > 4)
             .contentShape(Rectangle())

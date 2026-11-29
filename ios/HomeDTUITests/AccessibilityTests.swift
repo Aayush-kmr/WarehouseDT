@@ -46,11 +46,15 @@ final class AccessibilityTests: XCTestCase {
 
     private func audit(_ app: XCUIApplication, where place: String) {
         guard let root = try? app.snapshot() else { XCTFail("no snapshot at \(place)"); return }
-        var stack = [root]
-        while let e = stack.popLast() {
-            stack.append(contentsOf: e.children)
-            guard Self.controlTypes.contains(e.elementType), e.frame.width > 1, e.frame.height > 1 else { continue }
-            if e.label.trimmingCharacters(in: .whitespaces).isEmpty {
+        // iOS nests the system switch inside each Toggle; VoiceOver reads the labelled toggle, so a control
+        // inside a labelled control is covered by it.
+        var stack: [(XCUIElementSnapshot, Bool)] = [(root, false)]
+        while let (e, insideLabelled) = stack.popLast() {
+            let isControl = Self.controlTypes.contains(e.elementType)
+            let labelled = !e.label.trimmingCharacters(in: .whitespaces).isEmpty
+            stack.append(contentsOf: e.children.map { ($0, insideLabelled || (isControl && labelled)) })
+            guard isControl, !insideLabelled, e.frame.width > 1, e.frame.height > 1 else { continue }
+            if !labelled {
                 problems.append("\(place): \(e.elementType.rawValue) id='\(e.identifier)' frame=\(e.frame)")
             }
         }

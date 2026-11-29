@@ -24,6 +24,7 @@ mkdir -p shots
 count=0
 # The manifest maps exported files to the attachment names given in the tests.
 while IFS=$'\t' read -r file name; do
+  [[ $name =~ '^[a-z0-9-]+$' ]] || continue # skip Xcode's own failure attachments
   cp "$export_dir/$file" "shots/$name.png"
   echo "  shots/$name.png"
   count=$((count + 1))

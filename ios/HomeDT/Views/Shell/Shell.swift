@@ -44,7 +44,9 @@ struct TabStage: View {
                 }
                 if model.detent != .full || model.selection != nil, !model.showSettings {
                     FloatingButtons()
-                        .position(x: geo.size.width - DS.Frame.floatingTrailing - 22, y: DS.Frame.floatingTop + 22 + 26)
+                        .position(x: geo.size.width - DS.Frame.floatingTrailing - 22,
+                                  y: DS.Frame.floatingTop + 22 + 26 + (model.banner(session) == nil ? 0 : DS.Frame.bannerHeight + 4))
+                        .animation(Motion.bannerIn, value: model.banner(session) == nil)
                         .transition(.opacity)
                 }
                 BannerLayer()
