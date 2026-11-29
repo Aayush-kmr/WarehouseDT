@@ -64,6 +64,9 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         #endif
         webView = web
         super.init()
+        tilt.onSample = { [weak self] pitch, roll in
+            self?.send(["type": "tilt", "pitch": pitch, "roll": roll])
+        }
         // Touches on the model belong to the twin: no text selection, callouts, link previews or page zoom,
         // so long presses and pinches reach its gesture code (design.md 9.3).
         config.userContentController.addUserScript(WKUserScript(source: """

@@ -35,14 +35,29 @@ struct TwinHaptics {
     }
 
     static func playOnDevice(_ kind: Kind) {
-        switch kind {
-        case .light: UIImpactFeedbackGenerator(style: .light).impactOccurred()
-        case .medium: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case .heavy: UIImpactFeedbackGenerator(style: .heavy).impactOccurred()
-        case .soft: UIImpactFeedbackGenerator(style: .soft).impactOccurred()
-        case .rigid: UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
-        case .success: UINotificationFeedbackGenerator().notificationOccurred(.success)
-        case .warning: UINotificationFeedbackGenerator().notificationOccurred(.warning)
+        switch kind.feedback {
+        case .impact(let style): UIImpactFeedbackGenerator(style: style).impactOccurred()
+        case .notification(let type): UINotificationFeedbackGenerator().notificationOccurred(type)
+        }
+    }
+}
+
+extension TwinHaptics.Kind {
+    enum Feedback: Equatable {
+        case impact(UIImpactFeedbackGenerator.FeedbackStyle)
+        case notification(UINotificationFeedbackGenerator.FeedbackType)
+    }
+
+    /// The UIKit generator each bridge style plays.
+    var feedback: Feedback {
+        switch self {
+        case .light: .impact(.light)
+        case .medium: .impact(.medium)
+        case .heavy: .impact(.heavy)
+        case .soft: .impact(.soft)
+        case .rigid: .impact(.rigid)
+        case .success: .notification(.success)
+        case .warning: .notification(.warning)
         }
     }
 }
