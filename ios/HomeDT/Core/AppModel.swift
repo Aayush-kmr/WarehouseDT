@@ -1,0 +1,356 @@
+import SwiftUI
+
+enum AppTab: String, CaseIterable, Hashable, Sendable {
+    case devices, glow, moods, climate
+
+    var title: String {
+        switch self {
+        case .devices: "Devices"
+        case .glow: "Glow"
+        case .moods: "Moods"
+        case .climate: "Climate"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .devices: "square.grid.2x2.fill"
+        case .glow: "lightbulb.led.fill"
+        case .moods: "sparkles"
+        case .climate: "thermometer.medium"
+        }
+    }
+
+    /// Which pins this tab shows (design.md 5.2).
+    func showsPin(_ kind: String) -> Bool {
+        switch self {
+        case .devices: true
+        case .glow: kind == "light" || kind == "light_strip"
+        case .moods: false
+        case .climate: kind == "thermostat" || kind == "air_quality" || kind == "temp_sensor"
+        }
+    }
+}
+
+enum SheetDetent: String, Sendable {
+    case peek, half, full
+}
+
+/// Top banners (design.md 3.19), most important first.
+enum BannerKind: Equatable {
+    case coDanger(Int)
+    case offline
+    case reconnecting
+    case backOnline
+    case coElevated(Int)
+
+    var title: String {
+        switch self {
+        case .coDanger(let ppm): "CO is high: \(ppm) ppm"
+        case .offline: "Hub offline"
+        case .reconnecting: "Reconnecting"
+        case .backOnline: "Back online"
+        case .coElevated(let ppm): "CO is elevated: \(ppm) ppm"
+        }
+    }
+
+    var detail: String? {
+        switch self {
+        case .coDanger: "Leave the building and call 911."
+        case .offline: "Showing last known states."
+        case .coElevated: "Open the garage door and let fresh air in."
+        case .reconnecting, .backOnline: nil
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .coDanger, .offline: DS.Colors.danger
+        case .reconnecting, .coElevated: DS.Colors.warn
+        case .backOnline: DS.Colors.good
+        }
+    }
+
+    var symbol: String? {
+        switch self {
+        case .coDanger: "exclamationmark.triangle.fill"
+        case .offline: "wifi.exclamationmark"
+        case .reconnecting: nil // spinner
+        case .backOnline: "checkmark.circle.fill"
+        case .coElevated: "aqi.high"
+        }
+    }
+
+    /// A stable identity for transitions: the ppm can change without a new banner sliding in.
+    var family: String {
+        switch self {
+        case .coDanger: "co-danger"
+        case .coElevated: "co-elevated"
+        case .offline, .reconnecting, .backOnline: "connection"
+        }
+    }
+}
+
+struct MoodWave: Equatable {
+    var mood: Mood
+    var tick: Int
+    /// The card center in screen points.
+    var origin: CGPoint
+}
+
+/// UI state shared by every tab: selected tab, sheet detent, open card, settings, search, banners, accent.
+@MainActor
+@Observable
+final class AppModel {
+    enum ContentPhase { case shown, leaving, entering }
+
+    private(set) var tab: AppTab
+    private(set) var contentPhase: ContentPhase = .shown
+    var detent: SheetDetent
+    /// The device whose card is open.
+    private(set) var selection: String?
+    private(set) var detentBeforeCard: SheetDetent = .half
+    private(set) var showSettings = false
+    var searchText = ""
+    var searchActive = false
+    /// Bumps to scroll Climate to its Air section.
+    private(set) var airScrollRequest = 0
+    private(set) var is2D = false
+    private(set) var accent: AccentPalette = .default
+    /// A control is being dragged: hold the accent still (1.1.1).
+    var controlDragging = false {
+        didSet { if !controlDragging, let session { refreshAccent(session) } }
+    }
+    /// The sheet's top edge in screen points, for the twin's viewport insets and pin culling.
+    private(set) var sheetTop: CGFloat = 335
+    private(set) var screenHeight: CGFloat = 874
+    private(set) var connectionBanner: BannerKind?
+    /// Bumps when the mood wave should play across the screen.
+    private(set) var moodWave: MoodWave?
+
+    let moods = MoodEngine()
+    let garage = GarageController()
+    let bridge = TwinBridge()
+
+    @ObservationIgnored private weak var session: Session?
+    @ObservationIgnored private var listener: UUID?
+    @ObservationIgnored private weak var listenedHub: (any HomeHub)?
+    @ObservationIgnored private var bannerTimer: Task<Void, Never>?
+    @ObservationIgnored private var everConnected = false
+    @ObservationIgnored private var lastCOLevel: COLevel = .good
+    @ObservationIgnored private var tabTask: Task<Void, Never>?
+
+    init() {
+        tab = LaunchOptions.tab ?? .devices
+        detent = LaunchOptions.detent ?? .half
+        bridge.onTap = { [weak self] id in self?.select(id) }
+    }
+
+    // MARK: - Hub
+
+    /// Follows the session's hub: mood tracking, accent, banners and the twin's state feed.
+    func bind(_ session: Session) {
+        self.session = session
+        bridge.bind(session)
+        if let listener, let listenedHub { listenedHub.removeListener(listener) }
+        listenedHub = session.hub
+        listener = session.hub.addListener { [weak self, weak session] event in
+            guard let self, let session else { return }
+            self.moods.observe(event)
+            self.refreshAccent(session)
+            self.checkCO(session)
+        }
+        refreshAccent(session)
+        hubStatusChanged(session.hub.status)
+        checkCO(session)
+    }
+
+    func hubStatusChanged(_ status: HubStatus) {
+        bridge.sendStatus(online: status == .connected)
+        bannerTimer?.cancel()
+        switch status {
+        case .connected:
+            if connectionBanner == .offline || connectionBanner == .reconnecting {
+                setConnectionBanner(.backOnline)
+                HapticCenter.shared.play(.success)
+                bannerTimer = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    guard !Task.isCancelled else { return }
+                    self?.setConnectionBanner(nil)
+                }
+            } else {
+                setConnectionBanner(nil)
+            }
+            everConnected = true
+            if let session { refreshAccent(session) }
+        case .connecting, .failed:
+            guard everConnected else { return }
+            if connectionBanner == .offline || connectionBanner == .reconnecting {
+                setConnectionBanner(status == .connecting ? .reconnecting : .offline)
+                return
+            }
+            // Only after the websocket has been lost for 3 s (motion 37).
+            bannerTimer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard let self, !Task.isCancelled, let hub = self.session?.hub, hub.status != .connected else { return }
+                self.setConnectionBanner(hub.status == .connecting ? .reconnecting : .offline)
+                HapticCenter.shared.play(.warning)
+                if let session = self.session { self.refreshAccent(session) }
+            }
+        case .idle:
+            setConnectionBanner(nil)
+        }
+    }
+
+    private func setConnectionBanner(_ b: BannerKind?) {
+        guard b != connectionBanner else { return }
+        withAnimation(b == nil || b == .backOnline ? Motion.bannerOut : Motion.bannerIn) { connectionBanner = b }
+    }
+
+    /// The banner to show now: CO danger, then the connection, then CO elevated.
+    func banner(_ session: Session) -> BannerKind? {
+        let air = session.info(kind: "air_quality")
+        let ppm = Int((air?.coPPM ?? 0).rounded())
+        if air?.coLevel == .danger { return .coDanger(ppm) }
+        if let connectionBanner { return connectionBanner }
+        if air?.coLevel == .elevated { return .coElevated(ppm) }
+        return nil
+    }
+
+    private func checkCO(_ session: Session) {
+        guard let level = session.info(kind: "air_quality")?.coLevel else { return }
+        if level > lastCOLevel { HapticCenter.shared.play(.warning) } // entering amber or red; none when improving
+        lastCOLevel = level
+    }
+
+    // MARK: - Accent (1.1.1)
+
+    func refreshAccent(_ session: Session) {
+        guard !controlDragging else { return }
+        var inputs: [AccentPalette.Input] = []
+        if session.hub.status == .connected {
+            for d in session.devices where d.kind == "light" || d.kind == "light_strip" {
+                let i = session.info(d)
+                guard i.isAvailable, i.state == "on" else { continue }
+                inputs.append(.init(color: i.lightColor, brightness: Double(i.brightnessPct) / 100, colorTempOnly: i.isColorTempOnly))
+            }
+        }
+        let next = AccentPalette.compute(inputs)
+        guard next != accent else { return }
+        withAnimation(Motion.accentShift) { accent = next }
+    }
+
+    // MARK: - Tabs (motion 4)
+
+    func requestTab(_ next: AppTab, reduceMotion: Bool = false) {
+        guard next != tab else { return }
+        tabTask?.cancel()
+        HapticCenter.shared.play(.light)
+        if selection != nil { closeCard(animated: false) }
+        showSettings = false
+        searchActive = false
+        if reduceMotion {
+            tab = next
+            contentPhase = .entering
+            withAnimation(Motion.reducedTab) { contentPhase = .shown }
+            bridge.sendTab(next)
+            return
+        }
+        withAnimation(Motion.tabOut) { contentPhase = .leaving }
+        tabTask = Task { [weak self] in
+            // Out runs 0.14 s; in starts 0.05 s before it ends.
+            try? await Task.sleep(for: .seconds(0.09))
+            guard let self, !Task.isCancelled else { return }
+            self.tab = next
+            self.contentPhase = .entering
+            self.bridge.sendTab(next)
+            try? await Task.sleep(for: .milliseconds(16))
+            withAnimation(Motion.tabIn) { self.contentPhase = .shown }
+        }
+    }
+
+    // MARK: - Cards (motions 6 to 9)
+
+    func select(_ id: String?) {
+        guard let id else { closeCard(); return }
+        guard selection != id else { return }
+        if session?.devices.first(where: { $0.id == id })?.kind == "air_quality" {
+            // The air monitor has no card: Climate, scrolled to Air (2.4).
+            if selection != nil { closeCard(animated: false) }
+            if tab != .climate { requestTab(.climate) }
+            airScrollRequest += 1
+            return
+        }
+        HapticCenter.shared.play(.light)
+        showSettings = false
+        if selection == nil { detentBeforeCard = detent }
+        selection = id
+        bridge.sendSelect(id)
+    }
+
+    func closeCard(animated: Bool = true) {
+        guard selection != nil else { return }
+        selection = nil
+        detent = detentBeforeCard
+        bridge.sendSelect(nil)
+        bridge.sendCamera(is2D ? "top" : "overview")
+    }
+
+    func openSettings() {
+        if selection != nil { closeCard(animated: false) }
+        detentBeforeCard = detent
+        showSettings = true
+        detent = .full
+    }
+
+    func closeSettings() {
+        showSettings = false
+        detent = detentBeforeCard
+    }
+
+    func showAir() {
+        if tab != .climate { requestTab(.climate) }
+        airScrollRequest += 1
+    }
+
+    // MARK: - Camera
+
+    func recenter() { bridge.sendCamera(is2D ? "top" : "overview") }
+
+    func toggle2D() {
+        is2D.toggle()
+        bridge.sendCamera(is2D ? "top" : "overview")
+    }
+
+    /// A cluster pin: move the camera closer so its pins separate (2.3). Zone presets get closest.
+    func zoom(into ids: [String]) {
+        guard let session else { return }
+        let zones = Set(ids.compactMap { id in session.info(id: id)?.zone })
+        if zones.count == 1, let z = zones.first, z != .whole {
+            bridge.sendCamera(z == .manCave ? "man_cave" : "parking")
+        } else if let first = ids.first {
+            bridge.sendFocus(first)
+        }
+    }
+
+    // MARK: - Sheet geometry
+
+    func sheetMoved(top: CGFloat, screenHeight h: CGFloat) {
+        sheetTop = top
+        screenHeight = h
+        bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, h - top))
+    }
+
+    // MARK: - Moods
+
+    func runMood(_ mood: Mood, session: Session, origin: CGPoint) {
+        guard moods.applying == nil else { return }
+        HapticCenter.shared.play(.medium)
+        moodWave = MoodWave(mood: mood, tick: (moodWave?.tick ?? 0) + 1, origin: origin)
+        bridge.sendMood(mood)
+        Task {
+            await moods.apply(mood, hub: session.hub, devices: session.devices)
+            if moods.active == mood { HapticCenter.shared.play(.success) } else { HapticCenter.shared.play(.warning) }
+        }
+    }
+}

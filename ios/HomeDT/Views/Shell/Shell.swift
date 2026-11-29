@@ -1,0 +1,237 @@
+import SwiftUI
+
+/// The signed-in app: system tab bar with four tabs and the garage accessory, the model full screen
+/// behind each tab, and the custom sheet over it (design.md 2.1, 3.24).
+struct MainShell: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TabView(selection: Binding(get: { model.tab }, set: { model.requestTab($0, reduceMotion: reduceMotion) })) {
+            ForEach(AppTab.allCases, id: \.self) { tab in
+                Tab(tab.title, systemImage: tab.symbol, value: tab) {
+                    TabStage(tab: tab)
+                }
+                .accessibilityIdentifier("tab.\(tab.rawValue)")
+            }
+        }
+        .tabViewBottomAccessory { GarageAccessory() }
+        .tabBarMinimizeBehavior(.never)
+    }
+}
+
+/// One tab's screen: twin, pins, floating buttons, banner and sheet.
+struct TabStage: View {
+    let tab: AppTab
+    @Environment(Session.self) private var session
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var morph
+    @State private var topBlock: CGFloat = 116
+
+    private var isCurrent: Bool { model.tab == tab }
+
+    var body: some View {
+        GeometryReader { geo in
+            let metrics = SheetMetrics(size: geo.size, topBlock: topBlock)
+            ZStack(alignment: .topLeading) {
+                TwinSlot(bridge: model.bridge, active: isCurrent)
+                    .accessibilityHidden(true)
+                TwinLoadingCover()
+                if isCurrent {
+                    PinsLayer(tab: tab, morph: morph, sheetTop: model.sheetTop)
+                    MoodWaveLayer(size: geo.size)
+                }
+                if model.detent != .full || model.selection != nil, !model.showSettings {
+                    FloatingButtons()
+                        .position(x: geo.size.width - DS.Frame.floatingTrailing - 22, y: DS.Frame.floatingTop + 22 + 26)
+                        .transition(.opacity)
+                }
+                BannerLayer()
+                    .frame(width: geo.size.width - 16)
+                    .position(x: geo.size.width / 2, y: DS.Frame.bannerTop + DS.Frame.bannerHeight / 2)
+                sheet(metrics)
+            }
+            .animation(Motion.searchReveal, value: model.detent)
+        }
+        .ignoresSafeArea()
+        .background(DS.Colors.canvas)
+        .onAppear { if isCurrent { model.bridge.sendTab(tab) } }
+    }
+
+    @ViewBuilder
+    private func sheet(_ metrics: SheetMetrics) -> some View {
+        @Bindable var model = model
+        if let id = model.selection, let info = session.info(id: id) {
+            SheetOverlay(
+                detent: $model.detent,
+                mode: .fixed(CardHost.height(for: info)),
+                metrics: metrics,
+                onDismiss: { withAnimation(Motion.cardDismiss) { model.closeCard() } },
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+            ) {
+                CardHeader(info: info, morph: morph)
+            } content: {
+                CardHost(info: info)
+                    .transition(.opacity.animation(.easeOut(duration: 0.2).delay(0.1)))
+            }
+            .id("card")
+        } else if model.showSettings {
+            SheetOverlay(
+                detent: $model.detent,
+                mode: .fixed(metrics.fullHeight),
+                metrics: metrics,
+                onDismiss: { withAnimation(Motion.cardDismiss) { model.closeSettings() } },
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+            ) {
+                SheetHeader(title: "Settings") {
+                    IconButton(symbol: "xmark", label: "Close", size: 36) {
+                        withAnimation(Motion.cardDismiss) { model.closeSettings() }
+                    }
+                    .accessibilityAction(.escape) { model.closeSettings() }
+                }
+            } content: {
+                SettingsView()
+            }
+            .id("settings")
+        } else {
+            SheetOverlay(
+                detent: $model.detent,
+                metrics: metrics,
+                scrollRequest: tab == .climate ? ("air", model.airScrollRequest) : nil,
+                onTopBlock: { topBlock = $0 },
+                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) }
+            ) {
+                TabSheetTop(tab: tab).tabContentPhase(model.contentPhase, reduceMotion: reduceMotion)
+            } content: {
+                TabSheetBody(tab: tab).tabContentPhase(model.contentPhase, reduceMotion: reduceMotion)
+            }
+            .id("tab")
+        }
+    }
+}
+
+/// The always visible part of each tab's sheet: header and strip.
+struct TabSheetTop: View {
+    let tab: AppTab
+    @Environment(Session.self) private var session
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 2) {
+            SheetHeader(title: tab.title) {
+                ProfileButton(username: session.displayUsername) {
+                    withAnimation(Motion.cardOpen) { model.openSettings() }
+                }
+            }
+            switch tab {
+            case .devices: DevicesStrip()
+            case .glow: GlowStrip()
+            case .moods: MoodsStrip()
+            case .climate: ClimateStrip()
+            }
+        }
+        .padding(.bottom, 4)
+    }
+}
+
+struct TabSheetBody: View {
+    let tab: AppTab
+    var body: some View {
+        switch tab {
+        case .devices: DevicesList()
+        case .glow: GlowList()
+        case .moods: MoodsList()
+        case .climate: ClimateContent()
+        }
+    }
+}
+
+extension View {
+    /// Motion 4: old content fades out and up 6 pt, new fades in from 6 pt below. Reduce Motion: fade only.
+    func tabContentPhase(_ phase: AppModel.ContentPhase, reduceMotion: Bool) -> some View {
+        opacity(phase == .shown ? 1 : 0)
+            .offset(y: reduceMotion ? 0 : phase == .leaving ? -6 : phase == .entering ? 6 : 0)
+    }
+}
+
+/// Native loading state until the twin's first frame: canvas color with a quiet indicator (3, bridge 1.2).
+struct TwinLoadingCover: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ZStack {
+            if !model.bridge.isShown {
+                DS.Colors.canvas
+                    .overlay(alignment: .center) {
+                        ProgressView().tint(DS.Colors.textTertiary).controlSize(.regular)
+                            .offset(y: -140)
+                            .accessibilityLabel("Loading")
+                    }
+                    .transition(.opacity.animation(Motion.twinFade))
+            }
+            if LaunchOptions.testMarkers {
+                VStack {
+                    if let url = model.bridge.loadedURL {
+                        Text("Twin ready").accessibilityIdentifier("twin.ready").accessibilityValue(url)
+                    }
+                    if let reason = model.bridge.shownReason {
+                        Text("Twin shown").accessibilityIdentifier("twin.shown").accessibilityValue(reason)
+                    }
+                }
+                .font(.system(size: 1)).foregroundStyle(.clear).allowsHitTesting(false)
+            }
+        }
+        .animation(Motion.twinFade, value: model.bridge.isShown)
+        .allowsHitTesting(!model.bridge.isShown)
+    }
+}
+
+/// Recenter and 2D/3D, stacked with 8 gap, `glassClear` (2.1).
+struct FloatingButtons: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        GlassEffectContainer(spacing: 16) {
+            VStack(spacing: 8) {
+                IconButton(symbol: "location.fill", label: "Recenter view", variant: .clear) { model.recenter() }
+                    .accessibilityIdentifier("recenter")
+                IconButton(symbol: model.is2D ? "view.3d" : "view.2d", label: model.is2D ? "Switch to 3D" : "Switch to 2D", variant: .clear) {
+                    model.toggle2D()
+                }
+                .accessibilityHint("Top-down view, same pins.")
+                .accessibilityIdentifier("viewMode")
+            }
+        }
+    }
+}
+
+/// Motion 22: a radial gradient of the mood's colors grows from the card over the whole screen
+/// behind the glass at 40%, then fades. Off with Reduce Motion.
+struct MoodWaveLayer: View {
+    let size: CGSize
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var radius: CGFloat = 0
+    @State private var opacity: Double = 0
+
+    var body: some View {
+        let wave = model.moodWave
+        RadialGradient(
+            colors: (wave?.mood.waveColors ?? [.clear]) + [.clear],
+            center: UnitPoint(x: (wave?.origin.x ?? 0) / max(size.width, 1), y: (wave?.origin.y ?? 0) / max(size.height, 1)),
+            startRadius: 0,
+            endRadius: max(radius, 1)
+        )
+        .opacity(opacity)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: wave?.tick) {
+            guard !reduceMotion else { return }
+            radius = 0
+            opacity = 0.4
+            withAnimation(Motion.moodWave) { radius = size.height * 1.3 }
+            withAnimation(Motion.moodWaveFade.delay(0.9)) { opacity = 0 }
+        }
+    }
+}

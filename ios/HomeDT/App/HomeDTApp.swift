@@ -3,19 +3,70 @@ import SwiftUI
 @main
 struct HomeDTApp: App {
     @State private var session = Session()
+    @State private var model = AppModel()
 
     var body: some Scene {
         WindowGroup {
-            Group {
-                if session.isSignedIn {
-                    RootView().id(session.hubGeneration)
-                } else {
-                    LoginView()
-                }
-            }
-            .environment(session)
-            .preferredColorScheme(.dark)
-            .tint(.purple)
+            AppRoot()
+                .environment(session)
+                .environment(model)
+                .environment(\.accent, model.accent)
+                .tint(model.accent.color)
+                .preferredColorScheme(.dark)
+                .hapticSink()
         }
+    }
+}
+
+/// Sign-in until a session exists (and its hand-off has played), then the tabs.
+struct AppRoot: View {
+    @Environment(Session.self) private var session
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showLogin: Bool?
+
+    var body: some View {
+        ZStack {
+            DS.Colors.canvas.ignoresSafeArea()
+            if showLogin ?? !session.isSignedIn {
+                LoginScreen { withAnimation(Motion.modelFadeUp) { showLogin = false } }
+                    .transition(.opacity)
+            } else {
+                MainShell()
+                    .transition(.opacity)
+                    .task { await applyLaunchOptions() }
+            }
+        }
+        .onAppear {
+            showLogin = !session.isSignedIn
+            model.bind(session)
+            model.bridge.sendPrefs(reduceMotion: reduceMotion)
+        }
+        .onChange(of: session.hubGeneration) { model.bind(session) }
+        .onChange(of: session.hub.status) { _, s in model.hubStatusChanged(s) }
+        .onChange(of: session.isSignedIn) { _, signedIn in
+            if !signedIn { withAnimation(Motion.crossfade) { showLogin = true } }
+        }
+        .onChange(of: reduceMotion) { _, r in model.bridge.sendPrefs(reduceMotion: r) }
+    }
+
+    /// Debug launch options that open a screen directly, for screenshots.
+    private func applyLaunchOptions() async {
+        if LaunchOptions.scenario == .moodMovie {
+            try? await Task.sleep(for: .milliseconds(300))
+            model.runMood(.movie, session: session, origin: CGPoint(x: 201, y: 500))
+        }
+        #if DEBUG
+        if LaunchOptions.openSettings { model.openSettings() }
+        if let search = LaunchOptions.search {
+            model.detent = .full
+            model.searchText = search
+            model.searchActive = true
+        }
+        if let id = LaunchOptions.openDevice {
+            try? await Task.sleep(for: .milliseconds(200))
+            withAnimation(Motion.cardOpen) { model.select(id) }
+        }
+        #endif
     }
 }

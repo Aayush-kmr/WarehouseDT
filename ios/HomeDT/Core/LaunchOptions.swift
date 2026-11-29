@@ -1,11 +1,24 @@
 import Foundation
 
 /// Launch arguments that change how the app starts.
-///   -demo           run on DemoHub with no hub and no sign-in
-///   -uitest         deterministic start for UI tests: ignore saved tokens, settings and device positions
-///   -realhub        UI test against the signed-in real hub: test markers on, saved session kept
-///   -open <entity>  (DEBUG) open that entity's control card on the Warehouse tab at launch
-///   -focus <device> (DEBUG) fly the twin camera to that device once it loads, so tests can tap it at the center
+///   -demo               run on DemoHub with no hub and no sign-in
+///   -uitest             deterministic start for UI tests: ignore saved tokens, settings and device positions,
+///                       and freeze the demo timeline so screenshots match run to run
+///   -realhub            UI test against the signed-in real hub: test markers on, saved session kept
+///   -scenario <name>    put DemoHub into a known state (see `DemoScenario`)
+///   (DEBUG only)
+///   -demoAuth           the sign-in screen talks to a fake hub (see `DemoAuth`), so login can be screenshotted
+///   -resetUser          forget the remembered username before starting
+///   -tab <tab>          start on devices, glow, moods or climate
+///   -detent <d>         start the sheet at peek, half or full
+///   -open <device id>   open that device's card at launch
+///   -settings           open Settings at launch
+///   -search <text>      open the Devices search with this text
+///   -focus <device id>  fly the twin camera to that device once it loads
+///   -holdLoading        keep the native loading state up (for the loading screenshot)
+///   -holdFaceID         keep the garage in its Face ID confirming state (screenshot)
+///   -loginStep <step>   2fa, error or connecting: show that login step with demo values
+///   -reduceTransparency force the Reduce Transparency fallbacks (the simulator has no CLI switch for it)
 enum LaunchOptions {
     static let arguments = ProcessInfo.processInfo.arguments
     static let demo = arguments.contains("-demo")
@@ -13,8 +26,35 @@ enum LaunchOptions {
     static let realHub = arguments.contains("-realhub")
     /// Invisible accessibility markers that UI tests wait on (for example, the twin's `ready`).
     static let testMarkers = uiTest || realHub
-    static let openEntity = value(after: "-open")
+    static let scenario = value(after: "-scenario").flatMap(DemoScenario.init(rawValue:))
+
+    #if DEBUG
+    static let demoAuth = arguments.contains("-demoAuth")
+    static let resetUser = arguments.contains("-resetUser")
+    static let tab = value(after: "-tab").flatMap(AppTab.init(rawValue:))
+    static let detent = value(after: "-detent").flatMap(SheetDetent.init(rawValue:))
+    static let openDevice = value(after: "-open")
+    static let openSettings = arguments.contains("-settings")
+    static let search = value(after: "-search")
     static let focusDevice = value(after: "-focus")
+    static let holdLoading = arguments.contains("-holdLoading")
+    static let holdFaceID = arguments.contains("-holdFaceID")
+    static let loginStep = value(after: "-loginStep")
+    static let reduceTransparency = arguments.contains("-reduceTransparency")
+    #else
+    static let demoAuth = false
+    static let resetUser = false
+    static let tab: AppTab? = nil
+    static let detent: SheetDetent? = nil
+    static let openDevice: String? = nil
+    static let openSettings = false
+    static let search: String? = nil
+    static let focusDevice: String? = nil
+    static let holdLoading = false
+    static let holdFaceID = false
+    static let loginStep: String? = nil
+    static let reduceTransparency = false
+    #endif
 
     private static func value(after flag: String) -> String? {
         guard let i = arguments.firstIndex(of: flag), arguments.indices.contains(i + 1) else { return nil }

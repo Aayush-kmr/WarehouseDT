@@ -33,7 +33,7 @@ targets:
     info:
       path: HomeDT/Info.plist
       properties:
-        CFBundleDisplayName: HomeDT
+        CFBundleDisplayName: SmarterHomes
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSFaceIDUsageDescription: Confirm it's you before opening the garage.
@@ -44,7 +44,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.aayushkumar.homedt
         TARGETED_DEVICE_FAMILY: "1"
-        MARKETING_VERSION: 0.1.0
+        MARKETING_VERSION: "2.0"
         CURRENT_PROJECT_VERSION: 1
     preBuildScripts:
       - name: Check twin bundle
