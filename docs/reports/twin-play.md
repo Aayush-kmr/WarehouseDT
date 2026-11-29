@@ -200,5 +200,5 @@ npm run dev         # mock panel: Sheet drag, Preview, Tilt and Eggs rows
    - the 2 s first-frame target, which is still not measured on the phone.
 
    Headless runs can't show any of these.
-2. **Evidence weighs about 40 MB in git:** about 50 MB of clips at 2x across both rounds, plus the re-rendered PNGs. Say if you'd rather keep the clips out of git.
+2. **Evidence weighs about 40 MB in git:** 45 MB of clips at 2x across both rounds, plus the re-rendered PNGs. Say if you'd rather keep the clips out of git.
 3. **The couch bounce is subtle from the overview.** It reads best in the man cave framing (`egg-comfy-couch.webm`). Say if you want it bigger.
