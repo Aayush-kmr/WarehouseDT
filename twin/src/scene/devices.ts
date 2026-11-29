@@ -54,6 +54,8 @@ export interface DeviceView {
   color(): THREE.Color;
   /** Mood wave: shift to this color once `at` is reached (lights only). */
   mood?(color: THREE.Color, at: number, fade: number): void;
+  /** Parking high bays: fixture opacity (they fade with the roof when seen from above). */
+  setFixtureOpacity?(o: number): void;
   /** Thermostat: how much it is heating (0..1) and the heater area for the shimmer. */
   heat?: { level(now: number): number; box: THREE.Box3 };
 }
@@ -292,6 +294,29 @@ export function createDeviceView(
         root.add(bulb);
       }
       root.add(hitbox(0.5));
+      // Ceiling high bays over the parking (not the man cave pendant) fade with the roof.
+      const fadeMats: THREE.Material[] = [];
+      if (!isManCave) {
+        fixture?.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (m.isMesh && o.name !== 'rim' && o.name !== 'outline' && !Array.isArray(m.material)) fadeMats.push(m.material);
+        });
+      }
+      let fixtureOpacity = 1;
+      const setFixtureOpacity = (o: number) => {
+        if (Math.abs(o - fixtureOpacity) < 1e-3 || !fadeMats.length) return;
+        fixtureOpacity = o;
+        const transparent = o < 0.999;
+        for (const mat of fadeMats) {
+          if (mat.transparent !== transparent) {
+            mat.transparent = transparent;
+            mat.depthWrite = !transparent;
+            mat.needsUpdate = true;
+          }
+          mat.opacity = o;
+          mat.visible = o > 0.01;
+        }
+      };
       const level = new Fade(0);
       const color = new ColorFade();
       let on = false;
@@ -303,6 +328,7 @@ export function createDeviceView(
       colorOf = () => current;
       view = {
         ...base,
+        setFixtureOpacity,
         update(store) {
           const s = primary(store);
           const next = brightness(s);

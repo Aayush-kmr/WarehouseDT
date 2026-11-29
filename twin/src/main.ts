@@ -670,6 +670,9 @@ function frame(): void {
   fog.near = Math.max(25, rig.view.dist + 10);
   fog.far = Math.max(60, rig.view.dist + 45);
   warehouse?.updateFades(camera);
+  // Ceiling high bays read as black bars from above: they fade with the roof unless selected.
+  const roof = warehouse?.roofOpacity() ?? 1;
+  for (const v of views) v.setFixtureOpacity?.(v.device.id === selectedId ? 1 : roof);
   renderer.dissolve.alpha = 1 - smooth((now - dissolve.t0) / dissolve.dur);
   renderer.render(dt);
   if (pendingCut) {

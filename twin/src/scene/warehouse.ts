@@ -28,6 +28,8 @@ export interface Warehouse {
   /** Always-on warm decor lights (string lights, lamp shade, couch cove), for bloom. */
   glows: THREE.Mesh[];
   updateFades(camera: THREE.Camera, instant?: boolean): void;
+  /** Current roof opacity (1 solid, 0 faded away because the camera is above it). */
+  roofOpacity(): number;
 }
 
 const WALL_FLOOR = 0.15; // walls fade to 15% opacity
@@ -131,6 +133,9 @@ export function setupWarehouse(gltf: GLTF, layout: Layout): Warehouse {
     placeholders,
     garage,
     statics,
+    roofOpacity() {
+      return fadeables.find((f) => f.name === 'roof')?.fade.value(clock.now) ?? 1;
+    },
     updateFades(camera, instant = false) {
       const cam = camera.position;
       for (const f of fadeables) {

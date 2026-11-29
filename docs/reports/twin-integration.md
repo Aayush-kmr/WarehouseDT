@@ -7,7 +7,7 @@ Branch: `twin/integration` (commits on this branch only; nothing pushed)
 - [x] All four real cars sit in their bays with their own colors: M5 grey (car_1), X5 white (car_2), Taycan pastel blue (car_3), Revuelto orange (car_4). `debug.cars()` reports no placeholders. Lit lights work (`cars-welcome-blink`, `co-danger`, `garage-open-welcome.webm`, `co-hazard.webm`). Per Aayush's mid-round note, every car is parked nose out, facing the garage door, centered in its bay (`preset-top`, `preset-garage`, `preset-parking`).
 - [x] Framing tests pass at all three detents. The fit is computed independently in `scripts/test.mjs`: the building sits inside the band with a 4% margin and fills 92.0% of the limiting dimension at peek, half and full (`stats.json` > `framing`). The building fills the visible band in `tab-devices`.
 - [x] All 25 shots and 8 clips exist in `twin/shots/` and `twin/shots/motion/`. They match design.md section 5; deviations are listed below.
-- [x] Budgets met with the cars: max 189 of 200 draw calls (full frame: shadows, reflection, bloom and post included; overview idle 183), max 935k of 1.2M triangles, `dist/` 10.9 MB of 40 MB. `shownMs` is recorded in headless Chrome on the M1 Pro: median 1.0 to 1.5 s across runs (samples 0.9 to 2.1 s; the Mac was shared with the dev hub). The iPhone 2 s target is not measured yet.
+- [x] Budgets met with the cars: max 183 of 200 draw calls (full frame: shadows, reflection, bloom and post included; overview idle 177), max 935k of 1.2M triangles, `dist/` 10.9 MB of 40 MB. `shownMs` is recorded in headless Chrome on the M1 Pro: median 1.0 to 1.5 s across runs (samples 0.9 to 2.1 s; the Mac was shared with the dev hub). The iPhone 2 s target is not measured yet.
 - [x] `npm run build:ios` still copies the folder (index.html, `assets/` with the basis transcoder and the four car `.glb`, `models/`, `env/`) into `ios/HomeDT/Resources/twin/` for `homedt://twin/`.
 - [x] This report.
 
@@ -21,6 +21,7 @@ Branch: `twin/integration` (commits on this branch only; nothing pushed)
   - The practical lights are warmer too: the parking lights went from 3800 K to 3000 K, and the idle LED strip is amber.
   - The print hangs on the right wall and fades with it.
 - **Square light patches (fixed).** The blocky patches near the X5 and the garage door were floor reflections of the rectangular high-bay light lenses, not the light pools. The lenses now glow (bloom) but stay out of the reflection pass, so only the soft round pools light the floor. You can see it in `tab-devices`.
+- **Black bars in front of the car noses (fixed).** These were the two ceiling-hung parking high bays (black bodies, 1.4 m long), seen from above once the roof fades. They are now visible from inside the building and fade out with the roof when the camera is above it; a selected one stays visible. Their light and soft floor pools are unchanged, and the man cave pendant is unchanged (`preset-top`, `tab-devices`, `co-danger`).
 - **Cars nose out (done).** All four cars face the front wall. The headlight pools sit between each nose and the door (shortened for the front bays so they stay inside the building), and the taillights face the back wall. All shots and clips were re-rendered after this change.
 
 ## What changed (all in `twin/`)

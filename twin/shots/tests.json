@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-29T00:52:52.132Z",
+  "date": "2026-11-29T00:58:45.442Z",
   "passed": 43,
   "failed": 0,
   "framing": {
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "962 ms"
+      "detail": "966 ms"
     },
     {
       "name": "no anchors before init",
