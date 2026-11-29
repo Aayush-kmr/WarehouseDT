@@ -795,8 +795,8 @@ Aayush's rule: **the garage opens only when you're at the warehouse.** Closing a
 
 - Off the zone, the accessory and the garage card show **Get closer to open** instead of the slide. A small **Remote open** button sits under it.
 - Remote open asks for Face ID, then shows a sheet: what will happen, a field where you type `OPEN`, and the button **Open remotely**.
-- It calls `script.homedt_garage_remote_open`. Home Assistant notifies every phone ("Garage opened remotely by {username}"), and closes the door again after 5 minutes unless someone in the zone taps **Keep open**. A 30 s warning notification comes before the auto-close.
-- Remote open is logged in Home Assistant's logbook with the username.
+- It calls `script.homedt_garage_remote_open`. Home Assistant notifies every phone ("Garage opened remotely by {name}", the person's display name), and closes the door again after 5 minutes unless someone in the zone taps **Keep open**. A 30 s warning notification comes before the auto-close.
+- Remote open is logged in Home Assistant's logbook with the person's name.
 
 ### 10.3 Location
 
@@ -819,7 +819,7 @@ Aayush's rule: **the garage opens only when you're at the warehouse.** Closing a
 | Remote button | Open remotely |
 | Hub refused | The hub couldn't confirm you're at the warehouse. Try again closer to the door. |
 | No permission | Turn on location to open |
-| Notification, remote | Garage opened remotely by {username} |
+| Notification, remote | Garage opened remotely by {name} (the person's Home Assistant display name) |
 | Notification, warning | Garage closes in 30 seconds / Keep open |
 | Notification, watchdog | Garage opened and nobody is there / Close |
 | Notification, other source | Garage opened from the wall button or another app |
