@@ -108,10 +108,21 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
 
     private let manager = CLLocationManager()
     private var monitored: WarehouseZone?
+    #if targetEnvironment(simulator)
+    private var regionsFromFix = false
+    #endif
 
     override init() {
         super.init()
-        RegionWatcher.shared.onEvent = { [weak self] state in self?.regionChanged(state) }
+        RegionWatcher.shared.onEvent = { [weak self] state in
+            self?.regionChanged(state == .satisfied ? .inside : state == .unsatisfied ? .outside : .unknown)
+        }
+        #if targetEnvironment(simulator)
+        // The simulator can't watch regions (CLMonitor: conditionUnsupported; CLLocationManager: error 5). There,
+        // arriving and leaving come from the foreground fix crossing the zone's edge, so the rest of the path
+        // (webhook, tracker) still runs against the dev hub. Never on a device.
+        RegionWatcher.shared.onUnsupported = { [weak self] in self?.regionsFromFix = true }
+        #endif
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.distanceFilter = 10
@@ -147,9 +158,9 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
         RegionWatcher.shared.watch(want)
     }
 
-    private func regionChanged(_ state: CLMonitor.Event.State) {
-        let next: RegionState = state == .satisfied ? .inside : state == .unsatisfied ? .outside : .unknown
-        guard next != .unknown else { return }
+    /// Reports arriving and leaving, not every determination of the same state.
+    private func regionChanged(_ next: RegionState) {
+        guard next != .unknown, next != region else { return }
         region = next
         let fix = manager.location.map(LocationFix.init).flatMap { $0.age() <= 120 ? $0 : nil }
         onRegionEvent?(next == .inside, fix)
@@ -179,6 +190,9 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
         let fix = LocationFix(last)
         MainActor.assumeIsolated {
             latest = fix
+            #if targetEnvironment(simulator)
+            if regionsFromFix, let zone = monitored { regionChanged(zone.contains(fix) ? .inside : .outside) }
+            #endif
             onChange?()
         }
     }
@@ -196,6 +210,8 @@ final class RegionWatcher {
     static let conditionId = "warehouse"
 
     var onEvent: ((CLMonitor.Event.State) -> Void)?
+    /// `CLMonitor` can't watch a circle here (the simulator).
+    var onUnsupported: (() -> Void)?
     /// How many monitors were made (tests: one, however often the zone changes).
     private(set) var created = 0
     private(set) var watching: WarehouseZone?
@@ -230,6 +246,7 @@ final class RegionWatcher {
         Task { [weak self] in
             do {
                 for try await event in await m.events where event.identifier == Self.conditionId {
+                    if event.conditionUnsupported { self?.onUnsupported?(); continue }
                     self?.onEvent?(event.state)
                 }
             } catch {}

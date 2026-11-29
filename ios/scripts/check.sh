@@ -1,7 +1,8 @@
 #!/bin/zsh
-# The Round 2 and 3 checks. Exits non-zero if any fails; writes ios/shots/check.log.
+# The Round 2, 3 and 4 checks. Exits non-zero if any fails; writes ios/shots/check.log.
 #   1. clean build-for-testing of the app and both test targets: 0 errors, 0 warnings
-#   2. every unit and UI test passes (RealHubTests skips itself unless run by realhub.sh)
+#   2. every unit and UI test passes (RealHubTests and the garage-* MotionScenarios skip themselves unless run
+#      against the dev hub by realhub.sh or record.sh)
 #   3. no user-facing Swift string literal or .strings entry contains the app name or an em dash
 #   4. AccessibilityTests walks every tab, card and Settings: no button or control without a label (part of 2)
 #   ./scripts/check.sh
@@ -81,6 +82,36 @@ for entry in "${round3[@]}"; do
     log "PASS  round 3: $what"
   else
     log "FAIL  round 3: $what ($name)"
+    fail=1
+  fi
+done
+
+# Round 4 (garage safety, design.md 10): each proof the brief names, by test
+round4=(
+  "registrationPayloadMatchesTheReadmeTable|the mobile_app registration payload matches the README table (app_id, push_token, push_url)"
+  "pushTokenChangesTriggerReRegistration|a push token change re-registers (update_registration), the same token sends nothing"
+  "regionEventsPostUpdateLocation|arriving and leaving the warehouse region post update_location"
+  "noCodePathCallsOpenCover|no code path calls cover.open_cover (every garage path on a recording hub, and a source scan)"
+  "theScriptCallCarriesTheFix|script.homedt_garage_open carries latitude, longitude, accuracy and fix_age"
+  "aStaleOrInaccurateFixNeverReachesTheHub|a stale, inaccurate or outside fix never reaches the hub"
+  "accessHeadersAreAttachedWhenSetAndAbsentWhenEmpty|Cloudflare Access headers on REST, websocket and webhooks when set, absent when empty"
+  "theDemoSourceSettlesWithoutLooping|regression: the demo location loop that crashed launch"
+  "theRealMonitorStartsAndKeepsOneInstance|regression: the region monitor name Core Location rejected"
+)
+for entry in "${round4[@]}"; do
+  name=${entry%%|*}; what=${entry#*|}
+  if grep -q "Test $name() passed" "$IOS_DIR/build/check-tests.log"; then
+    log "PASS  round 4: $what"
+  else
+    log "FAIL  round 4: $what ($name)"
+    fail=1
+  fi
+done
+for t in testGarageSafetyStates testGarageRemote; do
+  if grep -q "Test Case '-\[HomeDTUITests.ScreenshotTests $t\]' passed" "$IOS_DIR/build/check-tests.log"; then
+    log "PASS  round 4: $t (away, checking, no permission, refused; remote sheet and countdown)"
+  else
+    log "FAIL  round 4: $t"
     fail=1
   fi
 done

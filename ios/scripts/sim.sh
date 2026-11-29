@@ -74,7 +74,7 @@ check() { # check <PASS|FAIL> <text>
   echo "$1  $2" | tee -a "$HUB_CHECKS"
 }
 # Acts on the "HOMEDT_STEP <n> <step> <arg>" lines a UI test prints, until the test process exits:
-#   face-id <why>             the simulator's matching face
+#   face-id <why>             the simulator's matching face (offered for about 4 s)
 #   location near|away        moves the simulator
 #   timer active|idle         checks the hub's timer.homedt_garage_auto_close
 #   external-toggle <entity>  toggles it through the HA REST API
@@ -86,9 +86,10 @@ run_steps() { # run_steps <udid> <log> <pid>
       handled+="|$n|"
       case $step in
         face-id)
-          sleep "${FACE_ID_DELAY:-0.8}"
-          xcrun simctl spawn "$udid" notifyutil -p com.apple.BiometricKit_Sim.pearl.match
-          echo "  face id ($arg): sent matching face" ;;
+          # The Face ID sheet can take 2 s to come up the first time (its service starts cold): offer the face
+          # a few times. A match with no prompt up does nothing.
+          ( for d in 0.6 0.9 1.2 1.5; do sleep $d; xcrun simctl spawn "$udid" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; done ) &
+          echo "  face id ($arg): matching face" ;;
         location)
           sim_location "$udid" "$arg"
           echo "  location: $arg" ;;

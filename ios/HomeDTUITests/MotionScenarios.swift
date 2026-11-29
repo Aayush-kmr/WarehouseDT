@@ -403,6 +403,78 @@ final class MotionScenarios: XCTestCase {
         App.settle(3)
     }
 
+    // MARK: Garage safety on the dev hub (design.md 10). record.sh runs these with HOMEDT_REAL_HUB and does the
+    // outside half of each step (Face ID, the simulator's location); check.sh skips them.
+
+    /// Inside zone.warehouse: the slide is already there, slide, Face ID, the hub's script opens, then close.
+    func test_garage_near_open() throws {
+        let app = try realHub()
+        step("location near")
+        XCTAssertTrue(app.buttons["garage.slide"].waitForExistence(timeout: 20), "no slide inside the zone")
+        start(app, settle: 2)
+        let accessory = App.element(app, "garage.accessory")
+        let garage = { "\(accessory.label) \(accessory.value as? String ?? "")" }
+        App.slideToOpen(app, app.buttons["garage.slide"])
+        step("face-id near")
+        XCTAssertTrue(App.waitFor(timeout: 30) { garage().contains("Open") }, "never opened: \(garage())")
+        XCTAssertTrue(App.waitFor(timeout: 90) { garage().contains("Open") && !garage().contains("Opening") })
+        App.settle(1.5)
+        app.buttons["garage.close"].tap()
+        XCTAssertTrue(App.waitFor(timeout: 90) { garage().contains("Closed") }, "never closed: \(garage())")
+        App.settle(1)
+    }
+
+    /// Outside the zone: the away state, Remote open, Face ID, type OPEN, the 5:00 ring; someone arrives and keeps it open.
+    func test_garage_away_remote() throws {
+        let app = try realHub()
+        step("location away")
+        let accessory = App.element(app, "garage.accessory")
+        let garage = { "\(accessory.label) \(accessory.value as? String ?? "")" }
+        XCTAssertTrue(App.waitFor(timeout: 20) { garage().contains("Get closer to open") }, "no away state")
+        start(app, settle: 2)
+        App.settle(1)
+        app.buttons["garage.remote"].tap()
+        step("face-id remote")
+        let field = app.textFields["remote.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "no remote sheet")
+        App.settle(0.6)
+        for c in "OPEN" { field.typeText(String(c)); Thread.sleep(forTimeInterval: 0.25) }
+        App.settle(0.6)
+        app.buttons["remote.open"].tap()
+        let keepOpen = app.buttons["garage.keepopen"]
+        XCTAssertTrue(keepOpen.waitForExistence(timeout: 20), "no countdown")
+        XCTAssertTrue(App.waitFor(timeout: 90) { garage().contains("Open") && !garage().contains("Opening") })
+        App.settle(3)
+        step("location near")
+        App.settle(2)
+        keepOpen.tap()
+        XCTAssertTrue(App.waitFor(timeout: 15) { !keepOpen.exists }, "Keep open didn't stop the countdown")
+        App.settle(1.5)
+        app.buttons["garage.close"].tap()
+        App.settle(3)
+    }
+
+    private var steps = 0
+
+    private func realHub() throws -> XCUIApplication {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HOMEDT_REAL_HUB"] == "1", "run via scripts/record.sh against the dev hub")
+        let app = XCUIApplication()
+        app.launchArguments = ["-realhub"]
+        app.launch()
+        App.allowSystemPrompt()
+        XCTAssertTrue(app.tabBars.buttons["Devices"].waitForExistence(timeout: 15), "not signed in to the dev hub")
+        App.waitForTwin(app, settle: 1)
+        App.dragSheet(app, toY: 608)
+        return app
+    }
+
+    private func step(_ name: String) {
+        steps += 1
+        print("HOMEDT_STEP \(steps) \(name)")
+        fflush(stdout)
+        Thread.sleep(forTimeInterval: 1)
+    }
+
     /// iOS exposes the switch inside a Toggle as its own element; tap that.
     private func flip(_ toggle: XCUIElement) {
         let inner = toggle.switches.firstMatch

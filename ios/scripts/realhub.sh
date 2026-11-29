@@ -34,10 +34,20 @@ test_pid=$!
 run_steps "$udid" "$log" $test_pid | tee -a "$summary"
 code=0; wait $test_pid || code=$?
 
-# The hub's side of the outside case: its logbook has the refusal with the reason.
-book=$(ha_get "/api/logbook/${start}" | jq -r '.[] | select(.name == "Garage") | .message // empty')
-if grep -q "open refused for .*(outside_zone)" <<<"$book"; then echo "PASS  hub logbook: open refused, outside_zone" | tee -a "$summary"
-else echo "FAIL  hub logbook has no outside_zone refusal since $start" | tee -a "$summary"; code=1; fi
+# The hub's own record (its logbook, as homedt-test): remote open, keep open, and the outside refusal with its reason.
+book=$(ha_get "/api/logbook/${start}Z" | jq -r '.[] | select(.name == "Garage") | .message // empty')
+for want in "opened remotely by homedt-test" "kept open by homedt-test" "open refused for homedt-test (outside_zone)"; do
+  if grep -qF "$want" <<<"$book"; then echo "PASS  hub logbook: $want" | tee -a "$summary"
+  else echo "FAIL  hub logbook has no \"$want\" since ${start}Z" | tee -a "$summary"; code=1; fi
+done
+# Region events reached the hub through the app's own registration: its tracker left and came back.
+trackers=$(ha_get /api/states/person.homedt_test | jq -r '.attributes.device_trackers[]' | grep -v homedt_test_phone | paste -sd, -)
+moves=$(ha_get "/api/history/period/${start}Z?filter_entity_id=$trackers&minimal_response" | jq -r '.[][].state' | paste -sd' ' -)
+if [[ " $moves " == *" not_home "* && " $moves " == *" Warehouse "* ]]; then
+  echo "PASS  hub tracker of this phone ($trackers): left and arrived (update_location from region events)" | tee -a "$summary"
+else
+  echo "FAIL  hub tracker of this phone ($trackers) states: $moves" | tee -a "$summary"; code=1
+fi
 cat "$HUB_CHECKS" >> "$summary"
 grep -q "^FAIL" "$HUB_CHECKS" && code=1
 
