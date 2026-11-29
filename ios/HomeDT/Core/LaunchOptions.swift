@@ -31,6 +31,8 @@ enum LaunchOptions {
     static let realHub = arguments.contains("-realhub")
     /// Invisible accessibility markers that UI tests wait on (for example, the twin's `ready`).
     static let testMarkers = uiTest || realHub
+    /// The app is hosting the unit tests: no permission prompts, no registration with the hub.
+    static let unitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     static let scenario = value(after: "-scenario").flatMap(DemoScenario.init(rawValue:))
 
     #if DEBUG

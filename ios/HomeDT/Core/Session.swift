@@ -66,7 +66,7 @@ final class Session {
             Task { await self?.signOut(keepUsername: true) }
         }
         if isSignedIn { startHub() }
-        if tokens != nil, !isDemo { Task { await registerDevice() } }
+        if tokens != nil, !isDemo, !LaunchOptions.unitTestHost { Task { await registerDevice() } }
     }
 
     var isSignedIn: Bool { isDemo || tokens != nil }

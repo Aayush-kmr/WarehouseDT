@@ -99,7 +99,7 @@ struct AppRoot: View {
     /// After sign-in (10.3): notifications and Apple push, then Always location for the warehouse region.
     /// Demo mode and UI test runs never ask.
     private func askPermissions() async {
-        guard session.isSignedIn, !session.isDemo, !LaunchOptions.uiTest else { return }
+        guard session.isSignedIn, !session.isDemo, !LaunchOptions.uiTest, !LaunchOptions.unitTestHost else { return }
         await PushCenter.shared.requestPermission()
         model.garage.requestLocationPermission()
     }
