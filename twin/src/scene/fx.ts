@@ -209,7 +209,7 @@ export function stripPoolMaterial(u: StripUniforms): THREE.ShaderMaterial {
       void main() {
         float across = 1.0 - abs(vUv.y * 2.0 - 1.0);
         float along = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
-        float k = pow(across, 2.2) * along;
+        float k = pow(max(across, 0.0), 2.2) * along;
         vec3 c = (stripColor(clamp((vUv.x - 0.1) / 0.8, 0.0, 1.0)) * 0.6
                 + stripColor(clamp((vUv.x - 0.1) / 0.8 + 0.08, 0.0, 1.0)) * 0.4) * k * 1.4;
         gl_FragColor = vec4(c, 1.0);
@@ -269,9 +269,11 @@ export function rippleMaterial(): THREE.ShaderMaterial {
       void main() {
         float d = length(vUv - 0.5) * 2.0;
         float ph = clamp(uPhase, 0.0, 1.0);
-        float r = uStatic > 0.5 ? 0.55 : 0.08 + 0.9 * (1.0 - pow(1.0 - ph, 2.0));
-        float fade = uStatic > 0.5 ? sin(ph * 3.14159) : pow(1.0 - ph, 1.3) * smoothstep(0.0, 0.08, ph);
-        float ring = exp(-pow((d - r) / 0.03, 2.0)) + 0.25 * exp(-pow((d - r * 0.82) / 0.05, 2.0));
+        float r = uStatic > 0.5 ? 0.55 : 0.08 + 0.9 * (1.0 - (1.0 - ph) * (1.0 - ph));
+        float fade = uStatic > 0.5 ? sin(ph * 3.14159) : pow(max(1.0 - ph, 0.0), 1.3) * smoothstep(0.0, 0.08, ph);
+        float r1 = (d - r) / 0.03;
+        float r2 = (d - r * 0.82) / 0.05;
+        float ring = exp(-r1 * r1) + 0.25 * exp(-r2 * r2);
         float fill = smoothstep(r, 0.0, d) * 0.06;
         gl_FragColor = vec4(uColor * (ring * 1.4 + fill) * fade, 1.0);
       }`,
@@ -293,7 +295,7 @@ export function coneMaterial(): THREE.ShaderMaterial {
         vUv = uv;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vec3 n = normalize(normalMatrix * normal);
-        vFres = pow(1.0 - abs(dot(n, normalize(-mv.xyz))), 1.5);
+        vFres = pow(max(1.0 - abs(dot(n, normalize(-mv.xyz))), 0.0), 1.5);
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -305,7 +307,8 @@ export function coneMaterial(): THREE.ShaderMaterial {
       void main() {
         float along = 1.0 - vUv.y;           // 0 at the apex, 1 at the rim
         float fade = smoothstep(0.0, 0.15, along) * (1.0 - along * 0.85);
-        float scan = exp(-pow((fract(along - uTime * 0.35) - 0.5) / 0.06, 2.0)) * 0.6;
+        float sx = (fract(along - uTime * 0.35) - 0.5) / 0.06;
+        float scan = exp(-sx * sx) * 0.6;
         float a = (0.012 + 0.05 * vFres + scan * 0.035) * fade * uOn;
         gl_FragColor = vec4(uColor * a, 1.0);
       }`,
@@ -385,7 +388,8 @@ export function moodWaveMaterial(): THREE.ShaderMaterial {
       uniform vec3 uColor2;
       void main() {
         float d = distance(vWorld.xz, uOrigin);
-        float band = exp(-pow((d - uRadius) / 1.1, 2.0));
+        float bx = (d - uRadius) / 1.1;
+        float band = exp(-bx * bx);
         float trail = smoothstep(uRadius + 0.3, uRadius - 6.0, d) * 0.25;
         vec3 col = mix(uColor, uColor2, clamp((uRadius - d) / 3.0, 0.0, 1.0));
         vec3 wave = col * (band * 1.5 + trail) * uFade;
@@ -409,7 +413,8 @@ export function rimMaterial(): THREE.ShaderMaterial {
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vec3 n = normalize(normalMatrix * normal);
-        vFres = pow(1.0 - abs(dot(n, normalize(-mv.xyz))), 2.0);
+        float fr = max(1.0 - abs(dot(n, normalize(-mv.xyz))), 0.0);
+        vFres = fr * fr;
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader: /* glsl */ `
@@ -475,7 +480,7 @@ export function lightConeMaterial(amount: { value: number }): THREE.ShaderMateri
       uniform float uAmount;
       uniform vec3 uColor;
       void main() {
-        float body = pow(vFres, 1.6);
+        float body = pow(max(vFres, 0.0), 1.6);
         float along = mix(0.35, 1.0, vY);
         gl_FragColor = vec4(uColor * body * along * 0.09 * uAmount, 1.0);
       }`,

@@ -1,6 +1,8 @@
 // Renders the Round 2 and Round 3 shots at 1206 x 2622 (402 x 874 at 3x, peek insets unless noted) into
 // shots/<name>.png and writes shots/stats.json (draw calls, triangles, folder bytes, shownMs, framing).
 // Usage: npm run shots [-- <name> ...] (filters; default all). Needs a build in dist/ (npm run build).
+// TIER=phone renders the phone quality tier at its own pixel ratio (upscaled to 1206 x 2622 like on the device) into
+// shots/phone/, with its own stats.json.
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { DIST, INSETS, PHONE, SHOTS_DIR, folderBytes, launch, openTwin, serveDist, stage } from './lib.mjs';
@@ -53,6 +55,9 @@ export const SHOTS = {
 /** Shots whose stats are the party egg's budget frame (stats.json > party). */
 export const PARTY_SHOTS = ['egg-party-peak'];
 
+const TIER = process.env.TIER === 'phone' ? 'phone' : 'full';
+const OUT_DIR = TIER === 'phone' ? join(SHOTS_DIR, 'phone') : SHOTS_DIR;
+
 const isMain = process.argv[1]?.endsWith('shots.mjs');
 if (isMain) {
   const filters = process.argv.slice(2);
@@ -61,11 +66,11 @@ if (isMain) {
     console.error('dist/ missing: run npm run build first');
     process.exit(1);
   }
-  mkdirSync(SHOTS_DIR, { recursive: true });
+  mkdirSync(OUT_DIR, { recursive: true });
 
   const server = await serveDist();
   const browser = await launch();
-  const { page, ctx, errors } = await openTwin(browser, server.url);
+  const { page, ctx, errors } = await openTwin(browser, server.url, PHONE, { query: `shots&tier=${TIER}${process.env.Q ? `&${process.env.Q}` : ""}`, dpr: TIER === "phone" ? null : undefined });
   const gpu = await page.evaluate(() => {
     const gl = document.querySelector('canvas').getContext('webgl2');
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -77,7 +82,7 @@ if (isMain) {
   for (const name of names) {
     const t0 = Date.now();
     await stage(page, SHOTS[name]);
-    await page.screenshot({ path: join(SHOTS_DIR, `${name}.png`) });
+    await page.screenshot({ path: join(OUT_DIR, `${name}.png`) });
     const ms = Date.now() - t0;
     const s = await page.evaluate(() => window.__twin.debug.stats());
     shots.push({ name, renderMs: ms, drawCalls: s.calls, triangles: s.triangles });
@@ -97,11 +102,13 @@ if (isMain) {
     const party = await partyStats(page);
     // Measure load time with the shots page closed, so its render loop doesn't compete for the GPU.
     await ctx.close();
-    const shownMs = await measureShown(browser, server.url);
+    const shownMs = await measureShown(browser, server.url, 3, TIER);
     const dist = folderBytes(DIST);
     const result = {
       date: new Date().toISOString(),
       gpu,
+      tier: TIER,
+      dpr: idle.dpr,
       resolution: `${PHONE.width * PHONE.deviceScaleFactor}x${PHONE.height * PHONE.deviceScaleFactor}`,
       overviewIdle: { drawCalls: idle.calls, triangles: idle.triangles, textures: idle.textures, geometries: idle.geometries, programs: idle.programs },
       maxDrawCalls: Math.max(...shots.map((s) => s.drawCalls)),
@@ -114,7 +121,7 @@ if (isMain) {
       shots,
       errors,
     };
-    writeFileSync(join(SHOTS_DIR, 'stats.json'), JSON.stringify(result, null, 2) + '\n');
+    writeFileSync(join(OUT_DIR, 'stats.json'), JSON.stringify(result, null, 2) + '\n');
     const { shots: _s, ...summary } = result;
     console.log(JSON.stringify(summary, null, 2));
   } else if (errors.length) console.log('page errors:', errors);
@@ -143,10 +150,10 @@ async function partyStats(page) {
  * Time to the `shown` message in fresh page loads, as the app sees it (native bridge, no shots mode,
  * phone viewport at 3x). Median of three cold-ish loads (new browser context each time).
  */
-export async function measureShown(browser, url, runs = 3) {
+export async function measureShown(browser, url, runs = 3, tier = 'full') {
   const samples = [];
   for (let i = 0; i < runs; i++) {
-    const { page, ctx } = await openTwin(browser, url, PHONE, { query: '', native: true });
+    const { page, ctx } = await openTwin(browser, url, PHONE, { query: `tier=${tier}`, native: true, dpr: tier === 'phone' ? null : undefined });
     const ms = await page.waitForFunction(() => window.__out.find((m) => m.type === 'shown')?.ms, null, { timeout: 30000 }).then((h) => h.jsonValue());
     samples.push(ms);
     await ctx.close();

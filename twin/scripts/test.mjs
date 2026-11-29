@@ -565,6 +565,62 @@ const bad3 = eggMsgs.filter((m) => !ALLOWED.has(m.type));
 check('eggs and previews send only haptic, egg, want, cameraMoved, anchors or log (no service intent)', bad3.length === 0, bad3.map((m) => m.type).join(', '));
 check('every egg sent start and end', ['car_rev', 'comfy_couch', 'party', 'diorama'].every((n) => has(eggMsgs, { type: 'egg', name: n, active: true }) && has(eggMsgs, { type: 'egg', name: n, active: false })));
 
+// --- Render on demand and quality tiers (perf pass) ---------------------------------------------------
+await d('resetEggs');
+await d('resume');
+await receive({ type: 'camera', preset: 'overview' });
+await receive({ type: 'tilt', pitch: 0, roll: 0 });
+await page.waitForTimeout(2500);
+const drawn = async (ms) => {
+  const a = (await d('stats')).frames;
+  await page.waitForTimeout(ms);
+  return (await d('stats')).frames - a;
+};
+const idleFrames = await drawn(1500);
+check('render on demand: no frames while nothing changes', idleFrames === 0, `${idleFrames} frames in 1.5 s`);
+await receive({ type: 'state', state: { entity_id: 'light.man_cave', state: 'off', attributes: {} } });
+const changeFrames = await drawn(600);
+const afterFrames = await drawn(2000);
+const settledFrames = await drawn(1000);
+check('a state change draws frames, then the twin sleeps again', changeFrames > 5 && settledFrames === 0, `${changeFrames} in 0.6 s, ${afterFrames} in the next 2 s, ${settledFrames} after`);
+for (let i = 0; i < 20; i++) await receive({ type: 'tilt', pitch: 0.002 * Math.sin(i), roll: 0.002 * Math.cos(i) });
+const jitterFrames = await drawn(800);
+check('tilt noise inside the dead zone keeps the twin asleep', jitterFrames === 0, `${jitterFrames} frames`);
+await receive({ type: 'tilt', pitch: 0.12, roll: 0 });
+const tiltFrames = await drawn(800);
+check('a real tilt wakes the parallax', tiltFrames > 5, `${tiltFrames} frames`);
+await receive({ type: 'tilt', pitch: 0, roll: 0 });
+await page.waitForTimeout(1200);
+await page.evaluate(() => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+});
+await receive({ type: 'state', state: { entity_id: 'light.man_cave', state: 'on', attributes: { brightness: 255 } } });
+const hiddenFrames = await drawn(800);
+await page.evaluate(() => {
+  delete document.visibilityState;
+  document.dispatchEvent(new Event('visibilitychange'));
+});
+const shownFrames = await drawn(800);
+check('nothing is drawn while the page is hidden (app in the background)', hiddenFrames === 0 && shownFrames > 0, `${hiddenFrames} hidden, ${shownFrames} after`);
+await d('pause');
+check('Chrome on a Mac picks the full tier', (await d('stats')).tier === 'full');
+{
+  const ctx = await browser.newContext({
+    viewport: { width: 393, height: 852 },
+    deviceScaleFactor: 3,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1',
+  });
+  const p = await ctx.newPage();
+  await p.goto(`${server.url}?shots`);
+  await p.waitForFunction(() => window.__twin?.debug);
+  await p.evaluate(() => window.__twin.debug.ready);
+  await p.evaluate(() => window.__twin.debug.render());
+  const st = await p.evaluate(() => window.__twin.debug.stats());
+  check('an iPhone picks the phone tier: lighter cars, pixel ratio 1.25, no reflection pass', st.tier === 'phone' && st.dpr === 1.25 && !st.reflections && st.triangles < 400000, `${st.tier}, dpr ${st.dpr}, ${st.triangles} tris, ${st.calls} calls`);
+  await ctx.close();
+}
+
 check('no page errors', errors.length === 0, errors.slice(0, 3).join(' | '));
 
 await browser.close();

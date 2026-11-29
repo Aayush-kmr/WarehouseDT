@@ -69,6 +69,8 @@ export interface DeviceView {
   party?(k: number, hue: number, time: number): void;
   /** Debug and tests: the shown level (lights, strip, heat, soundbar) and whether a preview is up. */
   probe?(now: number): { level: number; previewing: boolean };
+  /** Render on demand: true while a one-off animation runs that no Fade covers (a motion ring, a volume pop). */
+  busy?(now: number): boolean;
 }
 
 /** A real state with preview attributes on top. A previewed color replaces every other color form. */
@@ -329,7 +331,10 @@ export function createDeviceView(
       if (!isManCave) {
         fixture?.traverse((o) => {
           const m = o as THREE.Mesh;
-          if (m.isMesh && o.name !== 'rim' && o.name !== 'outline' && !Array.isArray(m.material)) fadeMats.push(m.material);
+          if (m.isMesh && o.name !== 'rim' && o.name !== 'outline' && !Array.isArray(m.material)) {
+            m.material.userData.fades = true;
+            fadeMats.push(m.material);
+          }
         });
       }
       let fixtureOpacity = 1;
@@ -554,16 +559,18 @@ export function createDeviceView(
             if (lvl.target < 0.5) lvl.set(0.7, moodFade, moodAt, easeInOut);
             moodAt = Infinity;
           }
-          u.uTime.value = now;
+          // Effects (rainbow, pulse, chase) are decor loops on the ambient clock.
+          const at = clock.ambient;
+          u.uTime.value = at;
           u.uMode.value = mode;
           u.uSweep.value = sweep.value(now);
           u.uLevel.value = lvl.value(now);
           const party = u.uParty.value;
           pool.visible = u.uLevel.value > 0.001 || party > 0.001;
           if (glow) {
-            if (mode === 1) tmp.setHSL((((0.45 - now * 0.22) % 1) + 1) % 1, 0.85, 0.5);
+            if (mode === 1) tmp.setHSL((((0.45 - at * 0.22) % 1) + 1) % 1, 0.85, 0.5);
             else tmp.copy(currentStripColor(u, u.uSweep.value));
-            let level = u.uLevel.value * (mode === 2 ? 0.6 + 0.4 * Math.sin(now * 2.6) : 1);
+            let level = u.uLevel.value * (mode === 2 ? 0.6 + 0.4 * Math.sin(at * 2.6) : 1);
             if (party > 0.001) {
               tmp.lerp(partyTmp.setHSL((((u.uPartyTime.value * 0.55) % 1) + 1) % 1, 0.9, 0.5), party);
               level = THREE.MathUtils.lerp(level, 0.9, party);
@@ -636,9 +643,11 @@ export function createDeviceView(
         },
         tick(now) {
           const k = on.value(now);
-          mat.uniforms.uTime.value = now;
+          // The picture is a decor loop: it holds still while nothing else changes (render on demand).
+          const t = clock.ambient;
+          mat.uniforms.uTime.value = t;
           mat.uniforms.uOn.value = k;
-          tvColorAt(now, tmp);
+          tvColorAt(t, tmp);
           if (area) {
             area.color.copy(tmp);
             area.intensity = k * 5;
@@ -679,6 +688,7 @@ export function createDeviceView(
           vol.set(THREE.MathUtils.clamp(v, 0, 1), PREVIEW_S, clock.now, linear);
           preview.set(1, 0.15, clock.now, easeOut);
         },
+        busy: (now) => now - lastPop < 1 || preview.value(now) > 0.001,
         tick(now) {
           const p = preview.value(now);
           const pop = env.reduceMotion() ? 0 : Math.exp(-(now - lastPop) / 0.18);
@@ -748,7 +758,7 @@ export function createDeviceView(
           const h = heat.value(now);
           if (disp) disp.emissive.setRGB(1, 0.42, 0.12).multiplyScalar(0.4 + 2.2 * h).lerp(new THREE.Color(0.25, 0.35, 0.4), 1 - h);
           warm.visible = wallGlow.visible = h > 0.001;
-          const flicker = env.reduceMotion() ? 1 : 0.9 + 0.1 * Math.sin(now * 1.3);
+          const flicker = env.reduceMotion() ? 1 : 0.9 + 0.1 * Math.sin(clock.ambient * 1.3);
           warm.material.color.setRGB(1, 0.38, 0.1).multiplyScalar(0.16 * h * flicker);
           wallGlow.material.color.setRGB(1, 0.42, 0.14).multiplyScalar(0.12 * h * flicker);
           tickSelect(now);
@@ -777,7 +787,7 @@ export function createDeviceView(
           lbl.set(Number.isFinite(ppm) ? `CO ${Math.round(ppm)} ppm` : 'Air');
         },
         tick(now) {
-          if (led) led.emissive.copy(ledColor).multiplyScalar(3 * (env.reduceMotion() ? 0.9 : 0.75 + 0.25 * Math.sin(now * 2)));
+          if (led) led.emissive.copy(ledColor).multiplyScalar(3 * (env.reduceMotion() ? 0.9 : 0.75 + 0.25 * Math.sin(clock.ambient * 2)));
           tickSelect(now);
         },
       };
@@ -840,13 +850,15 @@ export function createDeviceView(
         },
         tick(now) {
           const sel = selFade.value(now);
-          yaw.setFromAxisAngle(upAxis, env.reduceMotion() ? 0 : Math.sin(now * 0.45) * 0.07);
+          // The scan sweep and the status LED are decor loops on the ambient clock.
+          const at = clock.ambient;
+          yaw.setFromAxisAngle(upAxis, env.reduceMotion() ? 0 : Math.sin(at * 0.45) * 0.07);
           aim.quaternion.copy(yaw).multiply(baseQ);
           aim.visible = available && env.security() && sel < 0.5;
           frustum.visible = sel > 0.001;
           (frustum.material as THREE.ShaderMaterial).uniforms.uAmount.value = sel;
-          mat.uniforms.uTime.value = env.reduceMotion() ? 0 : now;
-          if (led) led.emissive.setRGB(1, 0.08, 0.05).multiplyScalar(available ? 1.2 + 0.8 * Math.sin(now * 1.5) : 0);
+          mat.uniforms.uTime.value = env.reduceMotion() ? 0 : at;
+          if (led) led.emissive.setRGB(1, 0.08, 0.05).multiplyScalar(available ? 1.2 + 0.8 * Math.sin(at * 1.5) : 0);
           tickSelect(now);
         },
       };
@@ -874,9 +886,13 @@ export function createDeviceView(
         ...base,
         update(store) {
           const now = primary(store)?.state === 'on';
-          if (now && !active) since = clock.now;
+          if (now && !active) {
+            since = clock.now;
+            clock.wake(since + 1.2);
+          }
           active = now;
         },
+        busy: (now) => now - since < 1.2,
         tick(now) {
           const t = (now - since) / 1.2;
           ring.visible = t >= 0 && t < 1;

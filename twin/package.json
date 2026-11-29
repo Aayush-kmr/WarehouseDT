@@ -11,7 +11,10 @@
     "check:contracts": "node scripts/check-contracts.mjs",
     "check:webkit": "node scripts/webkit.mjs",
     "model": "cd .. && blender -b -P twin/model/build_warehouse.py -- --layout contracts/layout.json --out twin/public/models/warehouse.glb",
+    "car-lods": "node scripts/car-lods.mjs",
     "shots": "node scripts/shots.mjs",
+    "perf": "node scripts/perf.mjs",
+    "compare": "node scripts/compare.mjs",
     "record": "node scripts/record.mjs",
     "test": "node scripts/test.mjs",
     "verify": "node scripts/verify.mjs"

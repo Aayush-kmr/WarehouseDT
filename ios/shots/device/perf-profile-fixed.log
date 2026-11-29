@@ -1,0 +1,17 @@
+device-perf  profile-fixed  Release  2026-11-29T17:43:58
+  phase | display fps | GPU % | app fps | app hitch/s | twin fps | twin worst ms | anchors/s | pin layouts/s | charts/s | app CPU% | WebContent CPU% | GPU proc CPU% | app MB | WebContent MB | GPU proc MB | thermal
+  idle | None | None | 62.3 | 0 | 33.2 | 40 | 0 | 0.3 | 0 | None | None | None | 42 | None | None | ?
+  orbit | None | None | 50.1 | 6.3 | 24.8 | 111 | 17.2 | 17.4 | 0 | None | None | None | 42 | None | None | ?
+  sheet | None | None | 56.9 | 14.6 | 21.1 | 233 | 5.2 | 31.4 | 0 | None | None | None | 42 | None | None | ?
+  settle | None | None | None | None | None | None | None | None | None | None | None | None | None | None | None | ?
+  party | None | None | 61.1 | 0 | 36.4 | 35 | 0 | 0.1 | 0 | None | None | None | 42 | None | None | ?
+  after | None | None | 62 | 0.8 | 34.3 | 35 | 0 | 0.3 | 0 | None | None | None | 42 | None | None | ?
+  twin renderer: dpr 1.5, reflections False, draw calls 171 (reflection 0), triangles 871773, textures 59, programs 97, frame ms 21.9
+  twin pixel ratio over the run: [1.5, 2]; reflections: ['False', 'True']
+  Instruments hitches in HomeDT: 0, longest None ms
+  app memory max 42 MB; least headroom before the jetsam limit 3334 MB
+  main thread, idle: busy 5% (535 samples at 1 kHz); app functions in the stacks: DeviceInfo.rowState.getter 2.4%; DeviceInfo.minutesSinceChange.getter 2.4%; DeviceRow.body.getter 2.4%; DemoHub.cameraSnapshot(_:) 2.1%; closure #2 in CameraThumb.body.getter 2.1%; thunk for @escaping @callee_guaranteed (@guaranteed CMDeviceMotion?, @ 1.7%
+  main thread, orbit: busy 41% (5275 samples at 1 kHz); app functions in the stacks: closure #1 in closure #1 in closure #2 in PinsLayer.body.getter 6.6%; PinsLayer.slot(_:_:index:count:) 6.5%; DeviceInfo.rowState.getter 5.7%; DeviceInfo.minutesSinceChange.getter 5.6%; DeviceInfo.updatedLine.getter 4.9%; PinsLayer.body.getter 0.7%
+  main thread, sheet: busy 29% (5388 samples at 1 kHz); app functions in the stacks: closure #1 in closure #1 in closure #2 in PinsLayer.body.getter 12.1%; PinsLayer.slot(_:_:index:count:) 12.0%; DeviceInfo.rowState.getter 10.3%; DeviceInfo.minutesSinceChange.getter 10.2%; DeviceInfo.updatedLine.getter 9.6%; closure #1 in SheetOverlay.drag(fromContent:) 9.4%
+  main thread, party: busy 4% (339 samples at 1 kHz); app functions in the stacks: DemoHub.cameraSnapshot(_:) 2.7%; closure #2 in CameraThumb.body.getter 2.7%; thunk for @escaping @callee_guaranteed (@guaranteed CMDeviceMotion?, @ 2.1%; closure #1 in CoreMotionSource.start(_:) 1.8%; closure #2 in PerfProbe.start(bridge:) 1.5%; PerfProbe.sample() 1.5%
+  main thread, after: busy 5% (283 samples at 1 kHz); app functions in the stacks: DeviceInfo.rowState.getter 3.5%; DeviceInfo.minutesSinceChange.getter 3.2%; DeviceRow.body.getter 3.2%; DeviceInfo.updatedLine.getter 2.1%; closure #1 in closure #2 in DeviceRow.body.getter 1.8%; closure #1 in closure #1 in closure #2 in DeviceRow.body.getter 1.8%

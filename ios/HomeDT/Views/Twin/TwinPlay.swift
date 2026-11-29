@@ -133,17 +133,26 @@ final class TiltFeed {
         isRunning = run
         if run {
             lastSent = 0
+            lastValue = nil
             source.start { [weak self] pitch, roll in self?.sample(pitch, roll) }
         } else {
             source.stop()
         }
     }
 
+    /// Smaller changes than this (radians) aren't sent: at the twin's 6 pt of parallax per 0.35 rad it is about
+    /// 0.14 pt, invisible. A phone lying still or held steady then sends nothing, instead of 30 JavaScript calls a
+    /// second that each move the camera and bring 30 anchor updates back.
+    static let deadBand = 0.008
+    private var lastValue: (pitch: Double, roll: Double)?
+
     private func sample(_ pitch: Double, _ roll: Double) {
         guard isRunning else { return }
         let t = now()
         guard t - lastSent >= 1.0 / 30 - 0.002 else { return }
+        if let last = lastValue, abs(pitch - last.pitch) < Self.deadBand, abs(roll - last.roll) < Self.deadBand { return }
         lastSent = t
+        lastValue = (pitch, roll)
         onSample?(pitch, roll)
     }
 }

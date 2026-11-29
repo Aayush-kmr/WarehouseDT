@@ -34,10 +34,20 @@ xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" -der
 scenario=false
 grep -q "func $test_name()" HomeDTUITests/MotionScenarios.swift && scenario=true
 
+# garage-* clips run against the dev hub (signed in as homedt-test): Face ID enrolled, Always location, door closed.
+realhub=false
+[[ $name == garage-near-open || $name == garage-away-remote ]] && realhub=true
+if $realhub; then
+  sim_safety_ready "$udid"
+  garage_closed
+  sim_location "$udid" near
+fi
+
 if $scenario; then
-  xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" -derivedDataPath "$DERIVED" \
+  TEST_RUNNER_HOMEDT_REAL_HUB=$($realhub && echo 1 || echo 0) xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" -derivedDataPath "$DERIVED" \
     test-without-building -only-testing:"HomeDTUITests/MotionScenarios/$test_name" >> "$log" 2>&1 &
   test_pid=$!
+  $realhub && { run_steps "$udid" "$log" $test_pid & }
   # Start recording when the scenario says the model is on screen (HOMEDT_RECORD_START), so clips skip the cold load.
   for _ in {1..480}; do
     grep -aq "HOMEDT_RECORD_START" "$log" 2>/dev/null && break
@@ -68,5 +78,7 @@ if $scenario; then
   [[ -n "$seconds" ]] && { wait $test_pid || code=$?; }
   grep -E "Test Case .*(passed|failed)|error:" "$log" | sed 's/^/  /' || true
 fi
+$realhub && { grep -ao "HOMEDT_STEP .*" "$log" | sed 's/^/  /'; garage_closed; sim_location "$udid" near; }
+grep -q "skipped" <(grep -E "Test Case .*$test_name" "$log") && code=1
 echo "recorded $out, test exit $code"
 exit $code

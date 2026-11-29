@@ -10,7 +10,18 @@ enum App {
         let detent = appDefault || extra.contains("-detent") ? [] : ["-detent", "half"]
         app.launchArguments = (demo ? ["-demo"] : []) + ["-uitest"] + detent + extra
         app.launch()
+        allowSystemPrompt()
         return app
+    }
+
+    /// A system prompt left over from an earlier run of the signed-in app (notifications, location) sits over
+    /// every launch until answered. Answers it with Allow.
+    static func allowSystemPrompt(timeout: TimeInterval = 1.5) {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for label in ["Allow", "Allow While Using App", "Change to Always Allow", "OK"] {
+            let b = springboard.alerts.buttons[label]
+            if b.waitForExistence(timeout: label == "Allow" ? timeout : 0.2) { b.tap(); Thread.sleep(forTimeInterval: 0.5) }
+        }
     }
 
     /// A point in screen points (the band above the sheet is y 62 to the sheet top).
@@ -34,9 +45,14 @@ enum App {
     /// `p`, moved out from under any pin (pins keep their own touches, 56 pt hit area) so a scripted touch lands on the model.
     static func clearOfPins(_ app: XCUIApplication, _ p: CGPoint) -> CGPoint {
         var q = p
-        let pins = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin.'")).allElementsBoundByIndex
-        for pin in pins where pin.exists {
-            let c = CGPoint(x: pin.frame.midX, y: pin.frame.midY)
+        // One snapshot of the tree: pins show and hide as the camera moves, so reading them one by one can fail.
+        var centers: [CGPoint] = []
+        func walk(_ e: XCUIElementSnapshot) {
+            if e.identifier.hasPrefix("pin.") { centers.append(CGPoint(x: e.frame.midX, y: e.frame.midY)) }
+            e.children.forEach(walk)
+        }
+        if let root = try? app.snapshot() { walk(root) }
+        for c in centers {
             let d = hypot(q.x - c.x, q.y - c.y)
             if d < 32 {
                 let ux = d > 0.5 ? (q.x - c.x) / d : 0, uy = d > 0.5 ? (q.y - c.y) / d : 1

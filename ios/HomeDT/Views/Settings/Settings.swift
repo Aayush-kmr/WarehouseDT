@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmReset = false
     @State private var confirmSignOut = false
+    @State private var showAdvanced = false
 
     private var username: String { session.displayUsername }
 
@@ -71,9 +72,20 @@ struct SettingsView: View {
                 }
             }
             Text(session.hubAddress).font(.system(.footnote, design: .monospaced)).secondaryText().lineLimit(1).truncationMode(.middle)
-            Chip(title: "Change hub", symbol: "arrow.left.arrow.right") {
-                model.closeSettings()
-                Task { await session.signOut(keepUsername: true) }
+            HStack(spacing: 8) {
+                Chip(title: "Change hub", symbol: "arrow.left.arrow.right") {
+                    model.closeSettings()
+                    Task { await session.signOut(keepUsername: true) }
+                }
+                Chip(title: "Advanced", selected: showAdvanced, symbol: "slider.horizontal.3") {
+                    withAnimation(Motion.crossfade) { showAdvanced.toggle() }
+                }
+                .accessibilityIdentifier("hub.advanced")
+            }
+            if showAdvanced {
+                HubAdvancedForm()
+                    .padding(.top, 6)
+                    .transition(.opacity)
             }
         }
         .padding(18)

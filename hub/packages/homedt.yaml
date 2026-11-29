@@ -1,6 +1,7 @@
 # HomeDT package: helpers and alerts the app relies on.
 # Loaded by both the real hub and the dev hub (packages: !include_dir_named packages).
-# Alerts use persistent notifications, which the app reads and shows in-app.
+# Alerts use persistent notifications, which the app reads and shows in-app. Garage safety alerts
+# also go to every phone through notify.homedt_everyone and the push relay (hub/push).
 # Entity IDs below are placeholders until the real hub is set up (see contracts/devices.json).
 
 input_number:
@@ -36,15 +37,27 @@ automation:
             {{ states('input_number.homedt_garage_alert_minutes') | int(15) }} minutes.
 
   - id: homedt_garage_closed
-    alias: "HomeDT: clear garage alert"
+    alias: "HomeDT: clear garage alerts"
     triggers:
       - trigger: state
         entity_id: cover.garage_door
         to: "closed"
     actions:
-      - action: persistent_notification.dismiss
-        data:
-          notification_id: homedt_garage_open
+      - action: timer.cancel
+        target:
+          entity_id:
+            - timer.homedt_garage_close_warning
+            - timer.homedt_garage_auto_close
+      - repeat:
+          for_each:
+            - homedt_garage_open
+            - homedt_garage_remote
+            - homedt_garage_other_source
+            - homedt_garage_nobody
+          sequence:
+            - action: persistent_notification.dismiss
+              data:
+                notification_id: "{{ repeat.item }}"
 
   - id: homedt_co_high
     alias: "HomeDT: CO high"
@@ -76,3 +89,419 @@ automation:
           notification_id: homedt_motion_away
           title: Motion in the warehouse
           message: "Motion detected at {{ now().strftime('%-I:%M %p') }} while Away mode is on."
+
+  # --- Garage safety automations (section 10) ---
+  - id: homedt_garage_close_warning
+    alias: "HomeDT: garage auto-close warning"
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.homedt_garage_close_warning
+    conditions:
+      - condition: not
+        conditions:
+          - condition: state
+            entity_id: cover.garage_door
+            state: "closed"
+    actions:
+      - action: notify.homedt_everyone
+        continue_on_error: true
+        data:
+          title: Garage closes in 30 seconds
+          message: Tap Keep open to leave it open.
+          data:
+            tag: homedt_garage_remote
+            actions:
+              - action: HOMEDT_KEEP_OPEN
+                title: Keep open
+
+  - id: homedt_garage_auto_close
+    alias: "HomeDT: garage auto-close after remote open"
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.homedt_garage_auto_close
+    actions:
+      - action: cover.close_cover
+        target:
+          entity_id: cover.garage_door
+      - action: logbook.log
+        data:
+          name: Garage
+          message: closed automatically after a remote open
+          entity_id: cover.garage_door
+
+  # Layer 5: the door opened without an approval from the scripts in the last 15 s.
+  - id: homedt_garage_watchdog_source
+    alias: "HomeDT: garage opened from another source"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: cover.garage_door
+        from: ["closed", "closing"]
+        to: ["opening", "open"]
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ now().timestamp() - state_attr('input_datetime.homedt_garage_approved_at', 'timestamp') | float(0) > 15 }}
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: homedt_garage_other_source
+          title: Garage opened from the wall button or another app
+          message: "Opened at {{ now().strftime('%-I:%M %p') }} without the HomeDT app."
+      - action: logbook.log
+        data:
+          name: Garage
+          message: opened without approval (wall button or another app)
+          entity_id: cover.garage_door
+      - action: notify.homedt_everyone
+        continue_on_error: true
+        data:
+          title: Garage opened from the wall button or another app
+          message: Tap Close to close it.
+          data:
+            tag: homedt_garage_watchdog
+            actions:
+              - action: HOMEDT_CLOSE
+                title: Close
+
+  # Layer 5: open for 2 minutes with nobody's phone in zone.warehouse.
+  - id: homedt_garage_watchdog_nobody
+    alias: "HomeDT: garage open and nobody is there"
+    triggers:
+      - trigger: template
+        value_template: >-
+          {{ states('cover.garage_door') in ['open', 'opening'] and states('zone.warehouse') | int(0) == 0 }}
+        for:
+          minutes: 2
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: homedt_garage_nobody
+          title: Garage opened and nobody is there
+          message: "Open since {{ as_timestamp(states.cover.garage_door.last_changed) | timestamp_custom('%-I:%M %p') }} with no phone at the warehouse."
+      - action: notify.homedt_everyone
+        continue_on_error: true
+        data:
+          title: Garage opened and nobody is there
+          message: Tap Close to close it.
+          data:
+            tag: homedt_garage_watchdog
+            actions:
+              - action: HOMEDT_CLOSE
+                title: Close
+
+  # Notification buttons. The app fires mobile_app_notification_action through its webhook
+  # (fire_event), so the event carries the phone's user in its context.
+  - id: homedt_notification_actions
+    alias: "HomeDT: notification actions"
+    mode: queued
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: HOMEDT_CLOSE
+        id: close
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: HOMEDT_KEEP_OPEN
+        id: keep_open
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: close
+            sequence:
+              - action: cover.close_cover
+                target:
+                  entity_id: cover.garage_door
+          - conditions:
+              - condition: trigger
+                id: keep_open
+            sequence:
+              - action: script.homedt_garage_keep_open
+                data:
+                  user_id: "{{ trigger.event.context.user_id }}"
+
+  # Layer 4: forward HA's failed-login and IP-ban notices to the phones.
+  - id: homedt_login_alerts
+    alias: "HomeDT: failed login and ban alerts"
+    mode: queued
+    triggers:
+      - trigger: persistent_notification
+        notification_id: http-login
+        update_type: [added, updated]
+      - trigger: persistent_notification
+        notification_id: ip-ban
+        update_type: [added, updated]
+    actions:
+      - action: notify.homedt_everyone
+        continue_on_error: true
+        data:
+          title: "{{ trigger.notification.title }}"
+          message: "{{ trigger.notification.message }}"
+          data:
+            tag: "homedt_{{ trigger.notification.notification_id }}"
+
+# --- Garage safety (docs/design.md section 10) ---------------------------------------------
+# The app never calls cover.open_cover. Near opens go through script.homedt_garage_open, which
+# checks the caller's fix and phone tracker with templates only (no waits). Remote opens go
+# through script.homedt_garage_remote_open and close again on a timer. Closing stays a direct
+# cover.close_cover from anywhere. Distances: distance() returns the hub's length unit (mi or km),
+# so templates multiply by 111319.49 / distance(0, 0, 0, 1) to get meters on either unit system.
+
+# Zone center comes from secrets.yaml (see hub/secrets.example.yaml); never commit it.
+zone:
+  - name: Warehouse
+    latitude: !secret warehouse_latitude
+    longitude: !secret warehouse_longitude
+    radius: 150
+    icon: mdi:warehouse
+
+input_datetime:
+  homedt_garage_approved_at:
+    name: Garage open approved at
+    icon: mdi:shield-check
+    has_date: true
+    has_time: true
+
+# Remote open countdown. The app can show timer.homedt_garage_auto_close's finishes_at as the ring.
+timer:
+  homedt_garage_auto_close:
+    name: Garage auto-close
+    icon: mdi:timer-lock-outline
+    restore: true
+  homedt_garage_close_warning:
+    name: Garage auto-close warning
+    icon: mdi:timer-alert-outline
+    restore: true
+
+# Every phone the app registered. mobile_app's legacy notify service is notify.notify; with no
+# target it sends to every push-enabled mobile_app registration (each notify.mobile_app_<phone>),
+# so phones join the group as they register.
+notify:
+  - platform: group
+    name: homedt_everyone
+    services:
+      - action: notify
+
+script:
+  homedt_garage_open:
+    alias: "HomeDT: open garage (near)"
+    description: >-
+      Opens the garage only if the fix is inside zone.warehouse, accurate to 100 m, at most 30 s
+      old, and the caller's phone tracker has not reported a spot more than 1 km away in the last
+      10 minutes. Otherwise fires homedt_garage_refused with reason and user_id.
+    icon: mdi:garage-open-variant
+    mode: parallel
+    max: 10
+    fields:
+      latitude:
+        description: Fix latitude
+        required: true
+        selector: {number: {min: -90, max: 90, step: any, mode: box}}
+      longitude:
+        description: Fix longitude
+        required: true
+        selector: {number: {min: -180, max: 180, step: any, mode: box}}
+      accuracy:
+        description: Horizontal accuracy in meters
+        required: true
+        selector: {number: {min: 0, max: 100000, step: any, mode: box, unit_of_measurement: m}}
+      fix_age:
+        description: Seconds since the fix was taken
+        required: true
+        selector: {number: {min: 0, max: 100000, step: any, mode: box, unit_of_measurement: s}}
+    sequence:
+      - variables:
+          reason: >-
+            {%- set m = 111319.49 / distance(0, 0, 0, 1) -%}
+            {%- set zlat = state_attr('zone.warehouse', 'latitude') -%}
+            {%- set zlon = state_attr('zone.warehouse', 'longitude') -%}
+            {%- set radius = state_attr('zone.warehouse', 'radius') | float(0) -%}
+            {%- if zlat is none or zlon is none -%} outside_zone
+            {%- elif not is_number(fix_age) or fix_age | float < 0 or fix_age | float > 30 -%} stale_fix
+            {%- elif not is_number(accuracy) or accuracy | float < 0 or accuracy | float > 100 -%} inaccurate
+            {%- elif not (is_number(latitude) and is_number(longitude))
+                  or distance(latitude | float, longitude | float, zlat, zlon) * m > radius -%} outside_zone
+            {%- else -%}
+              {%- set p = states.person | selectattr('attributes.user_id', 'eq', context.user_id) | list -%}
+              {%- set ns = namespace(far=false) -%}
+              {%- for t in expand(p[0].attributes.device_trackers if p else []) -%}
+                {%- if t.attributes.latitude is number and t.attributes.longitude is number
+                      and (now() - t.last_reported).total_seconds() <= 600
+                      and distance(t.attributes.latitude, t.attributes.longitude, zlat, zlon) * m > 1000 -%}
+                  {%- set ns.far = true -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {{- 'tracker_far' if ns.far else 'ok' -}}
+            {%- endif -%}
+          who: >-
+            {%- set p = states.person | selectattr('attributes.user_id', 'eq', context.user_id) | list -%}
+            {{ p[0].name if p else 'someone' }}
+          refused: {opened: false, reason: "{{ reason }}"}
+          opened: {opened: true}
+      - if: "{{ reason != 'ok' }}"
+        then:
+          - event: homedt_garage_refused
+            event_data:
+              reason: "{{ reason }}"
+              user_id: "{{ context.user_id }}"
+          - action: logbook.log
+            data:
+              name: Garage
+              message: "open refused for {{ who }} ({{ reason }})"
+              entity_id: cover.garage_door
+          - action: system_log.write
+            data:
+              logger: homedt.garage
+              level: warning
+              message: "Garage open refused for {{ who }} ({{ context.user_id }}): {{ reason }}"
+          - stop: Refused
+            response_variable: refused
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.homedt_garage_approved_at
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - action: cover.open_cover
+        target:
+          entity_id: cover.garage_door
+      - stop: Opened
+        response_variable: opened
+
+  homedt_garage_remote_open:
+    alias: "HomeDT: remote open garage"
+    description: >-
+      Emergency open from anywhere. confirm must be OPEN. Notifies every phone and closes again
+      after 5 minutes unless script.homedt_garage_keep_open runs, with a 30 s warning.
+    icon: mdi:garage-alert
+    mode: single
+    max_exceeded: silent
+    fields:
+      confirm:
+        description: Must be OPEN
+        required: true
+        selector:
+          text:
+    sequence:
+      - variables:
+          who: >-
+            {%- set p = states.person | selectattr('attributes.user_id', 'eq', context.user_id) | list -%}
+            {{ p[0].name if p else 'someone' }}
+          # input_number.homedt_garage_auto_close_seconds exists only on the dev hub (tests).
+          delay: "{{ [[states('input_number.homedt_garage_auto_close_seconds') | int(300), 300] | min, 35] | max }}"
+          delay_text: "{{ (delay // 60) ~ ' minutes' if delay % 60 == 0 else delay ~ ' seconds' }}"
+          refused: {opened: false, reason: not_confirmed}
+          opened: {opened: true, closes_in: "{{ delay }}"}
+      - if: "{{ confirm | default('') | string != 'OPEN' }}"
+        then:
+          - action: logbook.log
+            data:
+              name: Garage
+              message: "remote open not confirmed by {{ who }}"
+              entity_id: cover.garage_door
+          - stop: Not confirmed
+            response_variable: refused
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.homedt_garage_approved_at
+        data:
+          timestamp: "{{ now().timestamp() }}"
+      - action: cover.open_cover
+        target:
+          entity_id: cover.garage_door
+      - action: timer.start
+        target:
+          entity_id: timer.homedt_garage_auto_close
+        data:
+          duration: "{{ delay }}"
+      - action: timer.start
+        target:
+          entity_id: timer.homedt_garage_close_warning
+        data:
+          duration: "{{ delay - 30 }}"
+      - action: logbook.log
+        data:
+          name: Garage
+          message: "opened remotely by {{ who }}"
+          entity_id: cover.garage_door
+      - action: persistent_notification.create
+        data:
+          notification_id: homedt_garage_remote
+          title: "Garage opened remotely by {{ who }}"
+          message: "It closes again in {{ delay_text }} unless someone there keeps it open."
+      - action: notify.homedt_everyone
+        continue_on_error: true
+        data:
+          title: "Garage opened remotely by {{ who }}"
+          message: "It closes again in {{ delay_text }} unless someone there keeps it open."
+          data:
+            tag: homedt_garage_remote
+      - stop: Opened
+        response_variable: opened
+
+  homedt_garage_keep_open:
+    alias: "HomeDT: keep garage open"
+    description: >-
+      Cancels the pending auto-close after a remote open. Refused (tracker_far) when the caller's
+      phone tracker reported a spot more than 1 km away in the last 10 minutes.
+    icon: mdi:garage-lock
+    mode: queued
+    fields:
+      user_id:
+        description: Only used when there is no calling user (the notification action automation)
+        required: false
+        selector:
+          text:
+    sequence:
+      - variables:
+          uid: "{{ context.user_id or (user_id | default('')) }}"
+          far: >-
+            {%- set m = 111319.49 / distance(0, 0, 0, 1) -%}
+            {%- set zlat = state_attr('zone.warehouse', 'latitude') -%}
+            {%- set zlon = state_attr('zone.warehouse', 'longitude') -%}
+            {%- set p = states.person | selectattr('attributes.user_id', 'eq', uid) | list -%}
+            {%- set ns = namespace(far=false) -%}
+            {%- for t in expand(p[0].attributes.device_trackers if p else []) -%}
+              {%- if zlat is not none and t.attributes.latitude is number and t.attributes.longitude is number
+                    and (now() - t.last_reported).total_seconds() <= 600
+                    and distance(t.attributes.latitude, t.attributes.longitude, zlat, zlon) * m > 1000 -%}
+                {%- set ns.far = true -%}
+              {%- endif -%}
+            {%- endfor -%}
+            {{ ns.far }}
+          who: >-
+            {%- set p = states.person | selectattr('attributes.user_id', 'eq', uid) | list -%}
+            {{ p[0].name if p else 'someone' }}
+          refused: {kept_open: false, reason: tracker_far}
+          kept: {kept_open: true}
+      - if: "{{ far }}"
+        then:
+          - event: homedt_garage_refused
+            event_data:
+              reason: tracker_far
+              user_id: "{{ uid }}"
+          - action: logbook.log
+            data:
+              name: Garage
+              message: "keep open refused for {{ who }} (tracker_far)"
+              entity_id: cover.garage_door
+          - stop: Refused
+            response_variable: refused
+      - action: timer.cancel
+        target:
+          entity_id:
+            - timer.homedt_garage_close_warning
+            - timer.homedt_garage_auto_close
+      - action: logbook.log
+        data:
+          name: Garage
+          message: "kept open by {{ who }}"
+          entity_id: cover.garage_door
+      - stop: Kept open
+        response_variable: kept

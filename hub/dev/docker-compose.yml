@@ -14,6 +14,23 @@ services:
       - TZ=America/New_York
     depends_on:
       - mosquitto
+      - push
+
+  # Push relay (hub/push) in log mode: no Apple call; each push is printed and posted to the dev
+  # webhook, which writes it as a persistent notification. HA reaches it at
+  # http://local-homedt-push:8080/push, the same URL as the add-on on the real hub. No port is
+  # published: only containers on this network can post to it.
+  push:
+    build: ../push
+    container_name: local-homedt-push
+    restart: unless-stopped
+    environment:
+      - RELAY_MODE=log
+      - LOG_WEBHOOK=http://homeassistant:8123/api/webhook/homedt_dev_push_log
+    networks:
+      default:
+        aliases:
+          - local-homedt-push
 
   mosquitto:
     image: eclipse-mosquitto:2

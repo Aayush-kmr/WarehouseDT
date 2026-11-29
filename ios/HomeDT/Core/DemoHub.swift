@@ -11,6 +11,7 @@ final class DemoHub: HomeHub {
     private(set) var status: HubStatus = .idle
     private(set) var states: [String: HAEntityState] = [:]
     private(set) var latencyMs: Int? = 12
+    let userId: String? = DemoHub.demoUserId
 
     /// Seconds the garage takes from closed to open.
     static let garageTravel: Double = 6
@@ -18,6 +19,10 @@ final class DemoHub: HomeHub {
     static let responseDelay: Double = 0.3
     static let awayModeEntity = "input_boolean.homedt_away_mode"
     static let stripEffects = ["Rainbow", "Fire", "Pulse"]
+    static let demoUserId = "demo-user"
+    /// A made-up spot for the demo's `zone.warehouse` (the real one lives only on the hub).
+    static let zoneCenter = (latitude: 40.0, longitude: -100.0)
+    static let zoneRadius = 150.0
 
     @ObservationIgnored private let devices: [Device]
     @ObservationIgnored private let speed: Double
@@ -28,6 +33,15 @@ final class DemoHub: HomeHub {
     @ObservationIgnored private var scripts: [Task<Void, Never>] = []
     /// Holds CO at a scenario value instead of the timeline drift.
     @ObservationIgnored private var coOverride: Int?
+    /// `garage_refused`: the open script's tracker check fails.
+    @ObservationIgnored private var refuseOpens = false
+    /// Tests: the open script passes but the door never moves.
+    @ObservationIgnored var silentOpens = false
+    /// Tests: Keep open is refused (the timer keeps running).
+    @ObservationIgnored var silentKeepOpen = false
+    @ObservationIgnored private var autoClose: Task<Void, Never>?
+    /// Every `homedt_garage_open` call's fields, for tests.
+    @ObservationIgnored private(set) var openCalls: [[String: JSONValue]] = []
     /// Demo seconds since `start()`. The timeline is a pure function of this, so runs are repeatable.
     @ObservationIgnored private(set) var elapsed = 0
 
@@ -67,6 +81,8 @@ final class DemoHub: HomeHub {
         timeline = nil
         coverMoves.values.forEach { $0.cancel() }
         coverMoves = [:]
+        autoClose?.cancel()
+        autoClose = nil
         status = .idle
         states = [:]
     }
@@ -216,6 +232,9 @@ final class DemoHub: HomeHub {
         case ("media_player", "media_pause"): update(id, state: "paused")
         case ("media_player", "media_play_pause"): update(id, state: s.state == "playing" ? "paused" : "playing")
 
+        case ("script", "turn_on"):
+            runScript(id, variables: data["variables"]?.objectValue ?? [:])
+
         default:
             throw HAClientError.failed("The demo doesn't support \(s.domain).\(service).")
         }
@@ -280,6 +299,61 @@ final class DemoHub: HomeHub {
         }
     }
 
+    // MARK: - Garage scripts (Round 4 interface table, design.md 10)
+
+    private var garageId: String? { devices.first { $0.kind == "garage_door" }?.entityId }
+
+    private func runScript(_ id: String, variables v: [String: JSONValue]) {
+        update(id, state: "on", attributes: ["last_triggered": .string(AppClock.now.ISO8601Format())])
+        switch id {
+        case GarageScripts.open:
+            openCalls.append(v)
+            update(id, state: "off")
+            if let reason = openRefusal(v) {
+                emit(.fired(GarageScripts.refusedEvent, ["reason": .string(reason), "user_id": .string(Self.demoUserId)]))
+            } else if let garageId, !silentOpens {
+                moveCover(garageId, to: 100)
+            }
+        case GarageScripts.remoteOpen:
+            guard v["confirm"]?.stringValue == "OPEN", let garageId else { update(id, state: "off"); return }
+            moveCover(garageId, to: 100)
+            update(id, state: "off")
+            // The hub's timer: active with finishes_at while the auto-close counts down.
+            let seconds = GarageScripts.autoClose / speed
+            update(GarageScripts.autoCloseTimer, state: "active", attributes: [
+                // A real countdown, so the real clock even when UI tests freeze the demo's.
+                "finishes_at": .string(Date().addingTimeInterval(seconds).ISO8601Format()),
+            ])
+            autoClose?.cancel()
+            autoClose = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(seconds))
+                guard let self, !Task.isCancelled else { return }
+                self.update(GarageScripts.autoCloseTimer, state: "idle", attributes: ["finishes_at": .null])
+                self.moveCover(garageId, to: 0)
+            }
+        case GarageScripts.keepOpen:
+            guard !silentKeepOpen else { update(id, state: "off"); return }
+            autoClose?.cancel()
+            autoClose = nil
+            update(GarageScripts.autoCloseTimer, state: "idle", attributes: ["finishes_at": .null])
+            run(after: 0.2) { $0.update(id, state: "off") }
+        default:
+            update(id, state: "off")
+        }
+    }
+
+    /// The hub's checks (10.1 layer 2): inside the zone, 100 m accuracy, 30 s fix age, and the tracker.
+    private func openRefusal(_ v: [String: JSONValue]) -> String? {
+        guard let lat = v["latitude"]?.doubleValue, let lon = v["longitude"]?.doubleValue,
+              let zone = WarehouseZone(states[WarehouseZone.entityId]) else { return "outside_zone" }
+        let fix = LocationFix(latitude: lat, longitude: lon, accuracy: v["accuracy"]?.doubleValue ?? 9999, timestamp: AppClock.now)
+        if !zone.contains(fix) { return "outside_zone" }
+        if fix.accuracy > LocationFix.maxAccuracy { return "inaccurate" }
+        if (v["fix_age"]?.doubleValue ?? 9999) > LocationFix.maxAge { return "stale_fix" }
+        if refuseOpens { return "tracker_far" }
+        return nil
+    }
+
     // MARK: - State
 
     private func update(_ id: String, state: String? = nil, attributes: [String: JSONValue] = [:]) {
@@ -294,6 +368,9 @@ final class DemoHub: HomeHub {
         states[id] = next
         emit(.changed(next))
     }
+
+    /// Tests: an event as if the hub fired it.
+    func emitForTest(_ event: HubEvent) { emit(event) }
 
     private func emit(_ event: HubEvent) {
         for fn in listeners.values { fn(event) }
@@ -377,6 +454,14 @@ final class DemoHub: HomeHub {
             }
         }
         out.append(st(awayModeEntity, "Away mode", "off"))
+        out.append(st(WarehouseZone.entityId, "Warehouse", "0", [
+            "latitude": JSONValue(zoneCenter.latitude), "longitude": JSONValue(zoneCenter.longitude),
+            "radius": JSONValue(zoneRadius), "passive": false, "icon": "mdi:warehouse",
+        ]))
+        for (id, name) in [(GarageScripts.open, "Open garage"), (GarageScripts.remoteOpen, "Remote open garage"), (GarageScripts.keepOpen, "Keep garage open")] {
+            out.append(st(id, name, "off", ["last_triggered": .null, "mode": "single"]))
+        }
+        out.append(st(GarageScripts.autoCloseTimer, "Garage auto-close", "idle", ["duration": "0:05:00"]))
         return out
     }
 
@@ -427,6 +512,10 @@ final class DemoHub: HomeHub {
             run(after: 2) { $0.setOffline(true) }
             run(after: 7) { $0.status = .connecting }
             run(after: 9) { $0.status = .connected }
+        case .garageRefused:
+            refuseOpens = true
+        case .garageNear, .garageAway, .garageRemote, .garageNoPermission, .garageChecking:
+            break // the simulated phone's spot (DemoLocationSource)
         }
     }
 

@@ -1,9 +1,9 @@
-check.sh  2026-11-29T06:46:55Z
+check.sh  2026-11-29T22:52:44Z
 xcode:    Xcode 27.2 Build version 27B52 
 device:   iPhone 17 Pro (iOS-27-2)
 
 PASS  build: clean build-for-testing, 0 errors, 0 warnings
-PASS  tests: 77 passed, 0 failed, 1 skipped (unit, screenshots, motion scenarios, accessibility walk)
+PASS  tests: 109 passed, 0 failed, 5 skipped (unit, screenshots, motion scenarios, accessibility walk)
 PASS  accessibility: every tab, card and Settings walked, no control without a label
 PASS  round 3: a sheet drag sends viewport interactive true every frame, then one false
 PASS  round 3: the garage slide previews 0 to 0.15 and clears on a short release
@@ -11,6 +11,17 @@ PASS  round 3: each haptic style maps to its UIKit feedback
 PASS  round 3: haptic count and interval are honored
 PASS  round 3: tilt starts and stops with want, stops in the background, 30 per second max
 PASS  round 3: no easter egg, preview or play path calls callService
+PASS  round 4: the mobile_app registration payload matches the README table (app_id, push_token, push_url)
+PASS  round 4: a push token change re-registers (update_registration), the same token sends nothing
+PASS  round 4: arriving and leaving the warehouse region post update_location
+PASS  round 4: no code path calls cover.open_cover (every garage path on a recording hub, and a source scan)
+PASS  round 4: script.homedt_garage_open carries latitude, longitude, accuracy and fix_age
+PASS  round 4: a stale, inaccurate or outside fix never reaches the hub
+PASS  round 4: Cloudflare Access headers on REST, websocket and webhooks when set, absent when empty
+PASS  round 4: regression: the demo location loop that crashed launch
+PASS  round 4: regression: the region monitor name Core Location rejected
+PASS  round 4: away, checking, no permission and refused screenshots (testGarageSafetyStates)
+PASS  round 4: remote sheet and countdown screenshots (testGarageRemote)
 PASS  copy: no Swift string literal or .strings entry contains the app name or an em dash
 
 RESULT  PASS

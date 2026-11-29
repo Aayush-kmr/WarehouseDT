@@ -20,10 +20,13 @@ const SQUAT_SPRING = { response: 0.42, damping: 0.42 };
 // Real car models from the twin-cars session: twin/cars/<model>.glb, bundled at build time.
 // Convention (twin/cars/README.md): meters, Y up, nose toward +Z, footprint centered, tires on y = 0.
 const CAR_URLS = import.meta.glob('../../cars/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
+/** Phone tier: about 60k triangles per car (npm run car-lods), same nodes and materials. */
+const LOD_URLS = import.meta.glob('../../cars/lod/*.glb', { query: '?url', import: 'default', eager: true }) as Record<string, string>;
 
-export function carModelUrl(model: string | undefined): string | undefined {
+export function carModelUrl(model: string | undefined, lod = false): string | undefined {
   if (!model) return undefined;
-  return Object.entries(CAR_URLS).find(([k]) => k.endsWith(`/${model}.glb`))?.[1];
+  const find = (urls: Record<string, string>) => Object.entries(urls).find(([k]) => k.endsWith(`/${model}.glb`))?.[1];
+  return (lod ? find(LOD_URLS) : undefined) ?? find(CAR_URLS);
 }
 
 const VARIANT: Record<string, string> = { bmw_x5: 'suv', lamborghini_revuelto: 'coupe', bmw_m5: 'sedan', porsche_taycan: 'sedan' };
@@ -93,6 +96,7 @@ export class CarRig {
   rev(now = clock.now): boolean {
     if (now - this.revT0 < REV_COOLDOWN_S) return false;
     this.revT0 = now;
+    clock.wake(now + REV_S);
     return true;
   }
 
@@ -130,7 +134,7 @@ export class CarRig {
    * one mesh per material (parked cars never move their wheels), which keeps draw calls low. `proxy` is
    * a low-poly stand-in drawn only into shadow maps and the floor reflection.
    */
-  setModel(model: THREE.Object3D, placeholder: boolean, proxy?: THREE.Object3D): void {
+  setModel(model: THREE.Object3D, placeholder: boolean, proxy?: THREE.Object3D, withProxy = true): void {
     this.isPlaceholder = placeholder;
     const holder = new THREE.Group();
     // glTF +Z is three +z, which is layout -z: toward the front wall and the garage door.
@@ -203,7 +207,7 @@ export class CarRig {
     }
 
     // Shadow and reflection proxy, sized to the real body and painted its average color.
-    const stand = proxy ?? (placeholder ? body : undefined);
+    const stand = withProxy ? (proxy ?? (placeholder ? body : undefined)) : undefined;
     if (stand) {
       const p = stand === body ? body.clone(true) : stand;
       const realBox = new THREE.Box3().setFromObject(body).applyMatrix4(inv);
@@ -263,17 +267,25 @@ export class CarRig {
   setLights(head: number, tail: number): void {
     this.base.head = THREE.MathUtils.clamp(head, 0, 1);
     this.base.tail = THREE.MathUtils.clamp(tail, 0, 1);
+    clock.wake();
   }
 
   blink(pattern: BlinkPattern, durationMs = pattern === 'welcome' ? 1200 : 4800, now = clock.now): void {
     this.blinkPattern = pattern;
     this.blinkStart = now;
     this.blinkDur = durationMs / 1000;
+    clock.wake(now + this.blinkDur);
   }
 
   setHazard(on: boolean, now = clock.now): void {
     if (on && !this.hazard) this.hazardStart = now;
+    if (on !== this.hazard) clock.wake();
     this.hazard = on;
+  }
+
+  /** Lamps or body animating: a blink, hazards (a CO alert keeps them pulsing) or a rev. */
+  busy(now = clock.now): boolean {
+    return !!this.blinkPattern || (this.hazard && !this.reduceMotion) || this.revTime(now) >= 0;
   }
 
   update(now = clock.now): void {
@@ -567,19 +579,57 @@ export async function buildCars(
   layout: Layout,
   placeholders: Promise<Map<string, THREE.Object3D>>,
   log: (msg: string) => void,
+  opts: { lod: boolean; proxies: boolean } = { lod: false, proxies: true },
 ): Promise<CarRig[]> {
   const rigs = await Promise.all(
     layout.parking.map(async (bay) => {
       const rig = new CarRig(bay, bay.center[1] - bay.size[1] / 2);
-      const url = carModelUrl(bay.model);
+      const url = carModelUrl(bay.model, opts.lod);
       const [gltf, ph] = await Promise.all([url ? loadGLTF(renderer, url).catch((err) => (log(`car ${bay.model}: ${String(err)}, using placeholder`), undefined)) : undefined, placeholders]);
       const tpl = ph.get(VARIANT[bay.model ?? ''] ?? 'sedan') ?? ph.values().next().value;
-      if (gltf) rig.setModel(gltf.scene, false, tpl?.clone(true));
-      else if (tpl) rig.setModel(tpl.clone(true), true);
+      if (gltf) rig.setModel(gltf.scene, false, opts.proxies ? tpl?.clone(true) : undefined, opts.proxies);
+      else if (tpl) rig.setModel(tpl.clone(true), true, undefined, opts.proxies);
       return rig;
     }),
   );
+  shareMaterials(rigs);
   return rigs.sort((a, b) => a.bay.id.localeCompare(b.bay.id));
+}
+
+/** Roles every car animates on its own (paint per car, lamps per car) keep their own materials. */
+const OWN_ROLES = /^(paint|headlight|taillight)/;
+
+/**
+ * Cars share identical materials (same type, values and textures; glass is rebuilt from the same values for
+ * every car): fewer materials to upload and fewer program switches between draws.
+ */
+function shareMaterials(rigs: CarRig[]): number {
+  const seen = new Map<string, THREE.Material>();
+  let shared = 0;
+  const key = (m: THREE.MeshStandardMaterial) => {
+    const p = m as THREE.MeshPhysicalMaterial;
+    const values = [m.type, m.name.split(/[^a-z]/)[0], m.color.getHex(), m.roughness, m.metalness, m.opacity, m.transparent, m.side, m.vertexColors, m.alphaTest];
+    values.push(m.emissive.getHex(), m.emissiveIntensity, m.envMapIntensity, m.depthWrite, m.flatShading, p.clearcoat, p.clearcoatRoughness, p.ior, p.transmission, p.sheen);
+    for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.aoMap, m.emissiveMap, m.alphaMap]) values.push(t?.uuid ?? '-');
+    values.push(m.normalScale.x, m.normalScale.y, m.onBeforeCompile.toString().length);
+    return values.join('|');
+  };
+  for (const rig of rigs) {
+    rig.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (!mat.isMeshStandardMaterial || OWN_ROLES.test(mat.name) || mesh.name.endsWith('_proxy')) return;
+      const k = key(mat);
+      const prev = seen.get(k);
+      if (!prev) seen.set(k, mat);
+      else if (prev !== mat) {
+        mesh.material = prev;
+        shared++;
+      }
+    });
+  }
+  return shared;
 }
 
 /**

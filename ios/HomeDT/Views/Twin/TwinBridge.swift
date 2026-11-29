@@ -47,6 +47,10 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
     @ObservationIgnored private var previewing: Set<String> = []
     @ObservationIgnored private var launchCameraSent = false
     @ObservationIgnored private var pendingLaunchCamera = false
+    @ObservationIgnored private var navigation: TwinNavigation?
+    /// Times the web content process died and the twin was reloaded (iOS ends it under memory pressure, often
+    /// while the app is in the background; the model would otherwise stay blank).
+    @ObservationIgnored private(set) var reloads = 0
 
     init(motion: any MotionSource = CoreMotionSource()) {
         tilt = TiltFeed(source: motion)
@@ -79,15 +83,28 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         s.textContent='html,body,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent}.labels{display:none!important}';\
         (document.head||document.documentElement).appendChild(s);})()
         """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        if LaunchOptions.perf {
+            config.userContentController.addUserScript(WKUserScript(source: PerfProbe.pageCounter, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
         web.allowsLinkPreview = false
         web.scrollView.pinchGestureRecognizer?.isEnabled = false
         web.scrollView.bouncesZoom = false
         web.scrollView.minimumZoomScale = 1
         web.scrollView.maximumZoomScale = 1
         config.userContentController.add(WeakHandler(self), name: "homedt")
+        navigation = TwinNavigation { [weak self] in self?.webContentDied() }
+        web.navigationDelegate = navigation
         web.load(URLRequest(url: TwinSchemeHandler.indexURL))
         // Hard fallback: never hold the loading state longer than 8 s.
         after(8) { $0.markShown("timeout") }
+    }
+
+    /// The web content process ended: load the twin again. `ready` then replays init, tab, viewport and the rest.
+    func webContentDied() {
+        reloads += 1
+        isReady = false
+        anchors = [:]
+        webView.load(URLRequest(url: TwinSchemeHandler.indexURL))
     }
 
     // MARK: - Hosting
@@ -127,7 +144,7 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         case .changed(let s):
             guard watched.contains(s.entityId) else { return }
             sendEncodable(StateMessage(state: s))
-        case .removed:
+        case .removed, .fired:
             break
         case .reset:
             sendInit()
@@ -281,6 +298,7 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
                 session?.updatePosition(deviceId: id, position: pos)
             }
         case "anchors":
+            PerfProbe.count("anchors")
             guard let raw = body["anchors"] as? [String: [Any]] else { return }
             var next: [String: PinAnchor] = [:]
             for (id, v) in raw where v.count == 3 {
@@ -408,6 +426,14 @@ private struct InitMessage: Encodable {
 private struct StateMessage: Encodable {
     let type = "state"
     let state: HAEntityState
+}
+
+/// The web view's navigation delegate: only to hear that the web content process ended.
+@MainActor
+private final class TwinNavigation: NSObject, WKNavigationDelegate {
+    let onTerminate: () -> Void
+    init(_ onTerminate: @escaping () -> Void) { self.onTerminate = onTerminate }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onTerminate() }
 }
 
 /// WKUserContentController retains its handlers; this breaks the cycle.

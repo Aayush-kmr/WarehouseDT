@@ -8,7 +8,39 @@ export class Clock {
   now = 0;
   dt = 0;
   paused = false;
+  /** Seconds the page spent asleep (render on demand): decor loops run on `ambient`, which skips them. */
+  idle = 0;
+  /** Frames are drawn until this clock time (plus a short tail); see `wake`. */
+  private awakeUntil = 0;
   private last = performance.now() / 1000;
+
+  /**
+   * Render on demand: keep drawing frames until clock time `until` (default: just this one), then for
+   * `TAIL_S` more. Every Fade, ColorFade and Spring calls it for its own duration, so a transition keeps
+   * the twin awake exactly as long as it runs.
+   */
+  wake(until = this.now): void {
+    this.wakes++;
+    if (until > this.awakeUntil) this.awakeUntil = until;
+  }
+  /** Counts wake calls: with the clock paused (shots), a frame is drawn only after a new one. */
+  wakes = 0;
+
+  /** True while something is changing (or within the tail after it stopped). */
+  get awake(): boolean {
+    return !this.paused && this.now <= this.awakeUntil + TAIL_S;
+  }
+
+  /** Clock time for decor loops (status LEDs, the camera scan, TV and strip patterns, haze drift): it
+   * stands still while the twin sleeps, so they hold their pose and resume without a jump. */
+  get ambient(): number {
+    return this.now - this.idle;
+  }
+
+  /** A frame that was not drawn: decor time stands still. */
+  sleep(): void {
+    this.idle += this.dt;
+  }
 
   /** Advance with real time (called once per animation frame). */
   tick(): void {
@@ -28,6 +60,7 @@ export class Clock {
   setTime(seconds: number): void {
     this.dt = 0;
     this.now = seconds;
+    this.wake();
   }
 
   pause(): void {
@@ -39,6 +72,9 @@ export class Clock {
     this.last = performance.now() / 1000;
   }
 }
+
+/** Frames drawn after the last change (render on demand). */
+export const TAIL_S = 0.25;
 
 export const clock = new Clock();
 
@@ -88,8 +124,10 @@ export class Fade {
     this.t0 = now;
     this.dur = duration;
     if (ease) this.ease = ease;
+    clock.wake(now + duration);
   }
   snap(value: number): void {
+    if (value !== this.to || this.dur > 0) clock.wake();
     this.from = this.to = value;
     this.dur = 0;
   }
@@ -120,6 +158,7 @@ export class ColorFade {
     this.t0 = now;
     this.dur = duration;
     this.ease = ease;
+    clock.wake(now + duration);
   }
 }
 
@@ -202,9 +241,16 @@ export class Spring {
     this.t0 = now;
     this.w = (2 * Math.PI) / response;
     this.z = damping;
+    // Settled (within 1e-4 of an offset of 1) after about this long.
+    clock.wake(now + response * (damping >= 1 ? 2.5 : 1.5 / damping));
   }
   snap(value: number): void {
+    if (value !== this.to || this.x0 !== 0 || this.v0 !== 0) clock.wake();
     this.to = value;
     this.x0 = this.v0 = 0;
+  }
+  /** True until the spring has settled. */
+  moving(now = clock.now): boolean {
+    return Math.abs(this.state(now)[0]) >= 1e-4;
   }
 }

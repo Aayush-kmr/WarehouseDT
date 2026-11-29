@@ -42,6 +42,7 @@ enum BannerKind: Equatable {
     case offline
     case reconnecting
     case backOnline
+    case garageRefused
     case coElevated(Int)
 
     var title: String {
@@ -50,6 +51,7 @@ enum BannerKind: Equatable {
         case .offline: "Hub offline"
         case .reconnecting: "Reconnecting"
         case .backOnline: "Back online"
+        case .garageRefused: "The hub couldn't confirm you're at the warehouse."
         case .coElevated(let ppm): "CO is elevated: \(ppm) ppm"
         }
     }
@@ -59,6 +61,7 @@ enum BannerKind: Equatable {
         case .coDanger: "Leave the building and call 911."
         case .offline: "Showing last known states."
         case .coElevated: "Open the garage door and let fresh air in."
+        case .garageRefused: "Try again closer to the door."
         case .reconnecting, .backOnline: nil
         }
     }
@@ -66,7 +69,7 @@ enum BannerKind: Equatable {
     var tint: Color {
         switch self {
         case .coDanger, .offline: DS.Colors.danger
-        case .reconnecting, .coElevated: DS.Colors.warn
+        case .reconnecting, .coElevated, .garageRefused: DS.Colors.warn
         case .backOnline: DS.Colors.good
         }
     }
@@ -78,6 +81,7 @@ enum BannerKind: Equatable {
         case .reconnecting: nil // spinner
         case .backOnline: "checkmark.circle.fill"
         case .coElevated: "aqi.high"
+        case .garageRefused: "location.slash.fill"
         }
     }
 
@@ -87,6 +91,7 @@ enum BannerKind: Equatable {
         case .coDanger: "co-danger"
         case .coElevated: "co-elevated"
         case .offline, .reconnecting, .backOnline: "connection"
+        case .garageRefused: "garage-refused"
         }
     }
 }
@@ -154,6 +159,11 @@ final class AppModel {
     func bind(_ session: Session) {
         self.session = session
         bridge.bind(session)
+        garage.bind(session)
+        garage.onRegionEvent = { [weak self, weak session] entered, fix in
+            guard let session, let zone = self?.garage.zone else { return }
+            Task { await session.mobileApp.postLocation(entered: entered, fix: fix, zone: zone) }
+        }
         if let listener, let listenedHub { listenedHub.removeListener(listener) }
         listenedHub = session.hub
         listener = session.hub.addListener { [weak self, weak session] event in
@@ -210,12 +220,13 @@ final class AppModel {
         withAnimation(b == nil || b == .backOnline ? Motion.bannerOut : Motion.bannerIn) { connectionBanner = b }
     }
 
-    /// The banner to show now: CO danger, then the connection, then CO elevated.
+    /// The banner to show now: CO danger, then the connection, then a garage refusal, then CO elevated.
     func banner(_ session: Session) -> BannerKind? {
         let air = session.info(kind: "air_quality")
         let ppm = Int((air?.coPPM ?? 0).rounded())
         if air?.coLevel == .danger { return .coDanger(ppm) }
         if let connectionBanner { return connectionBanner }
+        if garage.refused { return .garageRefused }
         if air?.coLevel == .elevated { return .coElevated(ppm) }
         return nil
     }
@@ -339,16 +350,18 @@ final class AppModel {
     // MARK: - Sheet geometry
 
     func sheetMoved(top: CGFloat, screenHeight h: CGFloat) {
-        sheetTop = top
-        screenHeight = h
+        // @Observable notifies on every write, equal or not, and the pins re-lay out on each one.
+        if sheetTop != top { sheetTop = top }
+        if screenHeight != h { screenHeight = h }
         bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, h - top))
     }
 
     /// Sheet drives zoom (design.md 9.2): every frame of a drag sends the insets with `interactive: true`,
     /// rubber band below peek included; the release sends the snap target once with `interactive: false`.
     func sheetDragged(top: CGFloat, screenHeight h: CGFloat, interactive: Bool) {
-        sheetTop = top
-        screenHeight = h
+        // @Observable notifies on every write, equal or not, and the pins re-lay out on each one.
+        if sheetTop != top { sheetTop = top }
+        if screenHeight != h { screenHeight = h }
         bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, h - top), interactive: interactive)
     }
 

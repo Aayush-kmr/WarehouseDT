@@ -1,0 +1,67 @@
+HomeDT garage safety verify  2026-11-29 12:29:25 EST
+Hub: http://localhost:8123  (HomeDT Dev, Home Assistant 2026.11.3)
+Caller: homedt-test
+
+== Setup
+PASS  person for homedt-test                       exists
+PASS  fake phone registered                        device_tracker.homedt_test_phone, notify.mobile_app_homedt_test_phone, notify.homedt_everyone
+PASS  tracker linked to caller's person            homedt-test has device_tracker.homedt_test_phone
+PASS  push relay reachable from HA                 http://local-homedt-push:8080 in log mode
+PASS  zone.warehouse                               radius 150 m (center from secrets.yaml)
+PASS  fake phone at the zone center                zone.warehouse counts 1 person, garage closed
+
+== Near open (script.homedt_garage_open)
+PASS  inside, 10 m, 5 s old                        opened, door reached open; response {"opened":true}
+PASS  inside: hub time                             script ran in 13 ms (round trip 25 ms, budget 100 ms)
+PASS  approved open: no watchdog                   no "Garage opened from the wall button or another app" push in 3 s
+PASS  outside (2 km away)                          refused outside_zone with event (user homedt-test)
+PASS  outside (2 km away): hub time                script ran in 2 ms (round trip 4 ms, budget 100 ms)
+PASS  outside (2 km away): door                    did not move in 3 s
+PASS  inaccurate (250 m)                           refused inaccurate with event (user homedt-test)
+PASS  inaccurate (250 m): hub time                 script ran in 1 ms (round trip 3 ms, budget 100 ms)
+PASS  inaccurate (250 m): door                     did not move in 3 s
+PASS  stale (fix 120 s old)                        refused stale_fix with event (user homedt-test)
+PASS  stale (fix 120 s old): hub time              script ran in 2 ms (round trip 6 ms, budget 100 ms)
+PASS  stale (fix 120 s old): door                  did not move in 3 s
+PASS  tracker 5 km away, fix inside                refused tracker_far with event (user homedt-test)
+PASS  tracker 5 km away, fix inside: hub time      script ran in 1 ms (round trip 3 ms, budget 100 ms)
+PASS  tracker 5 km away, fix inside: door          did not move in 3 s
+
+== Remote open (script.homedt_garage_remote_open)
+PASS  confirm "open" (not OPEN)                    refused not_confirmed, door did not move
+PASS  confirm OPEN                                 opened, door reached open; response {"opened":true,"closes_in":300}
+PASS  remote open: everyone notified               push "Garage opened remotely by homedt-test" category none actions []
+PASS  remote open: logbook                         "Garage opened remotely by homedt-test"
+PASS  remote open: auto-close pending              timer finishes in 293 s, warning timer active
+PASS  remote open: no watchdog                     no "Garage opened from the wall button or another app" push in 1 s
+PASS  keep open (script)                           auto-close cancelled, logbook "kept open by homedt-test"
+PASS  keep open, tracker 5 km away                 refused tracker_far, auto-close still pending
+PASS  Keep open button (notification action)       auto-close cancelled
+
+== Auto-close (40 s test delay)
+PASS  remote open, 40 s delay                      response {"opened":true,"closes_in":40}
+PASS  warning 30 s before                          push "Garage closes in 30 seconds" category HOMEDT_KEEP_OPEN actions ["Keep open"]
+PASS  warning timing                               11 s after open (expected 10)
+PASS  auto-close                                   closed 47 s after open (closing starts at 40 s), logbook entry
+
+== Watchdog
+PASS  opened without approval                      push "Garage opened from the wall button or another app" category HOMEDT_CLOSE actions ["Close"]
+PASS  Close button (notification action)           door closed
+PASS  nobody in zone.warehouse                     fake phone 5 km away
+PASS  open and nobody there (2 min)                push "Garage opened and nobody is there" category HOMEDT_CLOSE actions ["Close"]
+PASS  nobody-there timing                          121 s after open (expected 120)
+PASS  Close button after nobody alert              door closed
+
+== Failed login alert
+PASS  failed login forwarded                       push "Login attempt failed" category none actions []
+PASS  ip ban configured                            ip_ban_enabled, login_attempts_threshold 5
+
+== Push relay
+PASS  mobile_app payload shape                     8 pushes, each with data, message, push_token, registration_info, title
+PASS  log mode writes persistent notifications     "Push: Garage opened remotely by homedt-test"
+PASS  APNs mode against Apple sandbox              Apple answered 403 InvalidProviderToken (sandbox); relay logged it, returned 500
+
+Timing: hub time max 13 ms, REST round trip max 25 ms (budget 100 ms hub side)
+Restored: garage closed, fake phone at the zone center, auto-close 300 s
+
+RESULT  PASS  (45 checks)

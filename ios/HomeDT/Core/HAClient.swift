@@ -24,6 +24,8 @@ final class HAClient: HomeHub {
     private(set) var status: HubStatus = .idle
     private(set) var states: [String: HAEntityState] = [:]
     private(set) var latencyMs: Int?
+    /// The signed-in Home Assistant user's ID (`auth/current_user`), to match events meant for this user.
+    private(set) var userId: String?
 
     /// Supplies a valid (refreshed if needed) token before each connect.
     @ObservationIgnored var tokensProvider: (() async throws -> HATokens)?
@@ -109,6 +111,14 @@ final class HAClient: HomeHub {
         }
     }
 
+    /// Hub events the app listens for besides state changes (Round 4 interface table).
+    static let subscribedEvents = ["homedt_garage_refused"]
+
+    /// The websocket handshake request, with the Access headers when set.
+    nonisolated static func websocketRequest(_ url: URL, access: HubAccess = .shared) -> URLRequest {
+        access.request(url, timeout: 30)
+    }
+
     // MARK: - Connection
 
     private func connect() async {
@@ -122,7 +132,7 @@ final class HAClient: HomeHub {
             comps.scheme = comps.scheme == "https" ? "wss" : "ws"
             guard let url = comps.url else { throw HAClientError.failed("Bad hub address.") }
 
-            let t = URLSession.shared.webSocketTask(with: url)
+            let t = URLSession.shared.webSocketTask(with: Self.websocketRequest(url))
             t.maximumMessageSize = 16 * 1024 * 1024 // get_states can be large
             task = t
             t.resume()
@@ -140,6 +150,10 @@ final class HAClient: HomeHub {
             startPinging(t)
 
             _ = try await call(["type": "subscribe_events", "event_type": "state_changed"])
+            for type in Self.subscribedEvents {
+                _ = try await call(["type": "subscribe_events", "event_type": .string(type)])
+            }
+            userId = try await call(["type": "auth/current_user"])?["id"]?.stringValue
             let result = try await call(["type": "get_states"])
             let all = (result?.arrayValue ?? []).compactMap { try? $0.decode(HAEntityState.self) }
             states = Dictionary(all.map { ($0.entityId, $0) }, uniquingKeysWith: { _, b in b })
@@ -180,6 +194,10 @@ final class HAClient: HomeHub {
                 cont.resume(throwing: HAClientError.failed(msg.error?["message"]?.stringValue ?? "Command failed."))
             }
         case "event":
+            if let type = msg.event?["event_type"]?.stringValue, Self.subscribedEvents.contains(type) {
+                emit(.fired(type, msg.event?["data"] ?? .null))
+                return
+            }
             guard msg.event?["event_type"]?.stringValue == "state_changed",
                   let data = msg.event?["data"],
                   let entityId = data["entity_id"]?.stringValue else { return }
@@ -259,9 +277,8 @@ extension HAClient {
         var comps = URLComponents(url: t.baseURL.appending(path: path), resolvingAgainstBaseURL: false)
         if !query.isEmpty { comps?.queryItems = query }
         guard let url = comps?.url else { throw HAClientError.failed("Bad hub address.") }
-        var req = URLRequest(url: url)
+        var req = HubAccess.shared.request(url)
         req.setValue("Bearer \(t.accessToken)", forHTTPHeaderField: "Authorization")
-        req.timeoutInterval = 15
         return req
     }
 
@@ -285,6 +302,18 @@ extension HAClient {
                   let d = iso.date(from: s) ?? plain.date(from: s) else { return nil }
             return HistoryPoint(date: d, value: v)
         }
+    }
+
+    /// Sign out: removes this phone's mobile_app entry from the hub. Needs an admin account; returns false otherwise.
+    func removeMobileAppEntry(deviceId: String) async -> Bool {
+        guard let devices = try? await call(["type": "config/device_registry/list"])?.arrayValue else { return false }
+        let entry = devices.first { d in
+            (d["identifiers"]?.arrayValue ?? []).contains { $0.arrayValue?.compactMap(\.stringValue) == ["mobile_app", deviceId] }
+        }?["config_entries"]?.arrayValue?.first?.stringValue
+        guard let entry, var req = try? await authorized("api/config/config_entries/entry/\(entry)") else { return false }
+        req.httpMethod = "DELETE"
+        guard let (_, response) = try? await URLSession.shared.data(for: req) else { return false }
+        return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
     /// GET /api/camera_proxy/<entity>.

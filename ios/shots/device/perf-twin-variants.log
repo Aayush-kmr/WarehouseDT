@@ -1,0 +1,26 @@
+device-perf  twin-variants  Debug  2026-11-29T17:22:03
+  phase | display fps | GPU % | app fps | app hitch/s | twin fps | twin worst ms | anchors/s | pin layouts/s | charts/s | app CPU% | WebContent CPU% | GPU proc CPU% | app MB | WebContent MB | GPU proc MB | thermal
+  rest | None | None | 62.2 | 0.5 | 35.7 | 376 | 0 | 0.3 | 0 | None | None | None | 43 | None | None | ?
+  orbit | None | None | 42 | 11.3 | 26 | 1972 | 4.0 | 4.3 | 0 | None | None | None | 45 | None | None | ?
+  twin renderer: dpr 2, reflections True, draw calls 186 (reflection 12), triangles 949613, textures 60, programs 158, frame ms 44.18
+  twin pixel ratio over the run: [1, 1.5, 2]; reflections: ['False', 'True']
+  twin experiment: variants full,dpr1.5,dpr1,noReflection,noBloom,noShadows,lean; passes RenderPass,EffectPass,EffectPass,EffectPass,EffectPass; devicePixelRatio 3; canvas 786x1704
+  Instruments hitches in HomeDT: 0, longest None ms
+  app memory max 45 MB; least headroom before the jetsam limit 3331 MB
+  time profile: none in this run (PROFILE=1 records it)
+  twin variants: phase | variant | twin fps | twin frame ms | GPU % | GPU proc CPU% | WebContent CPU% | draw calls | canvas dpr
+  rest | full | 21.8 | 48.2 | None | None | None | 183 | 2
+  rest | dpr1.5 | 35.2 | 29.9 | None | None | None | 183 | 1.5
+  rest | dpr1 | 53.7 | 19.8 | None | None | None | 183 | 1
+  rest | noReflection | 27.8 | 36.8 | None | None | None | 171 | 2
+  rest | noBloom | 32.6 | 31.0 | None | None | None | 148 | 2
+  rest | noShadows | 29 | 36.5 | None | None | None | 172 | 2
+  rest | lean | 46.2 | 22.7 | None | None | None | 124 | 1.5
+  orbit | full | 18.7 | 58.7 | None | None | None | 183 | 2
+  orbit | dpr1.5 | 27.2 | 38.5 | None | None | None | 184 | 1.5
+  orbit | dpr1 | 33.6 | 28.7 | None | None | None | 183 | 1
+  orbit | noReflection | 21.8 | 50.3 | None | None | None | 167 | 2
+  orbit | noBloom | 23.8 | 42.4 | None | None | None | 150 | 2
+  orbit | noShadows | 24 | 88.5 | None | None | None | 173 | 2
+  orbit | lean | 35.2 | 29.5 | None | None | None | 120 | 1.5
+  orbit | full | 22 | 44.2 | None | None | None | 186 | 2

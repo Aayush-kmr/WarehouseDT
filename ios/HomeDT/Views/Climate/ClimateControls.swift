@@ -346,7 +346,7 @@ struct Sparkline: View {
     let format: (Double) -> String
     @Environment(Session.self) private var session
     @Environment(\.reduceMotion) private var reduceMotion
-    @State private var points: [HistoryPoint] = []
+    @State private var series = SparkSeries()
     @State private var drawn: CGFloat = 0
     @State private var scrub: HistoryPoint?
 
@@ -362,11 +362,13 @@ struct Sparkline: View {
                     .ds(.subhead, weight: .semibold).foregroundStyle(DS.Colors.textPrimary).numberRoll()
             }
             HStack(spacing: 6) {
-                chart
+                // Equatable: a hub state change re-renders this card (the live value), not the chart.
+                SparkChart(series: series, color: color, drawn: drawn, scrub: scrub) { scrub = $0 }
+                    .equatable()
                 VStack(alignment: .trailing) {
-                    Text(points.map(\.value).max().map(format) ?? "")
+                    Text(series.points.isEmpty ? "" : format(series.high))
                     Spacer()
-                    Text(points.map(\.value).min().map(format) ?? "")
+                    Text(series.points.isEmpty ? "" : format(series.low))
                 }
                 .ds(.caption).foregroundStyle(DS.Colors.textTertiary)
                 .frame(height: 72)
@@ -377,12 +379,76 @@ struct Sparkline: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(spokenSummary)
-        .accessibilityChartDescriptor(SparkDescriptor(title: title, points: points))
+        .accessibilityChartDescriptor(SparkDescriptor(title: title, points: series.points))
         .task(id: entityId) { await load() }
     }
 
-    private var chart: some View {
-        Chart(points, id: \.date) { p in
+    /// The live value; on/off sensors count as 1 and 0.
+    private var currentValue: Double? {
+        guard let s = session.hub.states[entityId]?.state else { return nil }
+        return Double(s) ?? (s == "on" ? 1 : s == "off" ? 0 : nil)
+    }
+
+    private var spokenSummary: String {
+        guard let now = series.points.last?.value else { return "No data" }
+        return "Low \(format(series.low)), high \(format(series.high)), now \(format(now))"
+    }
+
+    private func load() async {
+        series = SparkSeries((try? await session.hub.history(entityId, hours: 24)) ?? [])
+        if Self.animated.contains(entityId) || reduceMotion || LaunchOptions.uiTest {
+            drawn = 1
+        } else {
+            Self.animated.insert(entityId)
+            withAnimation(Motion.sparkline) { drawn = 1 }
+        }
+    }
+}
+
+/// A day of history thinned to what 72 pt can show, with its range worked out once per load.
+struct SparkSeries: Equatable {
+    /// Above this, buckets keep their lowest and highest point (in time order), so spikes survive.
+    static let maxPoints = 160
+    private(set) var points: [HistoryPoint] = []
+    private(set) var low: Double = 0
+    private(set) var high: Double = 1
+
+    init(_ raw: [HistoryPoint] = []) {
+        points = Self.thin(raw)
+        low = points.map(\.value).min() ?? 0
+        high = points.map(\.value).max() ?? 1
+    }
+
+    static func thin(_ raw: [HistoryPoint]) -> [HistoryPoint] {
+        guard raw.count > maxPoints else { return raw }
+        let buckets = maxPoints / 2
+        var out: [HistoryPoint] = []
+        out.reserveCapacity(maxPoints)
+        for b in 0..<buckets {
+            let slice = raw[(b * raw.count / buckets)..<((b + 1) * raw.count / buckets)]
+            guard let lo = slice.min(by: { $0.value < $1.value }), let hi = slice.max(by: { $0.value < $1.value }) else { continue }
+            if lo.date == hi.date { out.append(lo) } else { out += lo.date < hi.date ? [lo, hi] : [hi, lo] }
+        }
+        return out
+    }
+}
+
+/// The chart itself. Skipped by SwiftUI unless its data changes (`.equatable()`).
+private struct SparkChart: View, @MainActor Equatable {
+    let series: SparkSeries
+    let color: Color
+    let drawn: CGFloat
+    let scrub: HistoryPoint?
+    let onScrub: (HistoryPoint?) -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.series == b.series && a.color == b.color && a.drawn == b.drawn && a.scrub == b.scrub
+    }
+
+    var body: some View {
+        let lowBound = series.low - 0.5, highBound = series.high + 0.5
+        PerfProbe.count("sparkline.chart")
+        return Chart(series.points, id: \.date) { p in
             AreaMark(x: .value("Time", p.date), yStart: .value("Low", lowBound), yEnd: .value("Value", p.value))
                 .foregroundStyle(LinearGradient(colors: [color.opacity(0.18), color.opacity(0)], startPoint: .top, endPoint: .bottom))
                 .interpolationMethod(.catmullRom)
@@ -409,34 +475,10 @@ struct Sparkline: View {
                     LongPressGesture(minimumDuration: 0.25).sequenced(before: DragGesture(minimumDistance: 0))
                         .onChanged { v in
                             guard case .second(true, let drag?) = v, let date: Date = proxy.value(atX: drag.location.x) else { return }
-                            scrub = points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+                            onScrub(series.points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) })
                         }
-                        .onEnded { _ in scrub = nil }
+                        .onEnded { _ in onScrub(nil) }
                 )
-        }
-    }
-
-    /// The live value; on/off sensors count as 1 and 0.
-    private var currentValue: Double? {
-        guard let s = session.hub.states[entityId]?.state else { return nil }
-        return Double(s) ?? (s == "on" ? 1 : s == "off" ? 0 : nil)
-    }
-
-    private var lowBound: Double { (points.map(\.value).min() ?? 0) - 0.5 }
-    private var highBound: Double { (points.map(\.value).max() ?? 1) + 0.5 }
-
-    private var spokenSummary: String {
-        guard let lo = points.map(\.value).min(), let hi = points.map(\.value).max(), let now = points.last?.value else { return "No data" }
-        return "Low \(format(lo)), high \(format(hi)), now \(format(now))"
-    }
-
-    private func load() async {
-        points = (try? await session.hub.history(entityId, hours: 24)) ?? []
-        if Self.animated.contains(entityId) || reduceMotion || LaunchOptions.uiTest {
-            drawn = 1
-        } else {
-            Self.animated.insert(entityId)
-            withAnimation(Motion.sparkline) { drawn = 1 }
         }
     }
 }

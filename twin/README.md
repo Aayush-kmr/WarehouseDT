@@ -11,9 +11,12 @@ npm run check:contracts  # validate contracts/*.json
 npm run check:webkit     # read every scene texture back through WebKit's WebGL (speckle check) + shots/webkit/
 npm run model            # rebuild public/models/warehouse.glb with Blender (about 1.5 min)
 npm run test             # bridge 1.3 tests: anchors, framing, gestures, eggs, previews -> shots/tests.json
-npm run shots            # the Round 2 and 3 shots at 1206x2622 + shots/stats.json (party budget too)
+npm run shots            # the Round 2 and 3 shots at 1206x2622 + shots/stats.json (party budget too); TIER=phone for shots/phone/
+npm run perf             # headless frame cost per tier on an iPhone 15 Pro sized view + render on demand -> shots/perf.json
+npm run compare          # before (git HEAD, full tier) | after (phone tier) side by side -> shots/compare/
+npm run car-lods         # rebuild cars/lod/*.glb (phone tier cars, about 60k triangles each)
 npm run record [-- clip] # WebM clips into shots/motion/
-npm run verify           # typecheck, build, contracts, tests, WebKit textures, shots; fails on any budget breach
+npm run verify           # typecheck, build, contracts, tests, WebKit textures, shots (both tiers), perf; fails on any budget breach
 ```
 
 - **Model:** `model/build_warehouse.py` rebuilds the scene from `contracts/layout.json` and `devices.json` (Blender 5.x), bakes AO and a soft base light, and calls `model/compress.mjs` (meshopt + KTX2). It also adds the cozy props (cushions, throw, pouf, plants, string lights, lamp, books, print) with three vertex-colored materials. Node and material conventions are in the script header.
@@ -25,4 +28,5 @@ npm run verify           # typecheck, build, contracts, tests, WebKit textures, 
 - **App link:** all communication goes through `src/bridge.ts` (`contracts/bridge-protocol.md`, v1.3). `shown` is sent after the first presented frame with the warehouse and all cars. In the browser, tapping a device toggles it; in the app, a tap opens the native control card.
 - **Debug:** `window.__twin.debug` (stats, frameFit, cameraState, anchors, setState, camera, tabCamera, select, viewport, tab, touch, tilt, egg, sent, step, settle, and more). The mock panel has rows for the sheet drag, each preview, tilt, shake and every egg. All animations run on one clock, so shots and clips are deterministic. Add `?shots` to the URL to hide the panel and labels and start with time paused.
 - **Textures:** made in code (`computedTexture`, `softRectTexture` in `src/scene/fx.ts`), never on a 2D canvas with transparency. WebKit dithers canvas gradients per channel, and the un-premultiply on upload turns that into colored speckles; `check:webkit` fails if one comes back.
+- **Performance:** frames are drawn on demand. Every Fade, ColorFade and Spring wakes the clock for its own duration (`clock.wake`); camera motion, eggs, the garage, blinks, a CO alert and the heat shimmer keep it awake; then a 0.25 s tail and nothing until the next change, and nothing at all while the page is hidden. Decor loops (status LEDs, the camera scan, TV and strip patterns, haze drift, the Moods drift) run on `clock.ambient`, which stands still while asleep, so they hold their pose instead of keeping the GPU busy. Tilt within 0.006 rad of the eased value is ignored. `src/quality.ts` picks a tier: `full` on desktop browsers, `phone` on iOS, other WebKit and mobile GPUs (dynamic resolution 0.85 to 1.5x from 1.25x, 4x MSAA, threshold bloom at half resolution merged with the look and AgX into one pass, no shadow maps, no floor reflection, only the fixture spots as real lights, cars from `cars/lod/`). URL overrides: `tier`, `shadows`, `reflection`, `lod`, `bloom`, `aa`, `lights`, `dpr`. `?perf=1` shows an on-screen readout (add `&auto=1` for a scripted idle, orbit, sheet, party run); on the dev server its samples land in `shots/device/safari-perf.jsonl`.
 - **Headless renders** use Playwright's Chromium (`TWIN_BROWSER=webkit` switches the shared launcher to WebKit). Clips are encoded in the page with WebCodecs, so no ffmpeg is needed.
