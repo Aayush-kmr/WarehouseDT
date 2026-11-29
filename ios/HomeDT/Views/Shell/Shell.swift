@@ -205,13 +205,17 @@ struct FloatingButtons: View {
     var body: some View {
         GlassEffectContainer(spacing: 16) {
             VStack(spacing: 8) {
-                // Only while the camera is off the tab's default framing (9.3), fading 0.2 s.
-                IconButton(symbol: "location.fill", label: "Recenter view", variant: .clear) { model.recenter() }
-                    .accessibilityIdentifier("recenter")
-                    .opacity(model.bridge.cameraMoved ? 1 : 0)
-                    .allowsHitTesting(model.bridge.cameraMoved)
-                    .accessibilityHidden(!model.bridge.cameraMoved)
-                    .animation(.easeInOut(duration: 0.2), value: model.bridge.cameraMoved)
+                // Only while the camera is off the tab's default framing (9.3), fading 0.2 s. Glass in a container
+                // ignores opacity, so the button is inserted and removed; its slot stays so 2D/3D doesn't jump.
+                ZStack {
+                    if model.bridge.cameraMoved {
+                        IconButton(symbol: "location.fill", label: "Recenter view", variant: .clear) { model.recenter() }
+                            .accessibilityIdentifier("recenter")
+                            .transition(.opacity)
+                    }
+                }
+                .frame(width: 44, height: 44)
+                .animation(.easeInOut(duration: 0.2), value: model.bridge.cameraMoved)
                 IconButton(symbol: model.is2D ? "view.3d" : "view.2d", label: model.is2D ? "Switch to 3D" : "Switch to 2D", variant: .clear) {
                     model.toggle2D()
                 }

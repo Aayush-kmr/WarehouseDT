@@ -3,12 +3,30 @@ import XCTest
 /// Launch and navigation helpers shared by the screenshot, accessibility and motion tests.
 @MainActor
 enum App {
-    /// Launches in demo mode with a frozen timeline (`-uitest`).
-    static func launch(_ extra: [String] = [], demo: Bool = true) -> XCUIApplication {
+    /// Launches in demo mode with a frozen timeline (`-uitest`). The Round 2 tests were written for a sheet that
+    /// starts at half, so they get `-detent half`; `appDefault` launches the way the app does (peek, design.md 9.1).
+    static func launch(_ extra: [String] = [], demo: Bool = true, appDefault: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = (demo ? ["-demo"] : []) + ["-uitest"] + extra
+        let detent = appDefault || extra.contains("-detent") ? [] : ["-detent", "half"]
+        app.launchArguments = (demo ? ["-demo"] : []) + ["-uitest"] + detent + extra
         app.launch()
         return app
+    }
+
+    /// A point in screen points (the band above the sheet is y 62 to the sheet top).
+    static func point(_ app: XCUIApplication, _ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
+    }
+
+    /// One-finger drag on the model, released with `velocity` so the twin's momentum shows.
+    static func pan(_ app: XCUIApplication, from a: CGPoint, to b: CGPoint, velocity: XCUIGestureVelocity = .default) {
+        point(app, a.x, a.y).press(forDuration: 0.05, thenDragTo: point(app, b.x, b.y), withVelocity: velocity, thenHoldForDuration: 0)
+    }
+
+    /// The Recenter button exists for VoiceOver and taps only while the twin says the camera moved.
+    static func recenterShown(_ app: XCUIApplication) -> Bool {
+        let b = app.buttons["recenter"]
+        return b.exists && b.isHittable
     }
 
     /// Waits for the twin's `ready`, then for the native loading state to fade, then lets frames render.
