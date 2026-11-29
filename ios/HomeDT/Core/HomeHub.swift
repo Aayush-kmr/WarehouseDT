@@ -11,6 +11,8 @@ enum HubEvent: Sendable {
     case changed(HAEntityState)
     case removed(String)
     case reset([HAEntityState])
+    /// A hub event the app subscribed to (for example `homedt_garage_refused`), with its data.
+    case fired(String, JSONValue)
 }
 
 /// One point of a numeric history series.
@@ -27,6 +29,8 @@ protocol HomeHub: AnyObject, Observable, Sendable {
     var states: [String: HAEntityState] { get }
     /// Round trip of the last websocket ping, in milliseconds.
     var latencyMs: Int? { get }
+    /// The signed-in user's Home Assistant ID, once known.
+    var userId: String? { get }
     func start()
     func stop()
     /// Reconnect now instead of waiting for the next backoff step.

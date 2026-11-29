@@ -116,9 +116,8 @@ enum HAAuth {
         )
     }
 
-    private static func postJSON(_ url: URL, _ body: [String: Any]) async throws -> [String: Any] {
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
+    static func postJSON(_ url: URL, _ body: [String: Any]) async throws -> [String: Any] {
+        var req = HubAccess.shared.request(url, method: "POST")
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
         return try await send(req)
@@ -130,8 +129,7 @@ enum HAAuth {
         let body = fields
             .map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")" }
             .joined(separator: "&")
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
+        var req = HubAccess.shared.request(url, method: "POST")
         req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         req.httpBody = Data(body.utf8)
         return try await send(req)

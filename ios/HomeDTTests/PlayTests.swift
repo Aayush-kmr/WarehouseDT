@@ -11,12 +11,15 @@ import UIKit
 final class SpyHub: HomeHub {
     let inner: DemoHub
     private(set) var calls: [String] = []
+    /// The data of each call, in the same order.
+    private(set) var payloads: [[String: JSONValue]] = []
 
     init(devices: [Device]) { inner = DemoHub(devices: devices, timeline: false) }
 
     var status: HubStatus { inner.status }
     var states: [String: HAEntityState] { inner.states }
     var latencyMs: Int? { inner.latencyMs }
+    var userId: String? { inner.userId }
     func start() { inner.start() }
     func stop() { inner.stop() }
     func retry() {}
@@ -24,6 +27,7 @@ final class SpyHub: HomeHub {
     func removeListener(_ id: UUID) { inner.removeListener(id) }
     func callService(_ domain: String, _ service: String, entityId: String, data: [String: JSONValue]) async throws {
         calls.append("\(domain).\(service) \(entityId)")
+        payloads.append(data)
         try await inner.callService(domain, service, entityId: entityId, data: data)
     }
     func history(_ entityId: String, hours: Int) async throws -> [HistoryPoint] { [] }

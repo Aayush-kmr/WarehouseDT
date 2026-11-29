@@ -2,8 +2,38 @@ import SwiftUI
 
 @main
 struct HomeDTApp: App {
-    @State private var session = Session()
-    @State private var model = AppModel()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var session: Session
+    @State private var model: AppModel
+
+    init() {
+        let session = Session()
+        let model = AppModel()
+        // Bound here too, not only when the UI appears: a region event can launch the app in the background.
+        model.bind(session)
+        PushCenter.shared.attach(
+            token: { token in Task { await session.pushTokenChanged(token) } },
+            action: { action, id in await Self.run(action, actionId: id, session: session, model: model) }
+        )
+        _session = State(initialValue: session)
+        _model = State(initialValue: model)
+    }
+
+    /// Close or Keep open from a notification, without opening the app (design.md 10.3).
+    private static func run(_ action: GarageNotificationAction, actionId: String, session: Session, model: AppModel) async {
+        guard let garage = session.devices.first(where: { $0.kind == "garage_door" }) else { return }
+        let entity = session.entityId(for: garage)
+        let ok = await session.mobileApp.run(action, actionId: actionId, garageEntity: entity)
+        if !ok, session.hub.status == .connected {
+            // No webhook yet: the websocket, if it's up.
+            if action == .close {
+                try? await session.hub.callService("cover", "close_cover", entityId: entity)
+            } else {
+                try? await session.hub.callService("script", "turn_on", entityId: GarageScripts.keepOpen)
+            }
+        }
+        if action == .keepOpen { model.garage.keptOpen() }
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -37,6 +67,7 @@ struct AppRoot: View {
                 MainShell()
                     .transition(.opacity)
                     .task { await applyLaunchOptions() }
+                    .task(id: session.isSignedIn) { await askPermissions() }
                     .onAppear { model.bridge.sendLaunchCamera() }
             }
         }
@@ -51,11 +82,26 @@ struct AppRoot: View {
         .onChange(of: session.hubGeneration) { model.bind(session) }
         .onChange(of: session.hub.status) { _, s in model.hubStatusChanged(s) }
         .onChange(of: session.isSignedIn) { _, signedIn in
-            if !signedIn { withAnimation(Motion.crossfade) { showLogin = true } }
+            if !signedIn {
+                model.garage.stopMonitoring()
+                withAnimation(Motion.crossfade) { showLogin = true }
+            }
         }
         .onChange(of: reduceMotion) { _, r in model.bridge.sendPrefs(reduceMotion: r) }
         // Tilt runs only while the app is active (bridge 1.3).
-        .onChange(of: scenePhase, initial: true) { _, phase in model.bridge.setAppActive(phase == .active) }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            model.bridge.setAppActive(phase == .active)
+            // The warm fix runs only in the foreground (10.6).
+            model.garage.setActive(phase == .active)
+        }
+    }
+
+    /// After sign-in (10.3): notifications and Apple push, then Always location for the warehouse region.
+    /// Demo mode and UI test runs never ask.
+    private func askPermissions() async {
+        guard session.isSignedIn, !session.isDemo, !LaunchOptions.uiTest else { return }
+        await PushCenter.shared.requestPermission()
+        model.garage.requestLocationPermission()
     }
 
     /// Debug launch options that open a screen directly, for screenshots.

@@ -20,6 +20,8 @@ final class Session {
     static let devHubURL = "http://localhost:8123"
 
     @ObservationIgnored private let client = HAClient()
+    /// This phone's own Home Assistant registration (mobile_app): tracker, notify service, webhook.
+    @ObservationIgnored let mobileApp: MobileAppRegistrar
     @ObservationIgnored private let store: SecureStore
     @ObservationIgnored private let account: AccountStore
     @ObservationIgnored private let demoAuth: Bool
@@ -31,12 +33,14 @@ final class Session {
 
     /// `hub` runs the session on that hub as if in demo mode (tests).
     init(store: SecureStore = KeychainStore(), demoAuth: Bool = LaunchOptions.demoAuth, fresh: Bool = LaunchOptions.uiTest,
-         hub injected: (any HomeHub)? = nil) {
+         hub injected: (any HomeHub)? = nil, transport: HubTransport = URLSessionTransport()) {
         self.store = store
         self.demoAuth = demoAuth
         let prefix = demoAuth ? "demo." : ""
         tokensKey = prefix + "ha.tokens"
         account = AccountStore(store: store, prefix: prefix)
+        mobileApp = MobileAppRegistrar(store: store, transport: transport)
+        if !fresh, !demoAuth, injected == nil { HubAccess.shared.load(from: store) }
         let devices = Contracts.loadDevices(includeSaved: !fresh)
         self.devices = devices
         useDevHub = !fresh && UserDefaults.standard.bool(forKey: Self.devHubKey)
@@ -62,6 +66,7 @@ final class Session {
             Task { await self?.signOut(keepUsername: true) }
         }
         if isSignedIn { startHub() }
+        if tokens != nil, !isDemo { Task { await registerDevice() } }
     }
 
     var isSignedIn: Bool { isDemo || tokens != nil }
@@ -141,6 +146,7 @@ final class Session {
     func signOut(keepUsername: Bool = false) async {
         if !keepUsername { forgetUsername() }
         if isDemo { setDemoMode(false); tokens = nil; return }
+        await mobileApp.unregister { [client] deviceId in await client.removeMobileAppEntry(deviceId: deviceId) }
         client.stop()
         if let tokens, !keepUsername { await HAAuth.revoke(tokens) }
         store.delete(tokensKey)
@@ -158,6 +164,37 @@ final class Session {
             save(t)
         }
         return t
+    }
+
+    // MARK: - Phone registration, push, Access (design.md 10.3, 10.1 layer 4)
+
+    /// Registers this phone with the hub, or brings its registration up to date (push token, relay address).
+    func registerDevice() async {
+        guard !isDemo, tokens != nil, let t = try? await validTokens() else { return }
+        await mobileApp.register(t)
+    }
+
+    /// APNs gave a new token (or none): Home Assistant gets it.
+    func pushTokenChanged(_ token: String?) async {
+        guard !isDemo, tokens != nil else { return }
+        await mobileApp.setPushToken(token, tokens: try? await validTokens())
+    }
+
+    /// The Cloudflare Access token in effect (Settings > Hub, advanced).
+    var access: AccessCredentials { HubAccess.shared.credentials }
+
+    /// Saves the Access token to the Keychain and reconnects with it. Empty removes it.
+    func saveAccess(_ creds: AccessCredentials) {
+        HubAccess.shared.save(creds, to: store)
+        if !isDemo, tokens != nil {
+            client.stop()
+            client.start()
+        }
+    }
+
+    func setPushURL(_ url: String) async {
+        mobileApp.pushURL = url
+        await registerDevice()
     }
 
     // MARK: - Devices
@@ -190,6 +227,7 @@ final class Session {
         save(t)
         client.stop()
         client.start()
+        Task { await registerDevice() }
     }
 
     private func forgetUsername() {

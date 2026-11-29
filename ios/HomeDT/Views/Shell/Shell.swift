@@ -16,6 +16,9 @@ struct MainShell: View {
             }
         }
         .tabViewBottomAccessory { GarageAccessory() }
+        .sheet(isPresented: Binding(get: { model.garage.showRemoteSheet }, set: { model.garage.showRemoteSheet = $0 })) {
+            RemoteOpenSheet()
+        }
         .tabBarMinimizeBehavior(.never)
         // Shake for party (design.md 9.6): anywhere in the main UI, never on the sign-in screen.
         .onReceive(NotificationCenter.default.publisher(for: .deviceShaken)) { _ in model.bridge.sendShake() }

@@ -40,6 +40,9 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSFaceIDUsageDescription: Confirm it's you before opening the garage.
         NSLocalNetworkUsageDescription: Connect to the Home Assistant hub on your network.
+        NSLocationWhenInUseUsageDescription: The garage opens only when you're at the warehouse.
+        NSLocationAlwaysAndWhenInUseUsageDescription: So the garage alerts know if someone is there.
+        UIBackgroundModes: [location, remote-notification]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:

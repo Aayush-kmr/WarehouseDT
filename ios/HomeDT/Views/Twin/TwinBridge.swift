@@ -127,7 +127,7 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         case .changed(let s):
             guard watched.contains(s.entityId) else { return }
             sendEncodable(StateMessage(state: s))
-        case .removed:
+        case .removed, .fired:
             break
         case .reset:
             sendInit()

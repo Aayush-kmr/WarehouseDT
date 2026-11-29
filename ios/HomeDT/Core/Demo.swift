@@ -31,6 +31,17 @@ enum DemoScenario: String, CaseIterable, Sendable {
     case coRise = "co_rise"
     /// The hub drops, the app shows offline, then reconnects (recording).
     case offlineReconnect = "offline_reconnect"
+    /// Garage safety (design.md 10): the simulated phone is inside the zone (the default) or 2.4 km away.
+    case garageNear = "garage_near"
+    case garageAway = "garage_away"
+    /// Inside the zone, but the hub refuses (its tracker check fails).
+    case garageRefused = "garage_refused"
+    /// Away, for the remote open flow.
+    case garageRemote = "garage_remote"
+    /// Location permission off.
+    case garageNoPermission = "garage_no_permission"
+    /// No fix arrives.
+    case garageChecking = "garage_checking"
 }
 
 /// A stand-in for Home Assistant's login flow in Debug builds (`-demoAuth`), so the real sign-in screens

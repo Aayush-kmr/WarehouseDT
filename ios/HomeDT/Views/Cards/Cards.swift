@@ -350,22 +350,64 @@ struct GarageCard: View {
             }
             Group {
                 if info.state == "closed" {
-                    SlideToOpen(width: 346, height: 64, knob: 56, labelStyle: .headline, confirming: garage.confirming, resets: garage.resets,
-                                onProgress: { model.garageSlideMoved(progress: $0) },
-                                onCancel: { model.garageSlideCancelled() }) {
-                        Task { await garage.open(session) }
-                    }
-                    .shake(garage.failures, cornerRadius: 32)
+                    closedControl(garage)
                 } else {
-                    WideButton(title: "Close door", symbol: "door.garage.closed") { Task { await garage.close(session) } }
-                        .disabled(info.state == "closing")
-                        .opacity(info.state == "closing" ? 0.5 : 1)
+                    VStack(spacing: 12) {
+                        if let end = garage.autoCloseAt, info.state == "open" || info.state == "opening" {
+                            HStack(spacing: 14) {
+                                CountdownRing(end: end, lineWidth: 4).frame(width: 44, height: 44)
+                                CountdownText(end: end).ds(.valueSmall).foregroundStyle(DS.Colors.warn)
+                                Spacer()
+                            }
+                            .accessibilityElement(children: .combine)
+                            WideButton(title: "Keep open", symbol: "hand.raised.fill") { Task { await garage.keepOpen(session) } }
+                                .accessibilityIdentifier("card.keepopen")
+                        }
+                        WideButton(title: "Close door", symbol: "door.garage.closed") { Task { await garage.close(session) } }
+                            .disabled(info.state == "closing")
+                            .opacity(info.state == "closing" ? 0.5 : 1)
+                    }
                 }
+            }
+            .animation(Motion.crossfade, value: garage.proximity)
+            if garage.refused {
+                Label("The hub couldn't confirm you're at the warehouse. Try again closer to the door.", systemImage: "location.slash.fill")
+                    .ds(.footnote).foregroundStyle(DS.Colors.warn)
+                    .transition(.opacity)
             }
             Label("Opening asks for Face ID. Closing does not.", systemImage: "faceid")
                 .ds(.footnote).foregroundStyle(DS.Colors.textTertiary)
         }
         .padding(.horizontal, DS.Space.margin)
+    }
+
+    /// The closed door: the slide near the warehouse, the away state and Remote open elsewhere (10.2),
+    /// or the permission button.
+    @ViewBuilder
+    private func closedControl(_ garage: GarageController) -> some View {
+        switch garage.checking ? .near : garage.proximity {
+        case .away:
+            VStack(spacing: 12) {
+                Text("Get closer to open").ds(.headline).secondaryText()
+                    .frame(maxWidth: .infinity, minHeight: 64)
+                    .background(DS.Colors.fill2, in: Capsule())
+                    .accessibilityIdentifier("card.away")
+                Chip(title: "Remote open", symbol: "antenna.radiowaves.left.and.right") { Task { await garage.remoteOpenTapped() } }
+                    .accessibilityIdentifier("card.remote")
+            }
+            .shake(garage.failures, cornerRadius: 32)
+        case .noPermission:
+            WideButton(title: "Turn on location to open", symbol: "location.fill") { garage.fixPermission() }
+        case .near, .unknown:
+            SlideToOpen(width: 346, height: 64, knob: 56, labelStyle: .headline, confirming: garage.confirming, checking: garage.checking,
+                        resets: garage.resets,
+                        onStart: { garage.slideStarted() },
+                        onProgress: { model.garageSlideMoved(progress: $0) },
+                        onCancel: { model.garageSlideCancelled() }) {
+                Task { await garage.open(session) }
+            }
+            .shake(garage.failures, cornerRadius: 32)
+        }
     }
 }
 
