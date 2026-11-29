@@ -6,6 +6,8 @@ import Foundation
 ///                       and freeze the demo timeline so screenshots match run to run
 ///   -realhub            UI test against the signed-in real hub: test markers on, saved session kept
 ///   -scenario <name>    put DemoHub into a known state (see `DemoScenario`)
+///   -perf               sample frame rate, memory and the twin's stats to Documents/perf.jsonl (`PerfProbe`,
+///                       scripts/device-perf.sh); with it, -egg and -eggDelay work in Release too
 ///   (DEBUG only)
 ///   -demoAuth           the sign-in screen talks to a fake hub (see `DemoAuth`), so login can be screenshotted
 ///   -resetUser          forget the remembered username before starting
@@ -36,6 +38,7 @@ enum LaunchOptions {
     /// The app is hosting the unit tests: no permission prompts, no registration with the hub.
     static let unitTestHost = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     static let scenario = value(after: "-scenario").flatMap(DemoScenario.init(rawValue:))
+    static let perf = arguments.contains("-perf")
 
     #if DEBUG
     static let demoAuth = arguments.contains("-demoAuth")
@@ -71,8 +74,9 @@ enum LaunchOptions {
     static let loginStep: String? = nil
     static let reduceTransparency = false
     static let reduceMotion = false
-    static let egg: String? = nil
-    static let eggDelay = 1.5
+    // Release: only for device-perf.sh, which needs the party egg on a schedule.
+    static let egg = perf ? value(after: "-egg") : nil
+    static let eggDelay = perf ? value(after: "-eggDelay").flatMap(Double.init) ?? 1.5 : 1.5
     #endif
 
     private static func value(after flag: String) -> String? {

@@ -248,3 +248,32 @@ struct DeviceCopyTests {
         #expect(COLevel(ppm: 30) == .danger)
     }
 }
+
+// MARK: - Pins (crash on the iPhone: views removed under a finger)
+
+@MainActor
+struct PinPlacementTests {
+    let devices = Contracts.loadDevices(includeSaved: false)
+
+    @Test func clustersAreDrawnByTheirFirstMemberAndHiddenPinsAreLeftOut() {
+        let hub = DemoHub(devices: devices, timeline: false)
+        hub.start()
+        let infos = ["parking_light_left", "parking_light_right", "man_cave_light", "tv"].map { id in
+            DeviceInfo(device: devices.first { $0.id == id }!, states: hub.states)
+        }
+        let anchors: [String: PinAnchor] = [
+            "parking_light_left": PinAnchor(x: 100, y: 300, visible: true),
+            "parking_light_right": PinAnchor(x: 120, y: 300, visible: true), // 20 pt away: clusters
+            "man_cave_light": PinAnchor(x: 300, y: 300, visible: false),     // off screen
+            "tv": PinAnchor(x: 300, y: 700, visible: true),                  // under the sheet
+        ]
+        let placed = PinsLayer.place(infos, anchors: anchors, band: 80...560, selection: nil)
+        #expect(Set(placed.keys) == ["parking_light_left"])
+        #expect(placed["parking_light_left"]?.members.map(\.id) == ["parking_light_left", "parking_light_right"])
+        #expect(placed["parking_light_left"]?.x == 110)
+
+        // The selected pin never clusters: both get their own slot.
+        let selected = PinsLayer.place(infos, anchors: anchors, band: 80...560, selection: "parking_light_right")
+        #expect(Set(selected.keys) == ["parking_light_left", "parking_light_right"])
+    }
+}

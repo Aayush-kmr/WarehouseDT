@@ -20,6 +20,7 @@ Hub used for the evidence: the dev hub at `http://localhost:8123` running hub-sa
     - the two crash regressions;
     - the two garage screenshot tests.
   - The copy scan is clean. The run before this one failed only on it: the region monitor's name contained the app name. It's now `WarehouseRegion`.
+  - Rerun after the performance work (2026-11-29 22:52 UTC): RESULT PASS again. 109 passed (the 105 plus four new tests: pin placement, the twin reload, the tilt dead band, the GPS tier), 0 failed, 5 skipped (adding the two `PerfTests`, which run only from `device-perf.sh`).
 - [ ] **Timing, 1.5 s or less.**
   - Measured on the dev hub (simulator): 1704, 1873 and 1968 ms from release to the hub.
   - The app's own part is 54 to 101 ms. The rest is the simulator's scripted Face ID, which times the test script rather than a person (see Timing).
@@ -156,11 +157,157 @@ For the lead and hub-safety. Nothing here blocks the app; it already works again
    - Home Assistant lets only admins delete the mobile_app config entry. When a non-admin signs out, the app clears the push token and forgets the webhook, but the entry and its `device_tracker` stay on the hub. On the next sign-in the app registers with a new device ID.
    - Request: hub-safety removes `smarterhomes` entries whose user signed out, or they're removed by hand.
 
+## Performance on the iPhone 15 Pro (follow-up, 2026-11-29 evening)
+
+Aayush reported lag, dropped frames and a crash on his iPhone 15 Pro (iOS 27.2.1, Debug build with the Personal Team).
+
+### The crashes, from the phone's logs
+Pulled with `devicectl ... --domain-type systemCrashLogs`. There are two HomeDT reports from this afternoon. There are no jetsam or memory kills: the newest `JetsamEvent` is from 01:44, before the install, and none mentions WebContent.
+
+**Cause in one line:**
+- The abort was UIKit losing a pin's view in the middle of a touch: the pins layer removed and re-inserted pin views up to 30 times a second as the twin's anchors moved.
+- The second report was the watchdog killing the app at exit. It was a hot (thermal "Serious") Debug build whose main thread was rebuilding charts on every anchors message.
+
+The details:
+- **`HomeDT-2026-11-29-162711.ips`, SIGABRT:**
+  - `NSInvalidArgumentException: *** -[__NSArrayM insertObject:atIndex:]: object cannot be nil`, inside `-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]`. There are no app frames in the stack.
+  - A gesture recognizer's view was gone while UIKit was delaying its touch.
+  - `PinsLayer` keyed each pin by its cluster ID (`cluster.a.b`, which changes whenever membership changes) and dropped pins outside the band. So pins, and with them their tap gestures (which SwiftUI now runs on UIKit gesture recognizers), left the hierarchy many times a second while the camera moved, a finger could be on one.
+  - The stack doesn't name the view, so this is the cause the evidence fits, not a certainty. The fix removes the whole class: pins never leave the hierarchy.
+- **`HomeDT-2026-11-29-162822.ips`, SIGKILL `0x8BADF00D`:**
+  - "Failed to terminate gracefully after 5.0s", in the background, with thermal state Serious and 71% CPU.
+  - The main thread was inside `TwinBridge.anchors.setter`, then a SwiftUI flush, then `Sparkline.lowBound`, which ran a `map` over all the history points for every point of the chart (O(n²)).
+
+### How it was measured
+`scripts/device-perf.sh`, which is new:
+- It builds **Release** with the Personal Team (the team from the environment, never written to the project) and installs it on the phone.
+- `HomeDTUITests/PerfTests` drives real touches in demo mode on the Devices tab: idle 12 s, orbit 12 s, sheet drag 12 s, then the party egg.
+- The app runs with `-perf`. `PerfProbe` writes one sample a second to `Documents/perf.jsonl`, and the script copies it off the phone. Each sample has:
+  - the main thread's frame rate and hitches (a `CADisplayLink`; a hitch is a frame longer than 1.5 intervals);
+  - the twin's own frame rate (a `requestAnimationFrame` counter injected into the page) and `__twin.debug.stats()`;
+  - anchor messages, pin layouts and chart renders per second;
+  - the app's physical footprint, `os_proc_available_memory` and the thermal state.
+- Instruments ran alongside:
+  - system-wide: Core Animation FPS (with GPU utilization), Hitches, Activity Monitor (the app, WebContent and the WebKit GPU process) and Thermal State;
+  - separately with `PROFILE=1`: Time Profiler, with Instruments launching the app and the test attaching to it. The app's frames are resolved with `atos` against the build's dSYM.
+- Twin experiments: a Debug build carrying a measurement-only copy of the twin that exposes its renderer and scene. It was built in a scratch folder; `twin/` is untouched and the official bundle was rebuilt into the app afterwards. `TWIN_JS` switches passes and pixel ratio every 8 s, and the summary has one row per variant, at rest and orbiting. This stands in for Safari Web Inspector: it's the same page access, scripted, and `isInspectable` stays Debug only.
+
+**Caveats:**
+- **Thermal "Serious" for every run.** The phone was hot from the afternoon (on the cable) and didn't cool in 20 minutes, so every number is throttled. It is also the state Aayush was in when it crashed.
+- **The tools cost frames themselves.**
+  - The system-wide instruments and the UI test runner both cost the twin frames. With nothing attached, the twin reached 57 to 63 fps at rest (pixel ratio 1.5, no reflection). With the test attached it renders 28 to 35 fps.
+  - Frame rates are compared run against run under the same conditions, not as absolutes.
+  - The test's own accessibility queries also showed up on the app's main thread. `clearOfPins` now reads one snapshot instead of querying each pin.
+
+### What costs what
+Release build, demo mode, Devices tab, thermal Serious. Logs are in `ios/shots/device/`.
+
+**1. The twin's GPU load sets the frame rate.**
+- The GPU was 82 to 92% busy in every phase, at rest included (`perf-baseline.log`, Core Animation FPS).
+- The twin rendered 28 to 35 fps at rest, 23 to 28 fps orbiting, 19 to 22 fps during a sheet drag and 19 to 33 fps during the party.
+- In every run its adaptive quality stepped down within seconds: pixel ratio 2 to 1.5, reflection off. It still didn't reach 60.
+- The app's own main thread stays at 61 to 62 fps at rest. It drops only while touches are being handled (below).
+- Details are under "For the twin".
+
+**2. The app's main thread during orbit and sheet drags.**
+- Before the pin fix, it was 41% busy orbiting and 29% during sheet drags (Time Profiler, `perf-profile-fixed.log`), at 5% at rest.
+- The app's own share was the pins: `PinsLayer.slot` (6.5% orbiting, 12% in sheet drags), mostly building every pin's VoiceOver value (`DeviceInfo.spokenState`, which calls `rowState`, `minutesSinceChange` and `updatedLine`: 5 to 10% each). That happened on every anchors message (up to 18 a second) and every frame of a sheet drag (30 pin layouts a second).
+- The rest is SwiftUI and UIKit handling the drag, plus WebKit.
+- Hitches on the main thread: 6 to 10 a second while orbiting and 13 to 16 a second in sheet drags, against about 1 at rest.
+
+**3. Memory isn't the problem.**
+- The app is 41 to 45 MB.
+- WebContent is 283 to 315 MB (366 MB in the Debug experiment build), and the WebKit GPU process is 117 to 126 MB (175 MB in Debug).
+- Headroom before the app's jetsam limit never went below 3.3 GB. No jetsam events.
+
+**4. Things the phone does that the simulator doesn't.**
+- **Tilt:** Core Motion sent 30 samples a second to the twin while the page was visible, each one a `evaluateJavaScript` call that moves the camera, even with the phone lying still.
+- **GPS:** best accuracy with a 10 m filter the whole time the app is open, wherever the phone is.
+
+**5. A stall seen once in 9 runs.** During a party that overlapped a sheet drag, the main thread stalled for 2.7 s and the twin's frame counter dropped to 0 for good. The page still answered JavaScript, and nothing was written to the crash folder. Two reruns with the probe watching `isContextLost()` and `visibilityState` didn't reproduce it: the context was never lost and the page was always visible. The cause is unconfirmed (see "For the twin").
+
+### Fixed on the app side
+- **Pins stay mounted (the crash).**
+  - Every pin of the tab keeps its device ID for good. Off-screen, under-the-sheet and clustered pins are hidden (opacity 0, no hit testing, hidden from VoiceOver), not removed. A cluster is drawn by its first member's slot.
+  - Each pin's face (glyph, tap, VoiceOver strings) is its own `Equatable` view keyed on the device's entities, the cluster's members and the selection. A camera move or sheet drag now only changes position, opacity and hit testing.
+  - Test: `PinPlacementTests` (placement, clustering, the selected pin, hidden pins).
+- **`Sparkline`.**
+  - The history is thinned to at most 160 points: each bucket keeps its low and high, so spikes survive.
+  - The range is worked out once per load, not per point.
+  - The chart is an `Equatable` subview, so a hub state change re-renders only the live value next to it.
+- **Tilt dead band.** Changes smaller than 0.008 rad aren't sent. That's about 0.14 pt of parallax at the twin's 6 pt per 0.35 rad. A phone held still sends nothing instead of 30 calls a second. Test: `tiltHeldStillSendsNothing`.
+- **GPS relaxes far from the warehouse.** More than 2 km past the zone's edge, the app uses 100 m accuracy with a 100 m filter. Near the zone, or before the zone is known, it stays at best accuracy with a 10 m filter (10.6). The slide only exists near the zone, so the near-only rules don't change. Test: `gpsRelaxesOnlyFarFromTheWarehouse`.
+- **The twin reloads if its web process dies.** `webViewWebContentProcessDidTerminate` now reloads the page, and `ready` replays the rest. Before, iOS ending WebContent, most often while the app is in the background, left the model blank until the app was killed. Test: `aDeadWebContentProcessReloadsTheTwin`.
+- **The tooling:** `PerfProbe` and `-perf`, `PerfTests`, and `device-perf.sh` with `NO_TRACE`, `PROFILE` and `TWIN_JS` (README).
+
+### Before and after
+These are probe-only runs (no Instruments), Release, the same test. Each cell is main-thread fps / main-thread hitches a second / twin fps.
+
+| Phase | Before (`perf-baseline-clean`) | Fixes without the pin face split (`perf-fixed-clean`) | All fixes (`perf-pinface-clean`) |
+| --- | --- | --- | --- |
+| Idle | 61.6 / 0.9 / 35.4 | 62.4 / 1.0 / 32.3 | 61.5 / 1.1 / 31.5 |
+| Orbit | 43.9 / 10.5 / 25.2 | 51.6 / 5.8 / 25.4 | 51.2 / 7.0 / 26.4 |
+| Sheet drag | 58.2 / 16.6 / 22.2 | 57.0 / 14.5 / 20.6 | 58.0 / 15.7 / 24.0 |
+| Party | 61.9 / 0.6 / 19.4 | 61.4 / 0.1 / 33.0 | 61.9 / 0.6 / 36.2 |
+
+- The "before" run used the old test helper, which queried each pin one by one. Part of its lower orbit number is that test load, not the app.
+- The Time Profiler runs share the same test helper, so they compare cleanly (`perf-profile-fixed` against `perf-profile-pinface`).
+  - **Orbit:** the main thread went from 41% busy to 35%. The pins and their spoken-state strings went from 6.5% (`PinsLayer.slot`) plus about 5% each (`rowState`, `minutesSinceChange`, `updatedLine`) to under 1% in total.
+  - **Sheet drags:** the main thread went from 29% busy to 25%, and the pins from 12% to 1.3%. Of what's left, 12% is SwiftUI moving the mounted pins on each drag frame after `sheetTop` changes.
+- Writing `sheetTop` and `screenHeight` is now skipped when the value hasn't changed. This came after the last device run, so it's covered by the unit tests, not measured on the phone.
+
+**What this means:**
+- The app-side work is now small, and the crash path is gone. Memory and the jetsam headroom are fine.
+- The dropped frames that remain don't come from the app's main thread. It's 25 to 35% busy and still hitches 7 to 16 times a second in exactly the phases where the twin keeps the GPU at 80 to 92%.
+- The lag Aayush sees is mostly the twin's GPU load plus the phone being hot. The twin numbers are below.
+
+### For the twin
+For the 3D session. All numbers are from the iPhone 15 Pro: `devicePixelRatio` 3, so the canvas is 786x1704 at the twin's cap of 2, thermal Serious. Variant rows come from `perf-twin-variants.log`, with the adaptive step turned off so each variant holds. The ones marked GPU % come from the same experiment run with system-wide Instruments on.
+
+1. **It renders every frame, even when nothing moves.**
+   - `loop()` renders the full chain on every `requestAnimationFrame`. At rest, with no touch, no tilt and no animation, the GPU is still 87 to 92% busy, and the twin gets 28 to 35 fps out of it.
+   - This is the main source of the heat and battery drain, and it starves the app's own Liquid Glass compositing.
+   - Suggestion: render on demand, only when the camera, a device state, an effect or the clock-driven animations (pulses, haze, mood drift) need a new frame. Where an effect needs time, a 30 fps cap is enough. Stop entirely when the page is hidden, or when the viewport band is fully covered.
+2. **The cars are 94% of the scene's geometry.**
+   - `car_1` to `car_4` are 163,911, 163,916, 164,364 and 167,071 triangles: 659k of 705k. The whole warehouse is 33k.
+   - Each frame draws 870k to 950k triangles in 171 to 186 draw calls.
+   - At 1.5 with no reflection, bloom or shadows ("lean"), it still only reaches 35 to 46 fps.
+   - Suggestion: decimate each car to about 15k to 25k triangles. At the default framing they're small on screen. Or add an LOD for anything but a close-up.
+3. **Pixel ratio is the biggest single switch.** Twin fps (frame ms):
+
+   | Pixel ratio | At rest | Orbiting | GPU % orbiting |
+   | --- | --- | --- | --- |
+   | 2 (cap) | 21.8 (48 ms) | 18.7 to 22 (44 to 59 ms) | 86 |
+   | 1.5 | 35.2 (30 ms) | 27.2 (39 ms) | 79 |
+   | 1 | 53.7 (20 ms) | 33.6 (29 ms) | 54 |
+
+   Suggestion: start at 1.5 on phones, not 2. Then adaptive quality has nothing to step down at launch (today it always does, within about 2 s).
+4. **Each pass on its own**, at pixel ratio 2, twin fps (frame ms):
+
+   | Variant | At rest | Orbiting |
+   | --- | --- | --- |
+   | Full | 21.8 (48) | 18.7 to 22 (44 to 59) |
+   | No reflection | 27.8 (37) | 21.8 (50) |
+   | No bloom | 32.6 (31) | 23.8 (42) |
+   | No shadows | 29 (37) | 24 |
+   | Lean (1.5, none of the three) | 46.2 (23) | 35.2 (30) |
+
+   - **Bloom** is the most expensive post pass. The selective bloom renders the scene again, and draw calls drop from 183 to 148 without it.
+   - **Shadows:** two 1024 spot shadow maps are re-rendered every frame, because `shadowMap.needsUpdate = true` is set in every `render()`. The lights and almost every caster are static, so they could update only when a caster or light moves.
+   - **The floor reflection** costs 12 draw calls and a 393x852 target. It's the cheapest of the three, and adaptive quality already turns it off.
+   - The orbiting "no shadows" frame time includes a one-off shader recompile from switching shadows mid-run, so only its fps counts.
+5. **Shader programs:** 95 to 158, depending on the variant. Switching shadows recompiles all of them and stalls 2 s or more. A first-frame warm-up or fewer material variants would help, and the same applies to the diorama's tilt-shift pass.
+6. **Post chain:** a half-float composer, SMAA and AgX on top of bloom, the look pass and the tilt-shift pass. The tilt-shift pass already turns itself off. Merge passes where possible, and consider no SMAA at pixel ratio 1.5 or more.
+7. **Anchors while the camera moves:** up to 18 messages a second here, capped by the twin's frame rate, and up to 30 by design. The app now handles them cheaply, so this is fine as it is. Keep the 0.5 pt threshold.
+8. **Losing the GPU:** once (see above), the page kept answering but stopped producing frames. Handle `webglcontextlost` and `webglcontextrestored` on the canvas: rebuild and re-render on restore, and ideally post a `log` message so the app can see it. The app now reloads the page if the web process dies, but it can't see a lost context.
+9. **Memory:** 283 to 366 MB in WebContent plus 117 to 175 MB in the GPU process. That's fine today, and it will drop with the car decimation.
+
 ## Blockers (need Aayush)
 1. **Installed with a Personal Team (done 2026-11-29 20:44 UTC); still needed on the phone:**
    - What was done:
      - Built Debug for the iPhone 15 Pro with `DEVELOPMENT_TEAM=<your Personal Team ID>`, passed on the command line only. `project.yml` still has a blank team.
      - Signed "Apple Development" with "iOS Team Provisioning Profile: com.aayushkumar.homedt", installed with `devicectl`, and launched. It is running on the phone.
+     - Since the performance work, the phone has the Release build from `device-perf.sh` (with all the fixes up to the pin face split). Rebuild with the command below for the last one.
      - The entitlements are `application-identifier`, `team-identifier` and `get-task-allow`, with no `aps-environment`. So this build registers with the hub without a push token, and its profile expires after 7 days.
    - Still needed:
      - Sign in on the phone to the dev hub at `http://<the Mac's LAN address>:8123` (`NSAllowsLocalNetworking` allows plain HTTP on the local network; allow Local Network when asked). Two-factor needs Aayush.

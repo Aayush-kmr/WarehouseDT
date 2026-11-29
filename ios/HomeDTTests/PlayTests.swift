@@ -229,6 +229,36 @@ struct TwinMessageTests {
         #expect(!motion.running)
     }
 
+    @Test func tiltHeldStillSendsNothing() {
+        let motion = FakeMotion()
+        let bridge = TwinBridge(motion: motion)
+        let outbox = Outbox(bridge)
+        var clock: TimeInterval = 100
+        bridge.tilt.now = { clock }
+        bridge.handle(["type": "want", "tilt": true])
+
+        motion.emit(0.2, 0.1)
+        for i in 1...30 { // a second of sensor noise under the dead band
+            clock += 0.034
+            motion.emit(0.2 + (i.isMultiple(of: 2) ? 0.003 : -0.003), 0.1 + 0.002)
+        }
+        #expect(outbox.of("tilt").count == 1)
+        clock += 0.034
+        motion.emit(0.215, 0.1) // a real tilt goes through
+        #expect(outbox.of("tilt").count == 2)
+    }
+
+    @Test func aDeadWebContentProcessReloadsTheTwin() {
+        let bridge = TwinBridge(motion: FakeMotion())
+        bridge.handle(["type": "ready"])
+        bridge.handle(["type": "anchors", "anchors": ["light.a": [10, 20, true]]])
+        #expect(bridge.isReady && !bridge.anchors.isEmpty)
+        bridge.webContentDied()
+        #expect(!bridge.isReady)
+        #expect(bridge.anchors.isEmpty)
+        #expect(bridge.reloads == 1)
+    }
+
     @Test func cameraMovedAndEggsUpdateTheApp() {
         let bridge = TwinBridge(motion: FakeMotion())
         #expect(!bridge.cameraMoved)

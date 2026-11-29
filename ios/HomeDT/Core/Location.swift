@@ -108,6 +108,8 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
 
     private let manager = CLLocationManager()
     private var monitored: WarehouseZone?
+    /// The zone the garage knows, with or without Always (the accuracy tier needs it).
+    private var zone: WarehouseZone?
     #if targetEnvironment(simulator)
     private var regionsFromFix = false
     #endif
@@ -150,7 +152,24 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
         manager.startUpdatingLocation()
     }
 
+    /// GPS accuracy for the warm fix (10.6): best, 10 m filter, near the warehouse or before the zone is known.
+    /// More than 2 km past the zone's edge, away isn't in doubt and the slide isn't shown, so 100 m with a 100 m
+    /// filter is enough; the radio then mostly sleeps instead of keeping the phone warm.
+    nonisolated static func tier(metersOutside: Double?) -> (accuracy: CLLocationAccuracy, filter: CLLocationDistance) {
+        guard let d = metersOutside, d > 2000 else { return (kCLLocationAccuracyBest, 10) }
+        return (kCLLocationAccuracyHundredMeters, 100)
+    }
+
+    private func applyTier(for fix: LocationFix?) {
+        let outside = zone.flatMap { z in fix.map { z.distance(to: $0) - z.radius } }
+        let t = Self.tier(metersOutside: outside)
+        if manager.desiredAccuracy != t.accuracy { manager.desiredAccuracy = t.accuracy }
+        if manager.distanceFilter != t.filter { manager.distanceFilter = t.filter }
+    }
+
     func monitor(_ zone: WarehouseZone?) {
+        self.zone = zone
+        applyTier(for: latest)
         let want = auth == .always ? zone : nil
         guard want != monitored else { return }
         monitored = want
@@ -190,6 +209,7 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
         let fix = LocationFix(last)
         MainActor.assumeIsolated {
             latest = fix
+            applyTier(for: fix)
             #if targetEnvironment(simulator)
             if regionsFromFix, let zone = monitored { regionChanged(zone.contains(fix) ? .inside : .outside) }
             #endif

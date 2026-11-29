@@ -350,16 +350,18 @@ final class AppModel {
     // MARK: - Sheet geometry
 
     func sheetMoved(top: CGFloat, screenHeight h: CGFloat) {
-        sheetTop = top
-        screenHeight = h
+        // @Observable notifies on every write, equal or not, and the pins re-lay out on each one.
+        if sheetTop != top { sheetTop = top }
+        if screenHeight != h { screenHeight = h }
         bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, h - top))
     }
 
     /// Sheet drives zoom (design.md 9.2): every frame of a drag sends the insets with `interactive: true`,
     /// rubber band below peek included; the release sends the snap target once with `interactive: false`.
     func sheetDragged(top: CGFloat, screenHeight h: CGFloat, interactive: Bool) {
-        sheetTop = top
-        screenHeight = h
+        // @Observable notifies on every write, equal or not, and the pins re-lay out on each one.
+        if sheetTop != top { sheetTop = top }
+        if screenHeight != h { screenHeight = h }
         bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, h - top), interactive: interactive)
     }
 

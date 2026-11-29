@@ -75,6 +75,7 @@ struct AppRoot: View {
             showLogin = !session.isSignedIn
             model.bind(session)
             model.bridge.sendPrefs(reduceMotion: reduceMotion)
+            PerfProbe.shared.start(bridge: model.bridge)
             #if DEBUG
             model.bridge.watchDebugTargets()
             #endif
@@ -121,12 +122,12 @@ struct AppRoot: View {
             try? await Task.sleep(for: .milliseconds(200))
             withAnimation(Motion.cardOpen) { model.select(id) }
         }
+        #endif
         if let egg = LaunchOptions.egg {
             // Once the model is on screen, give the twin the same input the real trigger would.
             while !model.bridge.isShown { try? await Task.sleep(for: .milliseconds(100)) }
             try? await Task.sleep(for: .seconds(LaunchOptions.eggDelay))
             model.runDemoEgg(egg)
         }
-        #endif
     }
 }

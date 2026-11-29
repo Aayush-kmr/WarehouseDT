@@ -1,6 +1,11 @@
 import SwiftUI
 
 /// Native glass pins over the model, from the twin's `anchors` (design.md 2.3, 3.1, 5.2).
+///
+/// Every pin of the tab stays mounted with the device's ID, whether it is on screen, under the sheet or folded
+/// into a cluster: those are hidden, not removed. Anchors arrive up to 30 times a second, and a view (with its
+/// tap gesture) removed while a finger is on it made UIKit abort delivering the touch ("insertObject: object
+/// cannot be nil" in `_delayTouchesForEvent`). A cluster is drawn by its first member's slot.
 struct PinsLayer: View {
     let tab: AppTab
     let morph: Namespace.ID
@@ -12,18 +17,14 @@ struct PinsLayer: View {
     @State private var popPending = true
 
     var body: some View {
-        let items = layout()
+        let infos = tabInfos
+        let placed = layout(infos)
+        let shown = infos.map(\.id).filter { placed[$0] != nil }
         GlassEffectContainer(spacing: 16) {
             ZStack(alignment: .topLeading) {
                 Color.clear
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    let waiting = unpopped?.contains(item.id) == true
-                    pin(item)
-                        .scaleEffect(waiting && !reduceMotion ? 0.3 : 1)
-                        .opacity(waiting ? 0 : 1)
-                        .animation(popAnimation(index), value: waiting)
-                        .position(x: item.x, y: item.y)
-                        .accessibilitySortPriority(Double(items.count - index))
+                ForEach(Array(infos.enumerated()), id: \.element.id) { index, info in
+                    slot(info, placed[info.id], index: index, count: infos.count)
                 }
             }
         }
@@ -32,14 +33,21 @@ struct PinsLayer: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Warehouse model")
         // Pop on the first show of the model and whenever the tab's pin set changes (this layer is rebuilt per tab).
-        .onAppear { popPending = true; pop(items) }
-        .onChange(of: model.bridge.isShown) { pop(items) }
-        .onChange(of: items.map(\.id)) { pop(items) }
-        .onChange(of: pinSet) { popPending = true; pop(items) }
+        .onAppear { popPending = true; pop(shown) }
+        .onChange(of: model.bridge.isShown) { pop(shown) }
+        .onChange(of: shown) { pop(shown) }
+        .onChange(of: pinSet) { popPending = true; pop(shown) }
     }
 
     /// The devices this tab shows pins for, whether or not they are on screen now.
     private var pinSet: [String] { session.devices.filter { tab.showsPin($0.kind) }.map(\.id) }
+
+    /// This tab's devices, ordered by zone, then name.
+    private var tabInfos: [DeviceInfo] {
+        session.orderedDevices
+            .filter { tab.showsPin($0.kind) }
+            .sorted { ($0.zone.rawValue == $1.zone.rawValue) ? $0.name < $1.name : Zone.allCases.firstIndex(of: $0.zone)! < Zone.allCases.firstIndex(of: $1.zone)! }
+    }
 
     /// Staggered pin pop: 30 ms apart, spring (0.35, 0.6). Reduce Motion: one 0.2 s fade, no stagger.
     private func popAnimation(_ index: Int) -> Animation? {
@@ -47,42 +55,34 @@ struct PinsLayer: View {
         return reduceMotion ? .easeInOut(duration: 0.2) : Motion.pinPop.delay(Double(index) * 0.03)
     }
 
-    private func pop(_ items: [PinItem]) {
-        guard popPending, model.bridge.isShown, !items.isEmpty else { return }
+    private func pop(_ shown: [String]) {
+        guard popPending, model.bridge.isShown, !shown.isEmpty else { return }
         popPending = false
-        unpopped = Set(items.map(\.id))
+        unpopped = Set(shown)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(32))
             unpopped = nil
         }
     }
 
-    @ViewBuilder
-    private func pin(_ item: PinItem) -> some View {
-        if item.members.count > 1 {
-            ClusterPin(count: item.members.count)
-                .onTapGesture { model.zoom(into: item.members.map(\.id)) }
-                .accessibilityElement()
-                .accessibilityLabel("\(item.members.count) devices")
-                .accessibilityValue(item.members.map(\.name).joined(separator: ", "))
-                .accessibilityHint("Double tap to zoom in.")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { model.zoom(into: item.members.map(\.id)) }
-                .accessibilityIdentifier("pin.cluster")
-        } else if let info = item.members.first {
-            let selected = model.selection == info.id
-            PinView(info: info, selected: selected, reduceMotion: reduceMotion)
-                .matchedGeometryEffect(id: selected ? "selected.\(info.id)" : "pin.\(info.id)", in: morph, properties: .frame, isSource: !selected)
-                .onTapGesture { open(info.id) }
-                .accessibilityElement()
-                .accessibilityLabel(info.name)
-                .accessibilityValue(info.spokenState)
-                .accessibilityHint("Double tap to open.")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { open(info.id) }
-                .accessibilityShowsLargeContentViewer { Label(info.name, systemImage: info.symbol) }
-                .accessibilityIdentifier("pin.\(info.id)")
+    /// One device's slot: its pin, the cluster it leads, or nothing (hidden, still mounted). Only position, opacity
+    /// and hit testing change as the camera moves; the face (glyph, tap, VoiceOver strings) is skipped unless the
+    /// device, its cluster or the selection changes. Building every pin's spoken state on each anchors update was
+    /// the pins' main cost on the iPhone (6 to 12% of the main thread while orbiting or dragging the sheet).
+    private func slot(_ info: DeviceInfo, _ place: Placement?, index: Int, count: Int) -> some View {
+        let waiting = unpopped?.contains(info.id) == true
+        let members = place?.members ?? [info]
+        return PinFace(info: info, members: members, selected: model.selection == info.id, reduceMotion: reduceMotion, morph: morph) {
+            if members.count > 1 { model.zoom(into: members.map(\.id)) } else { open(info.id) }
         }
+        .equatable()
+        .scaleEffect(waiting && !reduceMotion ? 0.3 : 1)
+        .opacity(place == nil || waiting ? 0 : 1)
+        .animation(popAnimation(index), value: waiting)
+        .position(x: place?.x ?? -100, y: place?.y ?? -100)
+        .allowsHitTesting(place != nil)
+        .accessibilitySortPriority(Double(count - index))
+        .accessibilityHidden(place == nil)
     }
 
     private func open(_ id: String) {
@@ -91,38 +91,87 @@ struct PinsLayer: View {
 
     // MARK: - Layout
 
-    struct PinItem: Identifiable {
-        var id: String
+    struct Placement: Equatable {
         var x: Double
         var y: Double
         var members: [DeviceInfo]
+        static func == (a: Self, b: Self) -> Bool { a.x == b.x && a.y == b.y && a.members.map(\.id) == b.members.map(\.id) }
     }
 
-    /// Visible pins for this tab, inside the band between the status bar and the sheet, with pins closer
-    /// than 44 pt merged into clusters. The selected pin never clusters. Ordered by zone, then name.
-    private func layout() -> [PinItem] {
-        let anchors = model.bridge.anchors
+    /// Where each shown pin goes, by the ID of the device whose slot draws it: visible pins inside the band between
+    /// the status bar and the sheet, with pins closer than 44 pt merged into a cluster drawn by its first member.
+    /// The selected pin never clusters. Devices missing from the result are hidden.
+    private func layout(_ infos: [DeviceInfo]) -> [String: Placement] {
+        PerfProbe.count("pins.layout")
         let top = DS.Frame.safeTop + 16
         // Read here, not passed in: it changes every frame of a sheet drag, and only the pins need it.
-        let band = top...max(top, model.sheetTop - 34)
-        let infos = session.orderedDevices
-            .filter { tab.showsPin($0.kind) }
-            .sorted { ($0.zone.rawValue == $1.zone.rawValue) ? $0.name < $1.name : Zone.allCases.firstIndex(of: $0.zone)! < Zone.allCases.firstIndex(of: $1.zone)! }
-        var items: [PinItem] = []
+        return Self.place(infos, anchors: model.bridge.anchors, band: top...max(top, model.sheetTop - 34), selection: model.selection)
+    }
+
+    static func place(_ infos: [DeviceInfo], anchors: [String: PinAnchor], band: ClosedRange<Double>, selection: String?) -> [String: Placement] {
+        var order: [String] = []
+        var placed: [String: Placement] = [:]
         for info in infos {
             guard let a = anchors[info.id], a.visible, band.contains(a.y) else { continue }
-            if model.selection != info.id,
-               let i = items.firstIndex(where: { $0.id != model.selection && hypot($0.x - a.x, $0.y - a.y) < 44 }) {
-                items[i].members.append(info)
-                let n = Double(items[i].members.count)
-                items[i].x += (a.x - items[i].x) / n
-                items[i].y += (a.y - items[i].y) / n
-                items[i].id = "cluster." + items[i].members.map(\.id).joined(separator: ".")
+            if selection != info.id,
+               let lead = order.first(where: { $0 != selection && hypot(placed[$0]!.x - a.x, placed[$0]!.y - a.y) < 44 }) {
+                var p = placed[lead]!
+                p.members.append(info)
+                let n = Double(p.members.count)
+                p.x += (a.x - p.x) / n
+                p.y += (a.y - p.y) / n
+                placed[lead] = p
             } else {
-                items.append(PinItem(id: info.id, x: a.x, y: a.y, members: [info]))
+                order.append(info.id)
+                placed[info.id] = Placement(x: a.x, y: a.y, members: [info])
             }
         }
-        return items
+        return placed
+    }
+}
+
+/// A pin slot's face: the pin or the cluster it leads, its tap and its VoiceOver strings. Equal while the device's
+/// entities, the cluster's members and the selection stay the same, so moving the camera doesn't rebuild it.
+private struct PinFace: View, @MainActor Equatable {
+    let info: DeviceInfo
+    let members: [DeviceInfo]
+    let selected: Bool
+    let reduceMotion: Bool
+    let morph: Namespace.ID
+    let onTap: () -> Void
+
+    static func == (a: Self, b: Self) -> Bool {
+        let sameDevice: Bool = a.info.device == b.info.device && a.info.entity == b.info.entity
+        let sameRelated: Bool = a.info.related == b.info.related && a.info.offline == b.info.offline
+        let sameCluster: Bool = a.members.map(\.id) == b.members.map(\.id)
+        let sameLook: Bool = a.selected == b.selected && a.reduceMotion == b.reduceMotion && a.morph == b.morph
+        return sameDevice && sameRelated && sameCluster && sameLook
+    }
+
+    var body: some View {
+        let cluster = members.count > 1
+        let label: String = cluster ? "\(members.count) devices" : info.name
+        let value: String = cluster ? members.map(\.name).joined(separator: ", ") : info.spokenState
+        let hint: String = cluster ? "Double tap to zoom in." : "Double tap to open."
+        let symbol: String = cluster ? "circle.grid.2x2" : info.symbol
+        let identifier: String = cluster ? "pin.cluster" : "pin.\(info.id)"
+        return ZStack {
+            if cluster {
+                ClusterPin(count: members.count)
+            } else {
+                PinView(info: info, selected: selected, reduceMotion: reduceMotion)
+                    .matchedGeometryEffect(id: selected ? "selected.\(info.id)" : "pin.\(info.id)", in: morph, properties: .frame, isSource: !selected)
+            }
+        }
+        .onTapGesture(perform: onTap)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
+        .accessibilityHint(hint)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onTap() }
+        .accessibilityShowsLargeContentViewer { Label(label, systemImage: symbol) }
+        .accessibilityIdentifier(identifier)
     }
 }
 

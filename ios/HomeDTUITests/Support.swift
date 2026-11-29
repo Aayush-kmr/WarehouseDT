@@ -45,9 +45,14 @@ enum App {
     /// `p`, moved out from under any pin (pins keep their own touches, 56 pt hit area) so a scripted touch lands on the model.
     static func clearOfPins(_ app: XCUIApplication, _ p: CGPoint) -> CGPoint {
         var q = p
-        let pins = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin.'")).allElementsBoundByIndex
-        for pin in pins where pin.exists {
-            let c = CGPoint(x: pin.frame.midX, y: pin.frame.midY)
+        // One snapshot of the tree: pins show and hide as the camera moves, so reading them one by one can fail.
+        var centers: [CGPoint] = []
+        func walk(_ e: XCUIElementSnapshot) {
+            if e.identifier.hasPrefix("pin.") { centers.append(CGPoint(x: e.frame.midX, y: e.frame.midY)) }
+            e.children.forEach(walk)
+        }
+        if let root = try? app.snapshot() { walk(root) }
+        for c in centers {
             let d = hypot(q.x - c.x, q.y - c.y)
             if d < 32 {
                 let ux = d > 0.5 ? (q.x - c.x) / d : 0, uy = d > 0.5 ? (q.y - c.y) / d : 1

@@ -22,6 +22,7 @@ Set your team under Signing & Capabilities (or `DEVELOPMENT_TEAM` in `project.ym
 | `-uitest` | Ignore saved tokens, settings and positions; freeze the demo timeline and clock so shots match run to run |
 | `-scenario <name>` | DemoHub state: `co_elevated`, `co_danger`, `offline`, `reconnecting`, `garage_opening`, `garage_open`, `garage_unavailable`, `mood_movie`, `all_on`, `all_off`, and for recordings `co_rise`, `offline_reconnect`. Garage safety: `garage_near` (the default spot), `garage_away`, `garage_refused`, `garage_remote`, `garage_no_permission`, `garage_checking` |
 | `-realhub` | UI test markers with the saved session kept (`realhub.sh`) |
+| `-perf` | Sample frame rate, hitches, memory, thermal state and the twin's frame rate and renderer stats once a second to `Documents/perf.jsonl` (`PerfProbe`, `device-perf.sh`). With it `-egg` and `-eggDelay` also work in Release |
 | `-demoAuth` (Debug) | Sign-in talks to a fake hub: any address, password `wrong` fails, then a code (`000000` fails) |
 | `-resetUser` (Debug) | Forget the remembered username first |
 | `-tab`, `-detent`, `-open <device>`, `-settings`, `-search <text>` (Debug) | Start on a tab, sheet detent, device card, Settings or search |
@@ -54,9 +55,12 @@ All use an "iPhone 17 Pro" simulator on the newest installed iOS 26+ runtime, cr
 ./scripts/realhub.sh            # against the dev hub; sign in on the simulator first (below)
 ./scripts/record.sh garage-near-open     # dev hub, simulator inside zone.warehouse
 ./scripts/record.sh garage-away-remote   # dev hub, outside, the full remote flow
+DEVELOPMENT_TEAM=<team> ./scripts/device-perf.sh [label]   # on a connected iPhone: Release, idle/orbit/sheet/party with Instruments -> shots/device/perf-<label>.log
 ```
 
 `realhub.sh` runs `HomeDTUITests/RealHubTests` on the signed-in app: Settings shows Connected and the login username, a pin opens its card, an outside change reaches the app (it toggles a light through the HA API with the token from Keychain service `homedt-ha-token`, never printed), a light toggled from the app. Then the garage against hub-safety's scripts: inside the zone the slide opens it (timing logged); outside, the away state; remote open with the hub's timer active, Keep open from inside the zone and the timer idle; an outside fix refused with `outside_zone` (`-skipNearCheck`). It checks the hub's logbook and this phone's tracker afterwards and writes `shots/realhub.log`. The test prints numbered `HOMEDT_STEP` markers and `sim.sh` (`run_steps`) does the outside half: Face ID, the simulator's location (zone center or 3 km north, read from the hub, never printed), the timer state. Sign in by hand first on the new sign-in screen (two-factor needs a person) and enroll Face ID on the simulator (`xcrun simctl spawn <udid> notifyutil -s com.apple.BiometricKit.enrollmentChanged 1` then `-p` the same name).
+
+`device-perf.sh` builds Release with your team (from the environment, never written to the project), runs `HomeDTUITests/PerfTests` on the phone in demo mode with `-perf` and records Instruments alongside: Core Animation FPS (with GPU utilization), Hitches, Activity Monitor (the app, WebContent and the WebKit GPU process) and Thermal State system-wide, and Time Profiler attached to the app. It prints one row per phase. With `TWIN_JS=<file>` on a Debug build it runs `testTwinVariants` instead: the script switches the twin's passes and pixel ratio every 8 s and the summary has one row per variant, at rest and orbiting.
 
 Clips start when the scenario prints `HOMEDT_RECORD_START`, after the model is on screen, and are re-encoded to about 1 px per point; `FULL_RES=1` keeps the raw capture.
 

@@ -1,0 +1,13 @@
+device-perf  pinface-clean  Release  2026-11-29T17:50:08
+  phase | display fps | GPU % | app fps | app hitch/s | twin fps | twin worst ms | anchors/s | pin layouts/s | charts/s | app CPU% | WebContent CPU% | GPU proc CPU% | app MB | WebContent MB | GPU proc MB | thermal
+  idle | None | None | 61.5 | 1.1 | 31.5 | 481 | 0 | 0.4 | 0 | None | None | None | 44 | None | None | ?
+  orbit | None | None | 51.2 | 7 | 26.4 | 138 | 17.2 | 17.5 | 0 | None | None | None | 44 | None | None | ?
+  sheet | None | None | 58 | 15.7 | 24 | 423 | 5.6 | 33.7 | 0 | None | None | None | 43 | None | None | ?
+  settle | None | None | None | None | None | None | None | None | None | None | None | None | None | None | None | ?
+  party | None | None | 61.9 | 0.6 | 36.2 | 40 | 0 | 0.2 | 0 | None | None | None | 43 | None | None | ?
+  after | None | None | 62.2 | 1 | 36.2 | 36 | 0 | 0.4 | 0 | None | None | None | 43 | None | None | ?
+  twin renderer: dpr 1.5, reflections False, draw calls 173 (reflection 0), triangles 872421, textures 59, programs 98, frame ms 19
+  twin pixel ratio over the run: [1.5, 2]; reflections: ['False', 'True']
+  Instruments hitches in HomeDT: 0, longest None ms
+  app memory max 44 MB; least headroom before the jetsam limit 3332 MB
+  time profile: none in this run (PROFILE=1 records it)

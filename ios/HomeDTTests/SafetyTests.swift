@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 import Testing
 @testable import HomeDT
 
@@ -325,6 +326,13 @@ struct NearOnlyTests {
         location.auth = .denied
         location.set(nil)
         #expect(model.garage.proximity == .noPermission)
+    }
+
+    @Test func gpsRelaxesOnlyFarFromTheWarehouse() {
+        #expect(CoreLocationSource.tier(metersOutside: nil).accuracy == kCLLocationAccuracyBest)
+        #expect(CoreLocationSource.tier(metersOutside: -20).filter == 10)
+        #expect(CoreLocationSource.tier(metersOutside: 1900).accuracy == kCLLocationAccuracyBest)
+        #expect(CoreLocationSource.tier(metersOutside: 2500) == (kCLLocationAccuracyHundredMeters, 100))
     }
 
     @Test func foregroundUpdatesStopInTheBackground() async {
