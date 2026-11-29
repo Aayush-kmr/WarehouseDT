@@ -6,29 +6,32 @@ import bundledDevices from '../../contracts/devices.json';
 import type { Device, DeviceFile, Layout } from './types';
 import { StateStore } from './state';
 import { BRIDGE_VERSION, isNative, listen, send, type Inbound, type Tab } from './bridge';
-import { clock, Fade, smooth } from './clock';
+import { clock, ColorFade, easeInOut, Fade, smooth } from './clock';
 import { Renderer } from './render';
-import { CameraRig } from './camera';
+import { BandCamera, CameraRig, FOV, type Intent } from './camera';
+import { Look } from './look';
 import { loadEnvironment, loadGLTF } from './scene/assets';
 import { setupWarehouse, type Warehouse } from './scene/warehouse';
-import { buildCars, type CarRig } from './scene/cars';
-import { createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
-import { hazeMaterial, moodWaveMaterial, radialTexture } from './scene/fx';
-import { REFLECT_LAYER } from './scene/reflection';
+import { buildCars, LampHalos, type CarRig } from './scene/cars';
+import { CO_COLORS, createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
+import { hazeMaterial, moodWaveMaterial, radialTexture, VIEWPORT } from './scene/fx';
+import { REFLECT_LAYER, SHADOW_LAYER } from './scene/reflection';
 import { P, toLayout } from './scene/coords';
 import { SCENARIOS, scenarioStates, type Scenario } from './scenarios';
-import { startMock } from './mock';
+import { moodPalette, startMock } from './mock';
 
 const params = new URLSearchParams(location.search);
 const SHOTS = params.has('shots');
 const MAX_LIGHTS = 6;
 const MAX_SHADOWS = 2;
+const PIN_HEIGHT = 0.9; // design 2.3: pins float 0.9 m above the device anchor
 
 // --- Renderer, scene, camera --------------------------------------------------
 const app = document.getElementById('app')!;
 const scene = new THREE.Scene();
 scene.background = backgroundTexture();
-const camera = new THREE.PerspectiveCamera(32, window.innerWidth / window.innerHeight, 0.1, 300);
+scene.fog = new THREE.Fog(0x0b0f1a, 25, 60);
+const camera = new BandCamera(FOV, window.innerWidth / window.innerHeight, 0.1, 300);
 camera.layers.enable(REFLECT_LAYER);
 const renderer = new Renderer(app, scene, camera, {
   dpr: SHOTS ? Number(params.get('dpr')) || window.devicePixelRatio : undefined,
@@ -43,9 +46,22 @@ if (!SHOTS) app.appendChild(labels.domElement);
 
 const rig = new CameraRig(camera, renderer.gl.domElement);
 rig.setLayout(bundledLayout as unknown as Layout);
-const hemi = new THREE.HemisphereLight(0x9fb0ff, 0x241a14, 0.2);
+
+// Baseline lighting (design 5.1): cool ambient and one soft key from the front-left above.
+const hemi = new THREE.HemisphereLight(0xc9d6ff, 0x2a1d14, 0.2);
 hemi.layers.enable(REFLECT_LAYER);
-scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff1e0, 0.35);
+key.position.set(-10, 14, 9);
+key.layers.enable(REFLECT_LAYER);
+scene.add(hemi, key, key.target);
+key.target.position.copy(P(6, 0, 9));
+
+// Moods tab: two colored lights orbiting the man cave (always in the scene, so no shader recompiles).
+const orbit = [new THREE.PointLight(0xffffff, 0, 9, 1.6), new THREE.PointLight(0xffffff, 0, 9, 1.6)];
+for (const l of orbit) {
+  l.layers.enable(REFLECT_LAYER);
+  scene.add(l);
+}
 
 // --- World state ----------------------------------------------------------------
 const store = new StateStore();
@@ -53,6 +69,7 @@ let layout = bundledLayout as unknown as Layout; // validated by npm run check:c
 let devices = (bundledDevices as unknown as DeviceFile).devices;
 let warehouse: Warehouse | undefined;
 let cars: CarRig[] = [];
+let halos: LampHalos | undefined;
 let views: DeviceView[] = [];
 const viewsRoot = new THREE.Group();
 viewsRoot.name = 'devices';
@@ -60,49 +77,77 @@ let mode: 'view' | 'edit' = 'view';
 let placingId: string | undefined;
 let selectedId: string | null = null;
 let security = true;
-let tab: Tab = 'devices';
+let reduceMotion = false;
+let online = true;
 let lightsUsed = 0;
 let shadowsUsed = 0;
 const fixtureHome = new Map<string, { parent: THREE.Object3D; matrix: THREE.Matrix4 }>();
+const look = new Look();
 
 // Scene-wide moods driven by device states.
-const haze = { level: new Fade(0), color: new THREE.Color(1, 0.12, 0.06), layers: [] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] };
+const haze = {
+  alert: new Fade(0), // warn or danger: haze on every tab
+  opacity: new Fade(0.06),
+  color: new ColorFade(),
+  level: 'unknown' as AirLevel,
+  layers: [] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[],
+};
+haze.color.set(CO_COLORS.good.clone(), 0);
 const warm = new Fade(0);
-const look = { exposure: new Fade(1), bloom: new Fade(0.9), env: new Fade(0.3) };
-const mood = { t0: -1e9, color: new THREE.Color(), origin: new THREE.Vector2(), speed: 10, mesh: undefined as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | undefined };
-let hazards = false;
+const brightness = { exposure: new Fade(1), env: new Fade(0.3) };
+const mood = {
+  t0: -1e9,
+  c1: new THREE.Color(),
+  c2: new THREE.Color(),
+  origin: new THREE.Vector2(),
+  far: 15,
+  flat: false,
+  active: new Fade(0),
+  mesh: undefined as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial> | undefined,
+};
+const MOOD_WAVE_S = 1.2; // motion 23
+const MOOD_FADE_REDUCED_S = 0.4;
 let lastWelcome = -1e9;
 
 const env: Env = {
   get layout() {
     return layout;
   },
-  setGarage(target, stateChange) {
+  setGarage(target, stateChange, reported) {
     const g = warehouse?.garage;
     if (!g) return;
     const startsOpening = stateChange === 'opening' || (target > g.target && g.value() < 0.05);
     if (startsOpening && clock.now - lastWelcome > 1.5) {
       lastWelcome = clock.now;
-      for (const c of cars) c.blink('welcome', 1200);
+      for (const c of cars) c.blink('welcome');
     }
-    g.setTarget(target);
+    if (stateChange) g.moving.set(stateChange === 'opening' || stateChange === 'closing');
+    if (reduceMotion && target !== g.target) {
+      // 4.2: the door still updates, with a 0.3 s cross-fade between positions.
+      requestCut(() => g.snap(target), 0.3);
+      g.setTarget(target, reported);
+    } else g.setTarget(target, reported);
   },
   setHeating(on) {
     warm.set(on ? 1 : 0, 1.0);
   },
   setAirQuality(level: AirLevel) {
-    const poor = level === 'poor';
-    haze.level.set(poor || level === 'moderate' ? 1 : 0, 1.0);
-    if (poor || level === 'moderate') haze.color.set(poor ? 0xff2412 : 0xff9a1a);
-    hazards = poor;
-    for (const c of cars) c.setHazard(poor);
+    haze.level = level;
+    const alert = level === 'moderate' || level === 'poor';
+    haze.alert.set(alert ? 1 : 0, 1.0);
+    haze.opacity.set(level === 'poor' ? 0.24 : level === 'moderate' ? 0.14 : 0.06, 1.0);
+    haze.color.set(CO_COLORS[level].clone(), 1.0);
+    for (const c of cars) c.setHazard(alert);
   },
   allocLight(make, wantsShadow) {
     if (lightsUsed >= MAX_LIGHTS) return undefined;
     lightsUsed++;
     const l = make();
     l.castShadow = wantsShadow && shadowsUsed < MAX_SHADOWS;
-    if (l.castShadow) shadowsUsed++;
+    if (l.castShadow) {
+      shadowsUsed++;
+      (l as unknown as THREE.SpotLight).shadow.camera.layers.set(SHADOW_LAYER);
+    }
     l.layers.enable(REFLECT_LAYER);
     return l;
   },
@@ -111,37 +156,48 @@ const env: Env = {
     obj.layers.enable(REFLECT_LAYER);
   },
   security: () => security,
+  cameraPosition: () => camera.position,
+  reduceMotion: () => reduceMotion,
+  coneAmount: look.coneAmount,
 };
 
 // --- Build ------------------------------------------------------------------------
 async function load(): Promise<void> {
-  const [envMap, gltf] = await Promise.all([loadEnvironment(renderer.gl), loadGLTF(renderer.gl, './models/warehouse.glb')]);
+  // Everything loads in parallel; cars only wait for the warehouse when they need a placeholder.
+  const gltfP = loadGLTF(renderer.gl, './models/warehouse.glb');
+  let resolvePh!: (m: Map<string, THREE.Object3D>) => void;
+  const placeholders = new Promise<Map<string, THREE.Object3D>>((r) => (resolvePh = r));
+  const carsP = buildCars(renderer.gl, layout, placeholders, (m) => send({ type: 'log', level: 'warn', message: m }));
+  const [envMap, gltf] = await Promise.all([loadEnvironment(renderer.gl), gltfP]);
   scene.environment = envMap;
   warehouse = setupWarehouse(gltf, layout);
+  resolvePh(warehouse.placeholders);
   scene.add(warehouse.root, viewsRoot, ground());
   renderer.reflection.attach(warehouse.floor);
+  for (const g of warehouse.glows) env.bloom(g);
   for (const [id, f] of warehouse.fixtures) fixtureHome.set(id, { parent: f.parent!, matrix: f.matrix.clone() });
   if (warehouse.garage) {
     scene.add(warehouse.garage.group);
     const daylight = env.allocLight(() => new THREE.RectAreaLight(0xcfe0ff, 0, 1, 1), false);
     if (daylight) warehouse.garage.setLight(daylight as THREE.RectAreaLight);
   }
-  cars = await buildCars(renderer.gl, layout, warehouse.placeholders, (m) => send({ type: 'log', level: 'warn', message: m }));
+  cars = await carsP;
   for (const c of cars) {
     scene.add(c.root);
-    // Reflections: body, glass and trim (lights join through the bloom selection); not floor decals.
-    c.root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && /^(paint|glass|trim)/.test((m.material as THREE.Material).name)) m.layers.enable(REFLECT_LAYER);
-    });
     for (const m of c.lightMeshes) renderer.bloom.selection.add(m);
-    c.setLights({ head: 0, tail: 0.0 });
+    c.setLights(0, 0);
+    c.reduceMotion = reduceMotion;
   }
+  halos = new LampHalos(cars);
+  scene.add(halos.mesh);
   buildHaze();
   buildMoodWave();
   buildDevices(devices);
+  look.patchTree(scene);
   rig.setLayout(layout);
   rig.goPreset('overview', true);
+  // Compile every program before the first frame so it is not a long stall.
+  await renderer.gl.compileAsync(scene, camera).catch(() => undefined);
 }
 
 function buildDevices(next: Device[]): void {
@@ -153,7 +209,7 @@ function buildDevices(next: Device[]): void {
     f.matrix.copy(home.matrix);
     f.matrix.decompose(f.position, f.quaternion, f.scale);
     f.traverse((o) => {
-      for (const c of [...o.children]) if (c.name === 'rim') o.remove(c);
+      for (const c of [...o.children]) if (c.name === 'rim' || c.name === 'outline') o.remove(c);
     });
   }
   viewsRoot.traverse((o) => {
@@ -164,17 +220,25 @@ function buildDevices(next: Device[]): void {
   shadowsUsed = 0;
   devices = next;
   views = devices.map((d) => createDeviceView(d, env, viewsRoot, warehouse!.fixtures.get(d.id), warehouse!.anchors.get(d.id)));
-  for (const v of views) v.update(store);
+  for (const v of views) {
+    v.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && !Array.isArray(m.material)) look.patch(m.material, v.self);
+    });
+    v.update(store);
+  }
   if (selectedId) views.find((v) => v.device.id === selectedId)?.setSelected(true);
-  updateLook(true);
+  updateBrightness(true);
+  anchorsDirty = true;
 }
 
 function buildHaze(): void {
+  // Design 5.2: a 0.6 m tall volume over the floor, as four stacked layers.
   const { width: W, length: L } = layout.building;
-  [0.08, 0.35, 0.7, 1.1].forEach((y, i) => {
+  [0.04, 0.22, 0.4, 0.58].forEach((y, i) => {
     const mat = hazeMaterial(i + 1);
     mat.uniforms.uSize.value.set(W, L);
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(W, L), mat);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.2, L - 0.2), mat);
     m.rotation.x = -Math.PI / 2;
     m.position.copy(P(W / 2, y, L / 2));
     m.renderOrder = 6 + i;
@@ -192,57 +256,76 @@ function buildMoodWave(): void {
   m.renderOrder = 3;
   m.visible = false;
   mood.mesh = m;
-  const cave = layout.zones.find((z) => z.id === 'man_cave')?.rect ?? [W * 0.75, 0, W, L * 0.25];
-  const o = P((cave[0] + cave[2]) / 2, 0, (cave[1] + cave[3]) / 2);
-  mood.origin.set(o.x, o.z);
-  const far = Math.max(...[P(0, 0, 0), P(W, 0, 0), P(0, 0, L), P(W, 0, L)].map((c) => Math.hypot(c.x - o.x, c.z - o.z)));
-  mood.speed = far / 1.5;
+  const c = caveCenter();
+  mood.origin.set(c.x, c.z);
+  mood.far = Math.max(...[P(0, 0, 0), P(W, 0, 0), P(0, 0, L), P(W, 0, L)].map((p) => Math.hypot(p.x - c.x, p.z - c.z)));
   scene.add(m);
 }
 
-function playMood(color: THREE.Color): void {
+function caveCenter(): THREE.Vector3 {
+  const { width: W, length: L } = layout.building;
+  const cave = layout.zones.find((z) => z.id === 'man_cave')?.rect ?? [W * 0.75, 0, W, L * 0.25];
+  return P((cave[0] + cave[2]) / 2, 0, (cave[1] + cave[3]) / 2);
+}
+
+/** Motion 23: a light wave from the man cave outward over 1.2 s; devices change as it passes them. */
+function playMood(name: string, color: THREE.Color): void {
+  const [c1, c2] = moodPalette(name, color);
+  mood.c1.copy(c1);
+  mood.c2.copy(c2);
   mood.t0 = clock.now;
-  mood.color.copy(color);
+  mood.flat = reduceMotion;
+  const none = /^(none|off|)$/i.test(name.trim());
+  mood.active.set(none ? 0 : 1, 0.6, clock.now, easeInOut);
+  if (none) return;
   for (const v of views) {
     if (!v.mood) continue;
-    const p = v.root.position;
+    if (reduceMotion) {
+      v.mood(c1, clock.now, MOOD_FADE_REDUCED_S);
+      continue;
+    }
+    const p = v.root.getWorldPosition(new THREE.Vector3());
     const d = Math.hypot(p.x - mood.origin.x, p.z - mood.origin.y);
-    v.mood(color, clock.now + d / mood.speed);
+    v.mood(d < 4 ? c1 : c2.clone().lerp(c1, 0.5), clock.now + waveTime(d / mood.far) * MOOD_WAVE_S, 0.35);
   }
 }
 
-/** Exposure, bloom and environment follow how lit the room is and whether it is a party. */
-function updateLook(instant = false): void {
+/** Inverse of the wave's ease: when (0..1) the front reaches fraction `f` of the way out. */
+function waveTime(f: number): number {
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 24; i++) {
+    const m = (lo + hi) / 2;
+    if (easeInOut(m) < f) lo = m;
+    else hi = m;
+  }
+  return (lo + hi) / 2;
+}
+
+/** Exposure and environment follow how lit the room is. */
+function updateBrightness(instant = false): void {
   let lit = 0;
   let lights = 0;
-  let party = false;
   for (const d of devices) {
     const s = store.get(d.entity_id);
     if (d.kind === 'light') {
       lights++;
       if (s?.state === 'on') lit += Math.min(1, Number(s.attributes['brightness'] ?? 255) / 255);
     }
-    if (d.kind === 'light_strip' && s?.state === 'on') {
-      const e = String(s.attributes['effect'] ?? 'none').toLowerCase();
-      if (e && e !== 'none' && e !== 'solid') party = true;
-    }
   }
   const L = lights ? lit / lights : 0;
   const garage = warehouse?.garage?.target ?? 0;
-  const targets = {
-    exposure: 1.05 + (1 - L) * 0.45 - garage * 0.05,
-    bloom: party ? 1.6 : L < 0.1 ? 1.15 : 0.85,
-    env: 0.12 + 0.22 * L + 0.15 * garage,
-  };
-  for (const k of ['exposure', 'bloom', 'env'] as const) {
-    if (instant) look[k].snap(targets[k]);
-    else look[k].set(targets[k], 1.0);
+  const targets = { exposure: 1.1 + (1 - L) * 0.4 - garage * 0.05, env: 0.3 + 0.25 * L + 0.15 * garage };
+  for (const k of ['exposure', 'env'] as const) {
+    if (instant) brightness[k].snap(targets[k]);
+    else brightness[k].set(targets[k], 1.0);
   }
 }
 
 store.onChange((entityId) => {
+  if (!online) return; // offline: device lights hold their last state (design 5.3)
   for (const v of views) if (v.entities.includes(entityId)) v.update(store);
-  updateLook();
+  updateBrightness();
 });
 
 // --- Picking --------------------------------------------------------------------
@@ -251,13 +334,10 @@ const pointer = new THREE.Vector2();
 let downAt: { x: number; y: number } | undefined;
 renderer.gl.domElement.addEventListener('pointerdown', (e) => {
   downAt = { x: e.clientX, y: e.clientY };
-  rig.noteInteraction();
 });
 renderer.gl.domElement.addEventListener('pointerup', (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 6) return;
-  pointer.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
-  raycaster.setFromCamera(pointer, camera);
-  raycaster.layers.set(0);
+  setPointer(e.clientX, e.clientY);
 
   if (mode === 'edit' && placingId && warehouse) {
     const hit = raycaster.intersectObject(warehouse.floor, true)[0];
@@ -284,16 +364,105 @@ renderer.gl.domElement.addEventListener('pointerup', (e) => {
   }
 });
 
-function select(id: string | null): void {
+function setPointer(x: number, y: number): void {
+  pointer.set((x / window.innerWidth) * 2 - 1, -(y / window.innerHeight) * 2 + 1);
+  raycaster.setFromCamera(pointer, camera);
+  raycaster.layers.set(0);
+}
+
+/** Double tap a zone to frame it (design 5.1). */
+rig.onDoubleTap = (x, y) => {
+  if (!warehouse) return;
+  setPointer(x, y);
+  const hit = raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  if (!hit) return;
+  const [lx, , lz] = toLayout(hit);
+  const inside = (r: number[]) => lx >= r[0] && lx <= r[2] && lz >= r[1] && lz <= r[3];
+  const zones = layout.zones.filter((z) => z.style !== 'none' && inside(z.rect));
+  if (zones.length) {
+    const r = zones[0].rect;
+    const h = zones[0].wallHeight ?? 2.2;
+    rig.frameBox(new THREE.Box3().setFromPoints([P(r[0], 0, r[1]), P(r[2], h, r[3])]));
+  } else if (lx >= 0 && lx <= layout.building.width && lz >= 0 && lz <= layout.building.length) rig.goPreset('parking');
+};
+
+function select(id: string | null, fly = true): void {
+  const had = selectedId;
   selectedId = id;
   for (const v of views) v.setSelected(v.device.id === id);
+  look.setSelected(!!id);
+  if (!fly) return;
+  if (id) focusOn(id);
+  else if (had) rig.unfocus();
 }
 
 function focusOn(deviceId: string, instant = false): void {
   const v = views.find((x) => x.device.id === deviceId);
   if (!v) return;
-  rig.focus(v.root.getWorldPosition(new THREE.Vector3()), instant, approachFor(v.device));
-  select(deviceId);
+  const frame = focusFrame(v);
+  const { center, extent, approach } = frame;
+  const base = frame.az !== undefined ? { az: frame.az, el: frame.el! } : rig.focusAngles(approach);
+  const dist = rig.deviceDistance(extent);
+  // Try the natural side first, then swing around until nothing big (a car, the couch) is in the way.
+  const DEG = Math.PI / 180;
+  let pick = base;
+  search: for (const el of [base.el, 50 * DEG]) {
+    for (const off of [0, 30, -30, 55, -55, 80, -80]) {
+      const az = base.az + off * DEG;
+      if (!occluded(center, az, el, dist)) {
+        pick = { az, el };
+        break search;
+      }
+    }
+  }
+  rig.focus(center, extent, pick.az, pick.el, instant);
+  if (selectedId !== deviceId) select(deviceId, false);
+}
+
+/** What a fly-to frames for a device: its fixture's middle and size, with special cases. */
+function focusFrame(v: DeviceView): { center: THREE.Vector3; extent: number; approach?: THREE.Vector3; az?: number; el?: number } {
+  const d = v.device;
+  if (d.kind === 'garage_door' && warehouse?.garage) {
+    // From inside, over the front bays, like the garage preset; the door's height sets the size.
+    const door = layout.openings.find((o) => o.id === 'garage_door');
+    return { center: warehouse.garage.center.clone(), extent: (door?.height ?? 4) + 1, az: (165 * Math.PI) / 180, el: (20 * Math.PI) / 180 };
+  }
+  if (d.kind === 'camera') {
+    // Show the view frustum from the side: its middle, about 5.5 m deep.
+    const f = d.facing ?? [0, 1];
+    const dir = new THREE.Vector3(f[0], 0, -f[1]).normalize();
+    const pos = v.root.getWorldPosition(new THREE.Vector3());
+    const center = pos.clone().addScaledVector(dir, 2.4).setY(Math.max(1.2, pos.y - 1.6));
+    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    const mid = P(layout.building.width / 2, 0, layout.building.length / 2);
+    if (side.dot(mid.sub(center)) < 0) side.negate();
+    return { center, extent: 5.5, approach: side.add(dir.clone().multiplyScalar(-0.4)) };
+  }
+  const box = new THREE.Box3();
+  v.root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && (m.material as THREE.Material).visible !== false && !/^(rim|outline|pool|hitbox|light_cone)$/.test(m.name) && m.geometry.type !== 'PlaneGeometry') box.expandByObject(m);
+  });
+  const center = box.isEmpty() ? v.root.getWorldPosition(new THREE.Vector3()) : box.getCenter(new THREE.Vector3());
+  return { center, extent: v.extent, approach: approachFor(d) };
+}
+
+const occluders: THREE.Object3D[] = [];
+const occRay = new THREE.Raycaster();
+/** True if a car or big furniture sits between the device and a camera at (az, el, dist). */
+function occluded(center: THREE.Vector3, az: number, el: number, dist: number): boolean {
+  if (!occluders.length && warehouse) {
+    for (const c of cars) c.root.traverse((o) => o.name.endsWith('_proxy') && occluders.push(o));
+    for (const n of ['static_man_cave', 'static_decor', 'bathroom']) {
+      const o = warehouse.root.getObjectByName(n);
+      if (o) occluders.push(o);
+    }
+  }
+  const dir = new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+  occRay.set(center.clone().addScaledVector(dir, 0.35), dir);
+  occRay.far = dist;
+  occRay.layers.enableAll();
+  return occRay.intersectObjects(occluders, true).length > 0;
 }
 
 /** Side to look at a device from: where it faces, or the room side of the wall it is on. */
@@ -308,8 +477,7 @@ function approachFor(d: Device): THREE.Vector3 | undefined {
     [L - z, new THREE.Vector3(0, 0, 1)],
   ];
   const [dist, n] = walls.reduce((a, b) => (b[0] < a[0] ? b : a));
-  if (dist < 0.6) return n;
-  // Otherwise look from the middle of the device's zone (the couch side for the TV stand strip).
+  if (dist < 0.6) return n; // on a wall: seen from the room side (the garage door from inside)
   const zone = layout.zones.find((zz) => zz.id === d.zone);
   if (!zone) return undefined;
   const c = P((zone.rect[0] + zone.rect[2]) / 2, 0, (zone.rect[1] + zone.rect[3]) / 2);
@@ -317,11 +485,21 @@ function approachFor(d: Device): THREE.Vector3 | undefined {
   return v.length() > 0.5 ? v : undefined;
 }
 
+// --- Reduce Motion cuts -------------------------------------------------------------
+let pendingCut: { apply: () => void; seconds: number } | undefined;
+const dissolve = { t0: -1e9, dur: 0.25 };
+function requestCut(apply: () => void, seconds: number): void {
+  pendingCut = { apply, seconds };
+}
+rig.onCut = requestCut;
+
 // --- Bridge -----------------------------------------------------------------------
 function applyOverrides(list: Device[], overrides?: Record<string, string>): Device[] {
   if (!overrides) return list;
   return list.map((d) => (overrides[d.id] ? { ...d, entity_id: overrides[d.id] } : d));
 }
+
+let initialized = false;
 
 function handle(msg: Inbound): void {
   switch (msg.type) {
@@ -334,7 +512,9 @@ function handle(msg: Inbound): void {
       const nextDevices = applyOverrides(msg.devices?.devices ?? devices, msg.entityOverrides);
       if (msg.states) store.setMany(msg.states);
       buildDevices(nextDevices);
-      anchorsDirty = true;
+      look.patchTree(scene);
+      initialized = true;
+      anchorsForce = true;
       break;
     }
     case 'states':
@@ -355,101 +535,222 @@ function handle(msg: Inbound): void {
       focusOn(msg.deviceId);
       break;
     case 'camera':
+      if (selectedId) select(null, false);
       rig.goPreset(msg.preset);
       break;
     case 'select':
       select(msg.deviceId);
       break;
     case 'mood': {
-      const [r, g, b] = msg.color;
-      playMood(new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace));
+      const [r, g, b] = Array.isArray(msg.color) ? msg.color : [255, 255, 255];
+      playMood(String(msg.name ?? ''), new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace));
       break;
     }
     case 'layer':
       security = msg.security;
       break;
     case 'tab':
-      tab = msg.tab; // emphasis per tab is a Round 2 item
-      document.body.dataset.tab = tab;
+      if (!['devices', 'glow', 'moods', 'climate'].includes(msg.tab)) break;
+      look.setTab(msg.tab);
+      document.body.dataset.tab = msg.tab;
+      break;
+    case 'viewport':
+      rig.setInsets(Math.max(0, Number(msg.insetTop) || 0), Math.max(0, Number(msg.insetBottom) || 0));
+      anchorsDirty = true;
+      break;
+    case 'prefs':
+      setReduceMotion(!!msg.reduceMotion);
+      break;
+    case 'status':
+      setOnline(msg.online !== false);
       break;
   }
 }
 listen(handle);
 
+function setReduceMotion(on: boolean): void {
+  reduceMotion = on;
+  rig.reduceMotion = on;
+  look.reduceMotion = on;
+  for (const c of cars) c.reduceMotion = on;
+}
+
+function setOnline(on: boolean, instant = false): void {
+  if (on === online) return;
+  online = on;
+  look.setOnline(on, instant);
+  if (on) {
+    for (const v of views) v.update(store);
+    updateBrightness();
+  }
+}
+
 // --- Frame ------------------------------------------------------------------------
 let anchorsDirty = true;
-let lastAnchors = 0;
-const lastCam = new THREE.Matrix4();
+let anchorsForce = false;
+let lastAnchorsAt = -1e9;
+let lastAnchors: Record<string, [number, number, boolean]> = {};
+let shownMs: number | undefined;
+let shownSent = false;
+const tmpV = new THREE.Vector3();
 
 function frame(): void {
   const now = clock.now;
   const dt = clock.dt;
+  const L = look.update(now);
   if (warehouse) {
     for (const v of views) v.tick(now, dt);
     for (const c of cars) c.update(now);
+    halos?.update();
     warehouse.garage?.update(camera, now);
 
-    // CO haze rises layer by layer.
-    const hl = haze.level;
+    // Haze: Climate tab at its level's strength; warn or danger on every tab (design 5.2, 5.3).
+    const T = haze.opacity.value(now);
+    const color = haze.color.value(now);
     haze.layers.forEach((m, i) => {
-      const k = hl.value(now - i * 0.35);
-      m.visible = k > 0.001;
-      m.material.uniforms.uTime.value = now;
-      m.material.uniforms.uOpacity.value = k * (hazards ? 0.34 : 0.22) * (1 - i * 0.16);
-      m.material.uniforms.uColor.value.copy(haze.color);
+      const k = Math.max(haze.alert.value(now - i * 0.35), L.w.climate);
+      const a = 1 - Math.pow(1 - T * k, 1 / haze.layers.length);
+      m.visible = a > 0.001;
+      m.material.uniforms.uTime.value = reduceMotion ? 0 : now;
+      m.material.uniforms.uOpacity.value = a;
+      m.material.uniforms.uColor.value.copy(color);
     });
 
     // Mood wave.
     if (mood.mesh) {
       const t = now - mood.t0;
-      const on = t >= 0 && t < 2.2;
+      const total = mood.flat ? MOOD_FADE_REDUCED_S * 2 : MOOD_WAVE_S + 0.6;
+      const on = t >= 0 && t < total;
       mood.mesh.visible = on;
       if (on) {
         const u = mood.mesh.material.uniforms;
         u.uOrigin.value.copy(mood.origin);
-        u.uRadius.value = t * mood.speed;
-        u.uFade.value = 1 - smooth((t - 1.5) / 0.7);
-        u.uColor.value.copy(mood.color);
+        u.uColor.value.copy(mood.c1);
+        u.uColor2.value.copy(mood.c2);
+        if (mood.flat) {
+          u.uFade.value = 0;
+          u.uFlat.value = Math.sin(Math.PI * Math.min(1, t / total));
+        } else {
+          u.uFlat.value = 0;
+          u.uRadius.value = (mood.far + 2) * easeInOut(t / MOOD_WAVE_S);
+          u.uFade.value = smooth(t / 0.15) * (1 - smooth((t - MOOD_WAVE_S) / 0.6));
+        }
       }
     }
 
+    // Moods tab: the active palette drifts around the man cave on a 12 s loop.
+    const mk = L.w.moods * mood.active.value(now);
+    const c = caveCenter();
+    orbit.forEach((l, i) => {
+      const a = (reduceMotion ? 0.6 : (now / 12) * Math.PI * 2) + i * Math.PI;
+      l.position.set(c.x + Math.cos(a) * 2.3, 1.7, c.z + Math.sin(a) * 1.8);
+      l.color.copy(i ? mood.c2 : mood.c1);
+      l.intensity = mk * 14;
+    });
+
+    // Lighting: baseline scaled per tab.
     const w = warm.value(now);
-    hemi.color.setRGB(0.62, 0.69, 1).lerp(new THREE.Color(1, 0.62, 0.42), w * 0.6);
-    hemi.intensity = 0.16 + 0.1 * w;
-    renderer.exposure = look.exposure.value(now);
-    renderer.bloom.intensity = look.bloom.value(now);
-    scene.environmentIntensity = look.env.value(now);
+    hemi.color.setRGB(0.79, 0.84, 1).lerp(new THREE.Color(1, 0.66, 0.46), w * 0.5);
+    hemi.intensity = (0.15 + 0.08 * w) * L.light;
+    key.intensity = 0.35 * L.light;
+    renderer.exposure = brightness.exposure.value(now);
+    renderer.bloom.intensity = L.bloom;
+    scene.environmentIntensity = brightness.env.value(now) * L.light;
+
+    // Climate tab heat shimmer over the heater area, while heating.
+    const lookFx = renderer.look;
+    const heater = views.find((v) => v.heat);
+    const shimmer = heater?.heat && !reduceMotion ? heater.heat.level(now) * L.w.climate : 0;
+    lookFx.u('uShimmer').value = shimmer > 0.001 && screenRect(heater!.heat!.box, lookFx.u('uRect').value) ? shimmer : 0;
+    lookFx.u('uTime').value = now;
+    lookFx.u('uDesat').value = look.offlineDesat(now);
   }
-  rig.update(now, dt);
+  rig.update(now);
+  const fog = scene.fog as THREE.Fog;
+  fog.near = Math.max(25, rig.view.dist + 10);
+  fog.far = Math.max(60, rig.view.dist + 45);
   warehouse?.updateFades(camera);
+  renderer.dissolve.alpha = 1 - smooth((now - dissolve.t0) / dissolve.dur);
   renderer.render(dt);
+  if (pendingCut) {
+    // The frame just drawn is the old view: keep it and fade it out over the new one.
+    renderer.dissolve.snapshot(renderer.gl);
+    pendingCut.apply();
+    dissolve.t0 = now;
+    dissolve.dur = pendingCut.seconds;
+    pendingCut = undefined;
+  }
   if (!SHOTS) labels.render(scene, camera);
   sendAnchors();
+  if (!shownSent && warehouse && cars.length === layout.parking.length) {
+    shownSent = true;
+    // The frame is on screen once the browser presents it, at the next animation frame.
+    requestAnimationFrame(() => {
+      shownMs = Math.round(performance.now()); // ms since navigation start
+      send({ type: 'shown', ms: shownMs });
+    });
+  }
+}
+
+/** Project a world box to a screen UV rect (0..1, y up). False when it is behind the camera. */
+function screenRect(box: THREE.Box3, out: THREE.Vector4): boolean {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const x of [box.min.x, box.max.x])
+    for (const y of [box.min.y, box.max.y])
+      for (const z of [box.min.z, box.max.z]) {
+        tmpV.set(x, y, z).applyMatrix4(camera.matrixWorldInverse);
+        if (tmpV.z > -0.1) return false;
+        tmpV.set(x, y, z).project(camera);
+        x0 = Math.min(x0, tmpV.x);
+        x1 = Math.max(x1, tmpV.x);
+        y0 = Math.min(y0, tmpV.y);
+        y1 = Math.max(y1, tmpV.y);
+      }
+  out.set((x0 + 1) / 2, (y0 + 1) / 2, (x1 + 1) / 2, (y1 + 1) / 2);
+  return true;
+}
+
+/** Pin anchors in CSS points: 0.9 m above each device, hidden off screen or under the inset bands. */
+function computeAnchors(): Record<string, [number, number, boolean]> {
+  camera.updateMatrixWorld();
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const band = rig.band();
+  const out: Record<string, [number, number, boolean]> = {};
+  for (const view of views) {
+    view.root.getWorldPosition(tmpV);
+    tmpV.y += PIN_HEIGHT;
+    const inFront = tmpV.clone().applyMatrix4(camera.matrixWorldInverse).z < 0;
+    tmpV.project(camera);
+    const x = ((tmpV.x + 1) / 2) * w;
+    const y = ((1 - tmpV.y) / 2) * h;
+    const visible = inFront && x >= 0 && x <= w && y >= band.top && y <= h - band.bottom;
+    out[view.device.id] = [Math.round(x * 10) / 10, Math.round(y * 10) / 10, visible];
+  }
+  return out;
 }
 
 function sendAnchors(): void {
-  if (!isNative() || !views.length) return;
-  camera.updateMatrixWorld();
-  const moved = !lastCam.equals(camera.matrixWorld);
-  if (!moved && !anchorsDirty) return;
+  if (!views.length || !initialized) return;
   const t = performance.now();
-  if (t - lastAnchors < 1000 / 30) return;
-  lastAnchors = t;
-  lastCam.copy(camera.matrixWorld);
+  if (!anchorsForce && t - lastAnchorsAt < 1000 / 30) return;
+  const next = computeAnchors();
+  const changed =
+    anchorsForce ||
+    anchorsDirty ||
+    Object.entries(next).some(([id, [x, y, v]]) => {
+      const p = lastAnchors[id];
+      return !p || Math.abs(p[0] - x) >= 0.5 || Math.abs(p[1] - y) >= 0.5 || p[2] !== v;
+    });
+  if (!changed) return;
+  anchorsForce = false;
   anchorsDirty = false;
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  const v = new THREE.Vector3();
-  const anchors: Record<string, [number, number, boolean]> = {};
-  for (const view of views) {
-    view.root.getWorldPosition(v);
-    const inFront = v.clone().applyMatrix4(camera.matrixWorldInverse).z < 0;
-    v.project(camera);
-    const x = ((v.x + 1) / 2) * w;
-    const y = ((1 - v.y) / 2) * h;
-    anchors[view.device.id] = [Math.round(x * 10) / 10, Math.round(y * 10) / 10, inFront && x >= 0 && x <= w && y >= 0 && y <= h];
-  }
-  send({ type: 'anchors', anchors });
+  lastAnchorsAt = t;
+  lastAnchors = next;
+  send({ type: 'anchors', anchors: next });
 }
 
 function loop(): void {
@@ -461,7 +762,7 @@ function loop(): void {
 window.addEventListener('resize', () => {
   renderer.resize();
   labels.setSize(window.innerWidth, window.innerHeight);
-  rig.refit();
+  VIEWPORT.value.set(window.innerWidth, window.innerHeight);
   anchorsDirty = true;
 });
 
@@ -473,24 +774,25 @@ function setScenario(name: Scenario): void {
 
 const ready = load().then(() => {
   if (!isNative()) {
+    initialized = true;
+    anchorsForce = true;
     setScenario('idle');
     if (!SHOTS) {
       startMock(store, devices, {
         scenario: setScenario,
-        camera: (p) => rig.goPreset(p),
-        mood: (c) => playMood(c),
-        select: (id) => (id ? focusOn(id) : select(null)),
+        send: (m) => handle(m),
+        select: (id) => select(id),
       });
     }
   }
-  updateLook(true);
+  updateBrightness(true);
   send({ type: 'ready', version: BRIDGE_VERSION });
 });
 
 const debug = {
   ready,
   stats: () => renderer.stats(),
-  frameFits: () => rig.frameFits(),
+  frameFit: () => rig.frameFit(),
   projectedBounds: () => rig.projectedBounds(),
   setTime: (s: number) => clock.setTime(s),
   pause: () => clock.pause(),
@@ -508,19 +810,63 @@ const debug = {
   setState: (name: Scenario) => {
     if (!SCENARIOS.includes(name)) throw new Error(`unknown state ${name}; use ${SCENARIOS.join(', ')}`);
     setScenario(name);
-    updateLook(true);
+    updateBrightness(true);
   },
   camera: (preset: Parameters<CameraRig['goPreset']>[0], instant = true) => {
+    if (selectedId) select(null, false);
     rig.goPreset(preset, instant);
+    rig.update();
     warehouse?.updateFades(camera, instant);
   },
   focus: (id: string, instant = false) => focusOn(id, instant),
-  select,
-  mood: (rgb: [number, number, number]) => handle({ type: 'mood', name: 'debug', color: rgb }),
+  select: (id: string | null, instant = false) => {
+    if (instant && id) focusOn(id, true);
+    select(id, !instant);
+  },
+  /** Settle every fade and the camera at the current time (shots). */
+  settle: () => {
+    rig.setInsets(rig.insets.top, rig.insets.bottom, true);
+    look.setTab(look.tab, true);
+    look.setSelected(!!selectedId, true);
+    look.setOnline(online, true);
+    rig.update();
+    warehouse?.updateFades(camera, true);
+  },
+  viewport: (top: number, bottom: number, instant = false) => {
+    rig.setInsets(top, bottom, instant);
+    anchorsDirty = true;
+  },
+  tab: (t: Tab, instant = false) => {
+    look.setTab(t, instant);
+    document.body.dataset.tab = t;
+  },
+  mood: (name: string, rgb: [number, number, number]) => handle({ type: 'mood', name, color: rgb }),
   send: (msg: Inbound) => handle(msg),
+  receive: (msg: unknown) => (window as unknown as { homedt: { receive(m: unknown): void } }).homedt.receive(msg),
   snapGarage: () => warehouse?.garage?.snap(warehouse.garage.target),
-  forceIdle: () => rig.forceIdle(),
-  cars: () => cars,
+  carLights: (head: number, tail: number) => cars.forEach((c) => c.setLights(head, tail)),
+  blink: (pattern: 'welcome' | 'hazard') => cars.forEach((c) => c.blink(pattern)),
+  cars: () => cars.map((c) => ({ id: c.bay.id, model: c.bay.model, placeholder: c.isPlaceholder, position: toLayout(c.root.position) })),
+  anchors: () => computeAnchors(),
+  /** Camera state for independent projection checks. */
+  cameraState: () => ({
+    position: camera.position.toArray(),
+    quaternion: camera.quaternion.toArray(),
+    fov: camera.fov,
+    aspect: camera.aspect,
+    near: camera.near,
+    far: camera.far,
+    shiftY: camera.shiftY,
+    width: window.innerWidth,
+    height: window.innerHeight,
+    band: rig.band(),
+    preset: rig.preset,
+    flying: rig.flying,
+  }),
+  intent: (): Intent['kind'] => rig.currentIntent.kind,
+  lookState: () => ({ tab: look.tab, reduceMotion, online, selected: selectedId, security, mode, insets: rig.insets, offlineDesat: look.offlineDesat() }),
+  shownMs: () => shownMs,
+  reflections: (on: boolean) => (renderer.reflection.enabled = on),
   scenarios: SCENARIOS,
 };
 (window as unknown as { __twin: { debug: typeof debug } }).__twin = { debug };
@@ -535,9 +881,9 @@ function backgroundTexture(): THREE.Texture {
   c.height = 512;
   const g = c.getContext('2d')!;
   const grad = g.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#0c1322');
-  grad.addColorStop(0.55, '#080c17');
-  grad.addColorStop(1, '#04060b');
+  grad.addColorStop(0, '#111729');
+  grad.addColorStop(0.55, '#0b0f1a');
+  grad.addColorStop(1, '#070a12');
   g.fillStyle = grad;
   g.fillRect(0, 0, 16, 512);
   const t = new THREE.CanvasTexture(c);
@@ -549,7 +895,7 @@ function ground(): THREE.Object3D {
   const { width: W, length: L } = layout.building;
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(80, 80),
-    new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0x1a2540, transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0x1a2540, transparent: true, depthWrite: false, fog: false }),
   );
   m.rotation.x = -Math.PI / 2;
   m.position.copy(P(W / 2, -0.02, L / 2));

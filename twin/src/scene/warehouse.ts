@@ -3,6 +3,7 @@ import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Layout } from '../types';
 import { clock, Fade } from '../clock';
 import { GarageDoor } from './garage';
+import { SHADOW_LAYER } from './reflection';
 
 /** A group of meshes that fades out when it sits between the camera and the room. */
 interface Fadeable {
@@ -24,6 +25,8 @@ export interface Warehouse {
   garage?: GarageDoor;
   /** Static meshes (shell and furniture) for reflections and shadows. */
   statics: THREE.Mesh[];
+  /** Always-on warm decor lights (string lights, lamp shade, couch cove), for bloom. */
+  glows: THREE.Mesh[];
   updateFades(camera: THREE.Camera, instant?: boolean): void;
 }
 
@@ -65,7 +68,10 @@ export function setupWarehouse(gltf: GLTF, layout: Layout): Warehouse {
     statics.push(...meshesOf(byName(n)));
   }
   // Shadow casters stay few: the couch (cars add their bodies), so the two shadow passes stay cheap.
-  for (const m of meshesOf(byName('static_man_cave'))) m.castShadow = (m.material as THREE.Material).name === 'velvet';
+  for (const m of meshesOf(byName('static_man_cave'))) {
+    m.castShadow = /^(velvet|cushion|throw|plant)/.test((m.material as THREE.Material).name);
+    if (m.castShadow) m.layers.enable(SHADOW_LAYER);
+  }
 
   // Fixtures, anchors, placeholder cars.
   const fixtures = new Map<string, THREE.Object3D>();
@@ -104,9 +110,22 @@ export function setupWarehouse(gltf: GLTF, layout: Layout): Warehouse {
   const door = layout.openings.find((o) => o.id === 'garage_door');
   const garage = door ? new GarageDoor(root, door, layout.building) : undefined;
 
+  const glows: THREE.Mesh[] = [];
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && (m.material as THREE.Material).name === 'warm_glow') glows.push(m);
+  });
+  for (const m of meshesOf(byName('static_decor'))) {
+    if (/^(soft_fabric|plant)/.test((m.material as THREE.Material).name)) {
+      m.castShadow = true;
+      m.layers.enable(SHADOW_LAYER);
+    }
+  }
+
   return {
     root,
     floor,
+    glows,
     fixtures,
     anchors,
     placeholders,
@@ -130,6 +149,8 @@ export function setupWarehouse(gltf: GLTF, layout: Layout): Warehouse {
           }
           mat.opacity = o;
         }
+        // The closed door would hide the front bays: it fades with the front wall, but stays readable.
+        if (f.name === 'wall_front') garage?.setOpacity(1 - ((1 - o) / (1 - WALL_FLOOR)) * 0.6);
       }
     },
   };

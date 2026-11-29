@@ -1,7 +1,7 @@
 // Named scenarios: complete Home Assistant state sets for the browser mock, debug.setState and shots.
 import type { Device, HAState } from './types';
 
-export const SCENARIOS = ['idle', 'party', 'garage_open', 'co_alert', 'night'] as const;
+export const SCENARIOS = ['idle', 'party', 'garage_open', 'co_alert', 'night', 'heating'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
 const st = (entity_id: string, state: string, attributes: Record<string, unknown> = {}): HAState => ({
@@ -24,17 +24,17 @@ interface Knobs {
 }
 
 const WARM = { color_temp_kelvin: 2700 };
-const NEUTRAL = { color_temp_kelvin: 3800 };
+const NEUTRAL = { color_temp_kelvin: 3000 };
 
 const KNOBS: Record<Scenario, Knobs> = {
   idle: {
     caveLight: [190, WARM],
     parkingLight: [200, NEUTRAL],
-    strip: [150, [150, 70, 255], 'None'],
+    strip: [170, [255, 150, 70], 'None'],
     tv: false,
     soundbar: null,
     garage: 'closed',
-    co: 0,
+    co: 2,
     heating: false,
     motion: false,
   },
@@ -69,6 +69,17 @@ const KNOBS: Record<Scenario, Knobs> = {
     garage: 'closed',
     co: 45,
     heating: false,
+    motion: false,
+  },
+  heating: {
+    caveLight: [190, WARM],
+    parkingLight: [200, NEUTRAL],
+    strip: [150, [255, 150, 70], 'None'],
+    tv: false,
+    soundbar: null,
+    garage: 'closed',
+    co: 2,
+    heating: true,
     motion: false,
   },
   night: {

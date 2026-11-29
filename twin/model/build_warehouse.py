@@ -20,7 +20,10 @@ Notes (this header is the model's README):
     placeholders > placeholder_sedan / placeholder_suv / placeholder_coupe (origin on the ground, nose toward
     glTF +Z like any glTF asset; the app turns cars to face the back wall).
 - Material names the app relies on: headlight, taillight, paint (cars); fixture_lens, led_strip, tv_screen,
-  status_led, thermostat_display (device glow); concrete (floor).
+  status_led, thermostat_display (device glow); concrete (floor); warm_glow (always-on string lights, lamp
+  shade and couch cove, added to bloom).
+- Cozy props (static_decor, decor_glow): cushions, a knit throw, a pouf, plants, string lights, a lamp, books
+  and a print. They share three vertex-colored materials (soft_fabric, decor, plant) to keep draw calls low.
 - Baking: static meshes get a second UV set ("lightmap"). Cycles bakes ambient occlusion and a soft base
   irradiance (one dim area light under the roof), multiplies them into one grayscale atlas, and the
   exporter writes it as the glTF occlusion texture on TEXCOORD_1. three.js applies it to all ambient and
@@ -111,6 +114,11 @@ def srgb(hexstr):
     return tuple(((x / 12.92) if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4) for x in c) + (1.0,)
 
 
+def srgb_display(hexstr):
+    """Hex -> linear RGBA for vertex colors (Blender stores float color layers in linear)."""
+    return srgb(hexstr)
+
+
 MATS = {}
 STATIC_MATS = set()
 GLTF_OUT = None
@@ -159,6 +167,17 @@ def material(name, color="#808080", rough=0.6, metal=0.0, static=False, emission
     return m
 
 
+def vc_material(name, rough=0.6, static=False, sheen=0.0):
+    """Principled material whose base color (and sheen tint) come from the mesh's vertex colors."""
+    m = material(name, "#ffffff", rough=rough, static=static, sheen=sheen, sheen_tint="#ffffff")
+    nt = m.node_tree
+    ca = nt.nodes.new("ShaderNodeVertexColor")
+    ca.layer_name = "Color"
+    ca.location = (-500, 300)
+    nt.links.new(ca.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    return m
+
+
 def image_from_array(name, arr, non_color=False):
     """arr: float32 (h, w, 4) in 0..1, row 0 = v 0."""
     h, w = arr.shape[:2]
@@ -186,16 +205,16 @@ def tex_node(m, img, uv_map="UVMap", x=-700, y=0):
 def mat_palette():
     """All materials of the scene. Static ones get the baked occlusion later."""
     # Shell
-    material("concrete", "#6c6f73", rough=0.35, static=True)
-    material("wall", "#3b4252", rough=0.85, static=True)
+    material("concrete", "#7a726b", rough=0.35, static=True)
+    material("wall", "#544a43", rough=0.88, static=True)
     material("wall_trim", "#1d2129", rough=0.6, metal=0.3, static=True)
     material("roof_ext", "#1a1d24", rough=0.8)
     material("ceiling", "#30343c", rough=0.55, metal=0.6, static=True)
     material("steel", "#3a3f48", rough=0.5, metal=0.7, static=True)
     # Man cave
-    material("velvet", "#8a3a22", rough=0.85, static=True, sheen=1.0, sheen_tint="#ffb38a")
-    material("couch_base", "#17181c", rough=0.6, static=True)
-    material("rug", "#4d4842", rough=0.95, static=True, sheen=0.5, sheen_tint="#d8cfc4")
+    material("velvet", "#b4532f", rough=0.85, static=True, sheen=1.0, sheen_tint="#ffc4a0")
+    material("couch_base", "#3a2a20", rough=0.6, static=True)
+    material("rug", "#cdb69a", rough=0.97, static=True, sheen=0.8, sheen_tint="#fff1de")
     material("walnut", "#4a2c1c", rough=0.5, static=True, coat=0.2)
     material("walnut_dark", "#24160f", rough=0.6, static=True)
     material("stone", "#c9bfb1", rough=0.4, static=True)
@@ -203,8 +222,13 @@ def mat_palette():
     material("speaker_fabric", "#26272b", rough=0.95, static=True)
     material("console_white", "#e6e6e8", rough=0.35, static=True)
     # Bathroom
-    material("bath_wall", "#4c4f57", rough=0.8, static=True)
-    material("bath_door", "#8a6f55", rough=0.55, static=True)
+    material("bath_wall", "#62574f", rough=0.8, static=True)
+    material("bath_door", "#a07a55", rough=0.55, static=True)
+    # Cozy props: one material per surface kind, colors per vertex (keeps draw calls low).
+    vc_material("soft_fabric", rough=0.9, static=True, sheen=0.9)
+    vc_material("decor", rough=0.55, static=True)
+    vc_material("plant", rough=0.6, static=True, sheen=0.25)
+    material("warm_glow", "#ffd29a", rough=0.4, emission="#ffb45c", emission_strength=9.0)
     # Moving parts and fixtures (not baked)
     material("door_slat_dyn", "#7a7f88", rough=0.38, metal=0.65)
     material("door_seal_dyn", "#111214", rough=0.8)
@@ -363,11 +387,17 @@ class Part:
             self.mats.append(mat_name)
         return self.mats.index(mat_name)
 
+    color = None  # set before adding pieces to vertex-colored materials (hex string)
+
     def _append(self, src, mat_name, smooth=False):
         idx = self.mi(mat_name)
         vmap = {}
         for v in src.verts:
             vmap[v] = self.bm.verts.new(v.co)
+        col = None
+        if self.color is not None:
+            layer = self.bm.loops.layers.float_color.get("Color") or self.bm.loops.layers.float_color.new("Color")
+            col = (layer, srgb_display(self.color))
         for f in src.faces:
             try:
                 nf = self.bm.faces.new([vmap[v] for v in f.verts])
@@ -375,7 +405,34 @@ class Part:
                 continue
             nf.material_index = idx
             nf.smooth = smooth or f.smooth
+            if col:
+                for loop in nf.loops:
+                    loop[col[0]] = col[1]
         src.free()
+
+    def blob(self, center, size, mat, rot=None, segs=12, rings=8):
+        """Smooth ellipsoid (leaves, pouf tops, bulbs)."""
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=segs, v_segments=rings, radius=0.5)
+        m = Matrix.Translation(center) @ (rot or Matrix.Identity(4)) @ Matrix.Diagonal((*size, 1))
+        bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+        self._append(bm, mat, smooth=True)
+
+    def pillow(self, center, size, mat, yaw=0.0, tilt=0.0, bevel=0.06):
+        """Puffy cushion: a heavily rounded box, yawed and tilted back."""
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.transform(bm, matrix=Matrix.Diagonal((*size, 1)), verts=bm.verts)
+        r = min(bevel, min(size) * 0.48)
+        bmesh.ops.bevel(bm, geom=list(bm.edges) + list(bm.verts), offset=r, offset_type="OFFSET", segments=4,
+                        profile=0.5, affect="EDGES", clamp_overlap=True)
+        # Puff: push the faces out a little toward the middle.
+        for v in bm.verts:
+            k = 1 + 0.18 * (1 - min(1, abs(v.co.x) / (size[0] / 2))) * (1 - min(1, abs(v.co.z) / (size[2] / 2)))
+            v.co.y *= k
+        m = Matrix.Translation(center) @ Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(tilt, 4, "X")
+        bmesh.ops.transform(bm, matrix=m, verts=bm.verts)
+        self._append(bm, mat, smooth=True)
 
     def box(self, mn, mx, mat, bevel=0.0, segs=2, smooth=None):
         """Axis-aligned box in Blender coordinates (min/max corners)."""
@@ -671,7 +728,7 @@ def build_couch(f, part):
     span = (v1 - v0 - 2 * depth) / nb
     for i in range(nb):
         a = v0 + depth + i * span
-        pieces.append(((u1 - depth + 0.02, a + 0.01, base_h), (u1 - back_t, a + span - 0.01, seat_h), "velvet", 0.07))
+        pieces.append(((u1 - depth + 0.02, a + 0.01, base_h), (u1 - back_t, a + span - 0.01, seat_h), "velvet", 0.1))
     # Corner cushions.
     for va, vb in ((v0 + back_t, v0 + depth - 0.01), (v1 - depth + 0.01, v1 - back_t)):
         pieces.append(((u1 - depth + 0.02, va, base_h), (u1 - back_t, vb, seat_h), "velvet", 0.07))
@@ -686,10 +743,6 @@ def build_couch(f, part):
     pieces.append(((u1 - back_t, v0 + 0.01, base_h), (u1 - 0.01, v1 - 0.01, back_h), "velvet", 0.09))
     pieces.append(((u0 + 0.01, v0 + 0.01, base_h), (u1 - back_t, v0 + back_t, back_h), "velvet", 0.09))
     pieces.append(((u0 + 0.01, v1 - back_t, base_h), (u1 - back_t, v1 - 0.01, back_h), "velvet", 0.09))
-    # Throw pillows.
-    for v in (v0 + depth + 0.25, v1 - depth - 0.25):
-        pieces.append(((u1 - back_t - 0.16, v - 0.22, seat_h - 0.02), (u1 - back_t - 0.02, v + 0.22, seat_h + 0.36),
-                       "velvet", 0.07))
     m = Matrix.Translation((cxr, cyr, 0)) @ Matrix.Rotation(rot, 4, "Z")
     for mn, mx, mat, bev in pieces:
         bm = bmesh.new()
@@ -708,8 +761,8 @@ def build_man_cave(static):
     for z in LAYOUT.get("zones", []):
         if z.get("style") == "rug":
             x0, y0, x1, y1 = z["rect"]
-            inset = 0.35
-            rounded_rect_slab(static, x0 + inset, y0 + inset, x1 - inset, y1 - inset, 0.0, 0.014, 0.08, "rug")
+            inset = 0.3
+            rounded_rect_slab(static, x0 + inset, y0 + inset, x1 - inset, y1 - inset, 0.0, 0.03, 0.45, "rug", segs=10)
 
     for f in LAYOUT.get("furniture", []):
         t = f["type"]
@@ -720,7 +773,7 @@ def build_man_cave(static):
             sx, sy = f["size"]
             hgt = f.get("height", 0.55)
             legs = 0.15
-            static.box((cx - sx / 2, cy - sy / 2, legs), (cx + sx / 2, cy + sy / 2, hgt), "walnut", bevel=0.012)
+            static.box((cx - sx / 2, cy - sy / 2, legs), (cx + sx / 2, cy + sy / 2, hgt), "walnut", bevel=0.04, segs=4)
             # Fluted front facing +x.
             nfl = int(sy / 0.045)
             for i in range(nfl):
@@ -733,7 +786,7 @@ def build_man_cave(static):
                     static.box((lx - 0.018, ly - 0.018, 0), (lx + 0.018, ly + 0.018, legs), "black_metal")
             # Freestanding fluted media wall behind the stand.
             px = cx - sx / 2 - 0.2
-            static.box((px - 0.1, cy - 1.6, 0), (px - 0.02, cy + 1.6, 2.5), "walnut_dark", bevel=0.01)
+            static.box((px - 0.1, cy - 1.6, 0), (px - 0.02, cy + 1.6, 2.5), "walnut_dark", bevel=0.03, segs=3)
             nsl = int(3.1 / 0.055)
             for i in range(nsl):
                 y = cy - 1.55 + i * 3.1 / max(1, nsl - 1)
@@ -757,6 +810,162 @@ def build_man_cave(static):
                        segs=3)
             static.box((cx - 0.135, cy - 0.155, hgt - 0.42), (cx + 0.135, cy + 0.155, hgt - 0.4), "black_metal",
                        bevel=0.005, segs=1)
+
+
+CUSHION = {"mustard": "#d9a03a", "sage": "#8aa483", "cream": "#ece1cc", "rust": "#c4673f", "blush": "#e3a99a"}
+
+
+def couch_frame():
+    f = next((f for f in LAYOUT.get("furniture", []) if f["type"] == "u_couch"), None)
+    return f["rect"] if f else None
+
+
+def build_plant(p, x, y, z, scale=1.0, kind="leafy"):
+    """Potted plant: rounded terracotta pot, soil, and leaves (big leafy, snake or small)."""
+    pot_r, pot_h = 0.2 * scale, 0.38 * scale
+    p.color = "#b9673f"
+    p.cyl((x, y, z + pot_h / 2), pot_r, pot_h, "z", "plant", segs=28, bevel=0.02 * scale, radius2=pot_r * 1.18)
+    p.color = "#3a2a1f"
+    p.cyl((x, y, z + pot_h - 0.015 * scale), pot_r * 1.08, 0.02, "z", "plant", segs=28)
+    rng = np.random.default_rng(int(x * 100 + y * 10))
+    top = z + pot_h
+    if kind == "snake":
+        for i in range(9):
+            a = i * 2.4
+            r = 0.05 * scale * (1 + i % 3)
+            h = (0.55 + 0.35 * rng.random()) * scale
+            lean = Matrix.Rotation(0.12 * math.cos(a), 4, "X") @ Matrix.Rotation(0.12 * math.sin(a), 4, "Y")
+            p.color = ["#4f7a3f", "#6b8f45", "#3f6b3a"][i % 3]
+            p.blob((x + r * math.cos(a), y + r * math.sin(a), top + h / 2), (0.07 * scale, 0.025 * scale, h), "plant",
+                   rot=Matrix.Rotation(a, 4, "Z") @ lean, segs=10, rings=8)
+        return
+    n = 16 if kind == "leafy" else 9
+    for i in range(n):
+        a = i * 2.39996
+        up = 0.25 + 0.75 * ((i * 7) % n) / n
+        reach = (0.18 + 0.3 * (1 - up)) * scale
+        h = top + (0.25 + 0.9 * up) * scale * (1.0 if kind == "leafy" else 0.45)
+        cx, cy = x + reach * math.cos(a), y + reach * math.sin(a)
+        # Stem from the pot to the leaf.
+        p.color = "#4a6a35"
+        mid = Vector(((x + cx) / 2, (y + cy) / 2, (top + h) / 2))
+        d = Vector((cx - x, cy - y, h - top))
+        rot = Vector((0, 0, 1)).rotation_difference(d.normalized()).to_matrix().to_4x4()
+        p.cyl(mid, 0.008 * scale, d.length, rot, "plant", segs=5, cap=False)
+        p.color = ["#4e8a46", "#62a052", "#3f7a3d", "#74ac5a"][i % 4]
+        leaf = (0.2 * scale, 0.11 * scale, 0.025 * scale) if kind == "leafy" else (0.1 * scale, 0.06 * scale, 0.02 * scale)
+        tilt = Matrix.Rotation(-0.5 + 0.6 * up, 4, "Y")
+        p.blob((cx, cy, h), leaf, "plant", rot=Matrix.Rotation(a, 4, "Z") @ tilt, segs=12, rings=6)
+
+
+def string_lights(glow, wire, a, b, sag=0.35, spacing=0.28):
+    """Catenary-ish string of warm bulbs between two points (Blender coords)."""
+    a, b = Vector(a), Vector(b)
+    n = max(2, int((b - a).length / spacing))
+    pts = []
+    for i in range(n + 1):
+        t = i / n
+        q = a.lerp(b, t)
+        q.z -= sag * 4 * t * (1 - t)
+        pts.append(q)
+    wire.color = "#2a2420"
+    for i in range(n):
+        d = pts[i + 1] - pts[i]
+        rot = Vector((0, 0, 1)).rotation_difference(d.normalized()).to_matrix().to_4x4()
+        wire.cyl((pts[i] + pts[i + 1]) / 2, 0.004, d.length, rot, "decor", segs=4, cap=False)
+    for q in pts[1:-1]:
+        glow.blob(q - Vector((0, 0, 0.045)), (0.045, 0.045, 0.06), "warm_glow", segs=10, rings=6)
+        wire.color = "#2a2420"
+        wire.cyl(q - Vector((0, 0, 0.012)), 0.01, 0.025, "z", "decor", segs=8)
+
+
+def build_decor():
+    """Warm, lived-in props for the man cave: cushions, a throw, plants, string lights, a lamp, books."""
+    deco = Part("static_decor")
+    glow = Part("decor_glow")
+    rect = couch_frame()
+    zone = next((z for z in LAYOUT.get("zones", []) if z["id"] == "man_cave"), None)
+    if not rect or not zone:
+        return
+    x0, y0, x1, y1 = rect
+    depth, seat_h, back_t = 0.95, 0.44, 0.24
+    # Cushions along the base of the U (against the backrest at x1).
+    bx = x1 - back_t - 0.1
+    for y, col, w in ((y0 + depth + 0.2, "mustard", 0.46), (y0 + depth + 0.62, "cream", 0.42),
+                      (y1 - depth - 0.6, "sage", 0.42), (y1 - depth - 0.18, "rust", 0.46)):
+        deco.color = CUSHION[col]
+        deco.pillow((bx, y, seat_h + w / 2 - 0.02), (w, 0.15, w), "soft_fabric", yaw=math.pi / 2 + 0.08 * math.sin(y * 7),
+                    tilt=-0.28)
+    # Corner cushions and one on each arm, leaning on the arm backrests.
+    for y, col, yaw in ((y0 + back_t + 0.1, "blush", 0.15), (y1 - back_t - 0.1, "mustard", -0.15)):
+        deco.color = CUSHION[col]
+        deco.pillow((x1 - depth / 2 - 0.05, y, seat_h + 0.2), (0.44, 0.15, 0.44), "soft_fabric", yaw=yaw,
+                    tilt=-0.3 if y < (y0 + y1) / 2 else 0.3)
+    deco.color = CUSHION["sage"]
+    deco.pillow((x0 + 0.55, y0 + back_t + 0.1, seat_h + 0.19), (0.42, 0.14, 0.42), "soft_fabric", yaw=-0.1, tilt=-0.3)
+    # Knit throw draped over the open end of the back arm.
+    deco.color = "#e9dcc4"
+    ty0, ty1 = y1 - depth + 0.08, y1 - back_t - 0.05
+    deco.box((x0 + 0.02, ty0, seat_h - 0.005), (x0 + 0.75, ty1, seat_h + 0.035), "soft_fabric", bevel=0.018, segs=3)
+    deco.box((x0 - 0.035, ty0, 0.16), (x0 + 0.02, ty1, seat_h + 0.03), "soft_fabric", bevel=0.017, segs=3)
+    for k in range(4):  # knit ridges
+        yy = ty0 + 0.08 + k * (ty1 - ty0 - 0.16) / 3
+        deco.cyl((x0 + 0.38, yy, seat_h + 0.04), 0.012, 0.7, "x", "soft_fabric", segs=8)
+    # Round knit pouf by the coffee table.
+    zx0, zy0, zx1, zy1 = zone["rect"]
+    deco.color = CUSHION["mustard"]
+    px, py = zx0 + 1.3, zy0 + 1.0
+    deco.cyl((px, py, 0.17), 0.28, 0.3, "z", "soft_fabric", segs=36, bevel=0.1, bsegs=4)
+    # Side table with a warm lamp, at the open end of the back arm.
+    sx, sy = x0 - 0.45, y1 - 0.4
+    deco.color = "#b98a5c"
+    deco.cyl((sx, sy, 0.49), 0.24, 0.04, "z", "decor", segs=40, bevel=0.012)
+    deco.cyl((sx, sy, 0.245), 0.03, 0.47, "z", "decor", segs=12)
+    deco.cyl((sx, sy, 0.015), 0.16, 0.03, "z", "decor", segs=32, bevel=0.01)
+    deco.color = "#efe6d6"
+    deco.cyl((sx + 0.05, sy, 0.6), 0.07, 0.18, "z", "decor", segs=24, bevel=0.03, radius2=0.05)
+    glow.color = None
+    glow.cyl((sx + 0.05, sy, 0.8), 0.15, 0.2, "z", "warm_glow", segs=32, radius2=0.11, cap=False)
+    # Books and a mug on the coffee table.
+    table = next((f for f in LAYOUT.get("furniture", []) if f["type"] == "table"), None)
+    if table:
+        tx, ty = table["center"]
+        th = table.get("height", 0.45)
+        for i, (col, w, d) in enumerate((("#2f4a6b", 0.26, 0.2), ("#c8a25a", 0.24, 0.18), ("#8b3f35", 0.22, 0.16))):
+            deco.color = col
+            deco.box((tx - w / 2, ty - 0.35 - d / 2, th + i * 0.032), (tx + w / 2, ty - 0.35 + d / 2, th + (i + 1) * 0.032 - 0.002),
+                     "decor", bevel=0.006, segs=2)
+        deco.color = "#f1ebe2"
+        deco.cyl((tx + 0.05, ty + 0.3, th + 0.05), 0.045, 0.1, "z", "decor", segs=24, bevel=0.008)
+    # Framed print above the couch, hung on the right wall (it fades with the wall).
+    art = Part("wall_right_art")
+    wx = W - WALL_T / 2 - 0.02
+    art.color = "#c9a477"
+    art.box((wx - 0.03, 1.75, 1.25), (wx, 3.05, 2.05), "decor", bevel=0.012)
+    for i, col in enumerate(("#e7d7bd", "#d58b5b", "#7f9c84", "#e3b65a")):
+        art.color = col
+        yy0 = 1.82 + i * 0.29
+        art.box((wx - 0.04, yy0, 1.32), (wx - 0.03, yy0 + 0.26, 1.98), "decor")
+    wall = bpy.data.objects.get("wall_right")
+    aob = art.build(sharp_angle=35)
+    if wall is not None:
+        aob.parent = wall
+        aob.matrix_parent_inverse = wall.matrix_world.inverted()
+    # Plants: a big leafy one by the media wall, a snake plant in the back corner, a small one on the stand.
+    build_plant(deco, zx0 + 0.45, zy0 + 0.45, 0.0, 1.25, "leafy")
+    build_plant(deco, zx1 - 0.35, zy1 - 0.35, 0.0, 1.0, "snake")
+    stand = next((f for f in LAYOUT.get("furniture", []) if f["type"] == "tv_stand"), None)
+    if stand:
+        cx, cy = stand["center"]
+        build_plant(deco, cx, cy - stand["size"][1] / 2 + 0.16, stand.get("height", 0.55), 0.38, "small")
+    # String lights: two warm strands across the man cave from the media wall to the side wall.
+    mx = zx0 + 0.15
+    for yy in (zy0 + 0.9, zy1 - 0.9):
+        string_lights(glow, deco, (mx, yy, 2.45), (W - WALL_T / 2, yy + 0.25, 2.75), sag=0.4)
+    # Warm cove glow under the couch plinth.
+    glow.box((x1 - depth + 0.08, y0 + 0.1, 0.01), (x1 - 0.1, y0 + 0.12, 0.03), "warm_glow")
+    deco.build(sharp_angle=35)
+    glow.build(sharp_angle=35)
 
 
 def build_rooms(static):
@@ -1114,7 +1323,8 @@ def static_objects():
 
 
 UV_WEIGHT = {"floor": 1.0, "roof_ceiling": 0.2, "roof_trusses": 0.3, "garage_rails": 0.4,
-             "wall_front": 0.3, "wall_back": 0.3, "wall_left": 0.3, "wall_right": 0.3, "static_man_cave": 1.6}
+             "wall_front": 0.3, "wall_back": 0.3, "wall_left": 0.3, "wall_right": 0.3, "static_man_cave": 1.6,
+             "static_decor": 1.2, "wall_right_art": 0.3}
 
 
 def setup_cycles():
@@ -1255,6 +1465,7 @@ def main():
     man = Part("static_man_cave")
     build_man_cave(man)
     man.build(sharp_angle=35)
+    build_decor()
     build_rooms(None)
     build_devices()
     build_placeholders()
@@ -1270,7 +1481,7 @@ def main():
     bpy.ops.export_scene.gltf(filepath=raw, export_format="GLB", export_yup=True, export_extras=True,
                               export_apply=True, export_lights=False, export_cameras=False,
                               export_image_format="AUTO", export_texcoords=True, export_normals=True,
-                              export_materials="EXPORT")
+                              export_materials="EXPORT", export_vertex_color="MATERIAL")
     log(f"exported {raw} ({os.path.getsize(raw) / 1e6:.1f} MB)")
     if OPTS["compress"]:
         script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "compress.mjs")
