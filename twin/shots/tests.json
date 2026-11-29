@@ -1,0 +1,254 @@
+{
+  "date": "2026-11-29T00:52:52.132Z",
+  "passed": 43,
+  "failed": 0,
+  "framing": {
+    "peek": {
+      "inside": true,
+      "fill": 0.92,
+      "box": {
+        "x0": 16.080262769414144,
+        "x1": 385.91971151723163,
+        "y0": 171.41463542345144,
+        "y1": 478.25098041953504
+      }
+    },
+    "half": {
+      "inside": true,
+      "fill": 0.92,
+      "box": {
+        "x0": 50.04741661272569,
+        "x1": 349.2871565288186,
+        "y0": 72.92013677735447,
+        "y1": 324.0798379531907
+      }
+    },
+    "full": {
+      "inside": true,
+      "fill": 0.92,
+      "box": {
+        "x0": 176.29708373589773,
+        "x1": 223.77221610142843,
+        "y0": 63.76000380163437,
+        "y1": 104.23999609330737
+      }
+    }
+  },
+  "results": [
+    {
+      "name": "ready is sent with version 1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "shown is sent once with ms since load",
+      "ok": true,
+      "detail": "962 ms"
+    },
+    {
+      "name": "no anchors before init",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "anchors are sent after init",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "anchors cover every device",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "init states reach the store",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "anchor tv_stand_strip within 2 pt of an independent projection",
+      "ok": true,
+      "detail": "off by 0.04 pt, visible true"
+    },
+    {
+      "name": "anchor garage_door within 2 pt of an independent projection",
+      "ok": true,
+      "detail": "off by 0.06 pt, visible true"
+    },
+    {
+      "name": "anchor thermostat within 2 pt of an independent projection",
+      "ok": true,
+      "detail": "off by 0.05 pt, visible true"
+    },
+    {
+      "name": "anchors are hidden inside the inset bands",
+      "ok": true,
+      "detail": "11 hidden at full"
+    },
+    {
+      "name": "viewport peek: building inside the band with a 4% margin",
+      "ok": true,
+      "detail": "{\"x0\":16,\"x1\":386,\"y0\":171,\"y1\":478}"
+    },
+    {
+      "name": "viewport peek: fills at least 80% of the limiting dimension",
+      "ok": true,
+      "detail": "92.0%"
+    },
+    {
+      "name": "viewport half: building inside the band with a 4% margin",
+      "ok": true,
+      "detail": "{\"x0\":50,\"x1\":349,\"y0\":73,\"y1\":324}"
+    },
+    {
+      "name": "viewport half: fills at least 80% of the limiting dimension",
+      "ok": true,
+      "detail": "92.0%"
+    },
+    {
+      "name": "viewport full: building inside the band with a 4% margin",
+      "ok": true,
+      "detail": "{\"x0\":176,\"x1\":224,\"y0\":64,\"y1\":104}"
+    },
+    {
+      "name": "viewport full: fills at least 80% of the limiting dimension",
+      "ok": true,
+      "detail": "92.0%"
+    },
+    {
+      "name": "viewport change eases (spring) to the new band",
+      "ok": true,
+      "detail": "shift 0.233 -> 0.406 -> 0.546"
+    },
+    {
+      "name": "states: bulk update",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "state: one entity",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tab: glow",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "tab: climate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera: top is the 2D view (straight down, 1 degree lens)",
+      "ok": true,
+      "detail": "fov 1.00"
+    },
+    {
+      "name": "camera: preset flight in progress",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "camera: preset reached",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "select: highlights and flies to the device",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "select null: clears and returns to the previous framing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "focus: flies to the device",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mood: wave plays without errors",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layer: security overlay off",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "mode and place: edit mode",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "viewport: insets stored",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "status offline: desaturates 40%",
+      "ok": true,
+      "detail": "desat 0.4"
+    },
+    {
+      "name": "status offline: state stored but lights hold",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "status online: back to normal",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "prefs: reduce motion on",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "prefs: camera change is a cut (no flight) with reduce motion",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "one-finger drag pans (the camera stops refitting)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "zoom stops at 6 m in and the overview distance (or 40 m) out",
+      "ok": true,
+      "detail": "6.00 .. 75.70 m"
+    },
+    {
+      "name": "gestures never fight a fly-to",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "double tap a zone frames it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "unknown messages are ignored (no error, no log)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "malformed JSON is logged, not thrown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no page errors",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}

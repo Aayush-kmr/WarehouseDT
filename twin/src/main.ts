@@ -189,7 +189,7 @@ async function load(): Promise<void> {
     c.reduceMotion = reduceMotion;
   }
   halos = new LampHalos(cars);
-  scene.add(halos.mesh);
+  scene.add(halos.mesh, halos.floor);
   buildHaze();
   buildMoodWave();
   buildDevices(devices);
@@ -866,6 +866,10 @@ const debug = {
   intent: (): Intent['kind'] => rig.currentIntent.kind,
   lookState: () => ({ tab: look.tab, reduceMotion, online, selected: selectedId, security, mode, insets: rig.insets, offlineDesat: look.offlineDesat() }),
   shownMs: () => shownMs,
+  entity: (id: string) => store.get(id),
+  /** Stop refitting (as after a user gesture). */
+  grab: () => rig.grab(),
+  view: () => ({ ...rig.view, target: rig.view.target.toArray(), equivalent: rig.equivalentDistance(), limits: rig.zoomLimits() }),
   reflections: (on: boolean) => (renderer.reflection.enabled = on),
   scenarios: SCENARIOS,
 };

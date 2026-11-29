@@ -4,6 +4,7 @@ import type { Device, HAState, Layout } from '../types';
 import { isOn, num, type StateStore } from '../state';
 import { clock, ColorFade, easeIn, easeInOut, easeOut, Fade, linear } from '../clock';
 import { P } from './coords';
+import { REFLECT_LAYER } from './reflection';
 import {
   coneMaterial,
   frustumMaterial,
@@ -197,7 +198,9 @@ export function createDeviceView(
   const sources: THREE.Mesh[] = [];
   fixture?.traverse((o) => (o as THREE.Mesh).isMesh && o.name !== 'rim' && o.name !== 'outline' && sources.push(o as THREE.Mesh));
   const overlays = sources.flatMap((src) => {
-    // Flat parts (screens, lenses, strips) get no hull: it would cover their face.
+    // Glowing faces and flat parts get no hull: it would cover their face.
+    const matName = (src.material as THREE.Material).name;
+    if (/^(tv_screen|led_strip|fixture_lens|status_led|thermostat_display)/.test(matName)) return [];
     src.geometry.computeBoundingBox();
     const size = src.geometry.boundingBox!.getSize(new THREE.Vector3()).multiply(src.getWorldScale(new THREE.Vector3()));
     if (Math.min(size.x, size.y, size.z) < 0.004) return [];
@@ -249,7 +252,12 @@ export function createDeviceView(
     case 'light':
     case 'switch': {
       const lens = ownMaterial(meshesWith(fixture, 'fixture_lens'));
-      meshesWith(fixture, 'fixture_lens').forEach((m) => env.bloom(m));
+      // Lenses glow (bloom) but stay out of the floor reflection: their hard rectangles read as square
+      // patches on the floor. The soft round pool is the light on the floor.
+      meshesWith(fixture, 'fixture_lens').forEach((m) => {
+        env.bloom(m);
+        m.layers.disable(REFLECT_LAYER);
+      });
       const isManCave = device.zone === 'man_cave';
       const spot = env.allocLight(() => {
         const l = new THREE.SpotLight(0xffffff, 0, 0, isManCave ? 0.85 : 0.8, 0.85, 2);
@@ -273,7 +281,7 @@ export function createDeviceView(
       pool.position.y = -y + 0.012;
       // Glow tab light cone: from the fixture to the floor.
       const coneMat = lightConeMaterial(env.coneAmount);
-      const coneGeo = new THREE.CylinderGeometry(0.16, Math.tan(0.62) * y, y - 0.1, 40, 1, true);
+      const coneGeo = new THREE.CylinderGeometry(0.16, 0.36 * y, y - 0.1, 40, 1, true);
       coneGeo.translate(0, -(y - 0.1) / 2 - 0.08, 0);
       const cone = new THREE.Mesh(coneGeo, coneMat);
       cone.renderOrder = 6;

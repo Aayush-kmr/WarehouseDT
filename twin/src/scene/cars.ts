@@ -67,36 +67,34 @@ export class CarRig {
   private blinkDur = 0;
   private hazard = false;
   private hazardStart = 0;
-  private headPool = lightPool(2.6, 4.2);
-  private tailPool = lightPool(2.4, 1.6);
   private length = 4.9;
-  private tmp = new THREE.Color();
   isPlaceholder = true;
   /** Reduce Motion: hazards hold steady instead of pulsing; the welcome blink becomes one soft glow. */
   reduceMotion = false;
   /** Current lamp output (0..1) and whether it is amber, read by the halos. */
   readonly out = { head: 0, tail: 0, amber: 0 };
 
-  constructor(readonly bay: Bay) {
+  constructor(
+    readonly bay: Bay,
+    private roomAhead = Infinity, // meters from the nose to the front wall
+  ) {
     this.root.name = bay.id;
     const [cx, cz] = bay.center;
     this.root.position.copy(P(cx, 0, cz));
     this.length = bay.size[1];
-    // Nose toward the back wall: layout +z, which is three -z.
-    this.headPool.position.set(0, 0.012, -(this.length / 2 + 1.9));
-    this.tailPool.position.set(0, 0.012, this.length / 2 + 0.6);
-    this.root.add(blobShadow(bay.size[0], bay.size[1]), this.headPool, this.tailPool);
+    this.root.add(blobShadow(bay.size[0], bay.size[1]));
   }
 
   /**
-   * Install a model (glTF convention, nose +Z) turned to face the back wall. Real cars are flattened to
+   * Install a model (glTF convention, nose +Z), parked nose out: facing the garage door on the front
+   * wall. Real cars are flattened to
    * one mesh per material (parked cars never move their wheels), which keeps draw calls low. `proxy` is
    * a low-poly stand-in drawn only into shadow maps and the floor reflection.
    */
   setModel(model: THREE.Object3D, placeholder: boolean, proxy?: THREE.Object3D): void {
     this.isPlaceholder = placeholder;
     const holder = new THREE.Group();
-    holder.rotation.y = Math.PI;
+    // glTF +Z is three +z, which is layout -z: toward the front wall and the garage door.
     const body = placeholder ? model : flatten(model);
     holder.add(body);
     body.position.set(0, 0, 0);
@@ -109,8 +107,8 @@ export class CarRig {
       box.setFromObject(body);
     }
     const c = box.getCenter(new THREE.Vector3());
-    body.position.x += c.x; // holder is turned 180 degrees, so local x and z flip
-    body.position.z += c.z;
+    body.position.x -= c.x;
+    body.position.z -= c.z;
     body.position.y -= box.min.y;
 
     const paintHex = PAINT[(this.bay.color ?? '').toLowerCase()] ?? DEFAULT_PAINT;
@@ -152,8 +150,8 @@ export class CarRig {
     if (!this.lampPoints.length) {
       const b = new THREE.Box3().setFromObject(body).applyMatrix4(inv);
       for (const sx of [-0.33, 0.33]) {
-        this.lampPoints.push({ pos: new THREE.Vector3(sx * size.x, 0.7, b.min.z), kind: 'head' });
-        this.lampPoints.push({ pos: new THREE.Vector3(sx * size.x, 0.85, b.max.z), kind: 'tail' });
+        this.lampPoints.push({ pos: new THREE.Vector3(sx * size.x, 0.7, b.max.z), kind: 'head' });
+        this.lampPoints.push({ pos: new THREE.Vector3(sx * size.x, 0.85, b.min.z), kind: 'tail' });
       }
     }
 
@@ -166,7 +164,7 @@ export class CarRig {
       const pHolder = new THREE.Group();
       pHolder.add(p);
       p.position.set(0, 0, 0);
-      p.rotation.set(0, Math.PI, 0);
+      p.rotation.set(0, 0, 0);
       p.scale.set(1, 1, 1);
       pHolder.updateMatrixWorld(true);
       const pb = new THREE.Box3().setFromObject(p);
@@ -262,11 +260,13 @@ export class CarRig {
     this.out.head = head;
     this.out.tail = tail;
     this.out.amber = amber;
-    const headColor = this.tmp.copy(amber ? AMBER : HEAD_POOL);
-    this.headPool.visible = head > 0.001;
-    this.headPool.material.color.copy(headColor).multiplyScalar(head * (amber ? 0.4 : 0.6));
-    this.tailPool.visible = tail > 0.001;
-    this.tailPool.material.color.copy(TAIL_POOL).multiplyScalar(tail * 0.5);
+  }
+
+  /** Floor light pools in front of and behind the car (root space): [center z, width, depth]. Nose
+   * toward the front wall (layout -z, three +z). */
+  get pools(): { head: [number, number, number]; tail: [number, number, number] } {
+    const depth = Math.max(0.8, Math.min(4.2, this.roomAhead - 0.1));
+    return { head: [this.length / 2 + depth / 2, 2.6, depth], tail: [-(this.length / 2 + 0.6), 2.4, 1.6] };
   }
 }
 
@@ -350,21 +350,24 @@ function fillMissing(g: THREE.BufferGeometry, names: Set<string>): void {
 }
 
 /**
- * Soft halo sprites at every lamp of every car in one instanced draw call. Each halo faces the camera
- * and fades as its lamp turns away.
+ * Car light glow for every car in two instanced draw calls: soft halo sprites at the lamps (each faces
+ * the camera and fades as its lamp turns away) and the light pools they throw on the floor.
  */
 export class LampHalos {
   readonly mesh: THREE.InstancedMesh;
+  readonly floor: THREE.InstancedMesh;
+  private rigs: CarRig[];
   private lamps: { rig: CarRig; pos: THREE.Vector3; dir: THREE.Vector3; kind: 'head' | 'tail' }[] = [];
   private color = new THREE.Color();
 
   constructor(rigs: CarRig[]) {
+    this.rigs = rigs;
     for (const rig of rigs) {
       rig.root.updateMatrixWorld(true);
       for (const l of rig.lampPoints) {
         const pos = l.pos.clone().applyMatrix4(rig.root.matrixWorld);
-        // Heads point toward the back wall (three -z), tails toward the front.
-        const dir = new THREE.Vector3(0, 0, l.kind === 'head' ? -1 : 1).applyQuaternion(rig.root.quaternion);
+        // Heads point toward the garage door (three +z), tails toward the back wall.
+        const dir = new THREE.Vector3(0, 0, l.kind === 'head' ? 1 : -1).applyQuaternion(rig.root.quaternion);
         this.lamps.push({ rig, pos, dir, kind: l.kind });
       }
     }
@@ -408,9 +411,38 @@ export class LampHalos {
       this.mesh.setMatrixAt(i, m);
       this.mesh.setColorAt(i, new THREE.Color(0, 0, 0));
     });
+
+    // Floor pools: head and tail per car.
+    const pool = lightPool(1, 1);
+    pool.geometry.rotateX(-Math.PI / 2);
+    pool.material.color.set(0xffffff); // per-instance colors carry the strength
+    this.floor = new THREE.InstancedMesh(pool.geometry, pool.material, Math.max(1, rigs.length * 2));
+    this.floor.name = 'car_light_pools';
+    this.floor.frustumCulled = false;
+    this.floor.renderOrder = 2;
+    rigs.forEach((rig, i) => {
+      const { head, tail } = rig.pools;
+      for (const [k, [z, w, d]] of [head, tail].entries()) {
+        const local = new THREE.Matrix4().makeScale(w, 1, d).setPosition(0, 0.012, z);
+        this.floor.setMatrixAt(i * 2 + k, new THREE.Matrix4().multiplyMatrices(rig.root.matrixWorld, local));
+        this.floor.setColorAt(i * 2 + k, new THREE.Color(0, 0, 0));
+      }
+    });
   }
 
   update(): void {
+    let any = false;
+    this.rigs.forEach((rig, i) => {
+      const o = rig.out;
+      this.color.copy(o.amber ? AMBER : HEAD_POOL).multiplyScalar(o.head * (o.amber ? 0.4 : 0.6));
+      this.floor.setColorAt(i * 2, this.color);
+      this.color.copy(TAIL_POOL).multiplyScalar(o.tail * 0.5);
+      this.floor.setColorAt(i * 2 + 1, this.color);
+      any ||= o.head > 0.001 || o.tail > 0.001;
+    });
+    this.floor.visible = any;
+    this.mesh.visible = any;
+    if (this.floor.instanceColor) this.floor.instanceColor.needsUpdate = true;
     this.lamps.forEach((l, i) => {
       const o = l.rig.out;
       if (l.kind === 'head') this.color.copy(o.amber ? AMBER : HEAD_POOL).multiplyScalar(o.head * 0.55);
@@ -430,7 +462,7 @@ export async function buildCars(
 ): Promise<CarRig[]> {
   const rigs = await Promise.all(
     layout.parking.map(async (bay) => {
-      const rig = new CarRig(bay);
+      const rig = new CarRig(bay, bay.center[1] - bay.size[1] / 2);
       const url = carModelUrl(bay.model);
       const [gltf, ph] = await Promise.all([url ? loadGLTF(renderer, url).catch((err) => (log(`car ${bay.model}: ${String(err)}, using placeholder`), undefined)) : undefined, placeholders]);
       const tpl = ph.get(VARIANT[bay.model ?? ''] ?? 'sedan') ?? ph.values().next().value;

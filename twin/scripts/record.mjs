@@ -1,106 +1,91 @@
-// Records deterministic 4-6 s WebM clips into shots/motion/<clip>.webm.
-// Usage: npm run record [-- <clip> ...]   (default: all clips). Needs a build in dist/.
-// Frames are stepped on the twin's frozen clock (1/30 s each) and encoded in the page with
-// WebCodecs (VP9) + webm-muxer, so clips are smooth and identical run to run, whatever the GPU speed.
+// Records deterministic WebM clips into shots/motion/<clip>.webm (402 x 874 at 2x, peek insets unless
+// noted). Usage: npm run record [-- <clip> ...] (default: all). Needs a build in dist/.
+// Frames are stepped on the twin's frozen clock (1/30 s each) and encoded in the page with WebCodecs
+// (VP9) + webm-muxer, so clips are smooth and identical run to run, whatever the GPU speed.
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { DIST, ROOT, SHOTS_DIR, launch, openTwin, serveDist } from './lib.mjs';
+import { DIST, ROOT, SHOTS_DIR, launch, openTwin, serveDist, stage } from './lib.mjs';
 
 const MUXER = join(ROOT, 'node_modules/webm-muxer/build/webm-muxer.js');
 const FPS = 30;
-const VIEW = { width: 393, height: 852, deviceScaleFactor: 2 };
+const VIEW = { width: 402, height: 874, deviceScaleFactor: 2 };
 
-const garage = (state, position) => ({
-  call: 'send',
-  args: [{ type: 'state', state: { entity_id: 'cover.garage_door', state, attributes: { current_position: position } } }],
-});
-const entity = (entity_id, state, attributes = {}) => ({ call: 'send', args: [{ type: 'state', state: { entity_id, state, attributes } }] });
+const msg = (m) => ({ call: 'send', args: [m] });
+const state = (entity_id, s, attributes = {}) => msg({ type: 'state', state: { entity_id, state: s, attributes } });
+const garage = (s, position) => state('cover.garage_door', s, { current_position: position });
+const co = (ppm) => state('sensor.kidde_co_level', String(ppm), { unit_of_measurement: 'ppm' });
+const strip = (rgb) => state('light.tv_stand_strip', 'on', { brightness: 230, rgb_color: rgb, effect: 'None' });
+const viewport = ([top, bottom]) => msg({ type: 'viewport', insetTop: top, insetBottom: bottom });
 
-// Each clip: starting state and camera, then timed actions (debug hook name + args).
+/** Each clip: a staged start (as in shots) and timed actions on the twin clock. */
 const CLIPS = {
-  garage: {
-    seconds: 6,
-    state: 'idle',
-    camera: 'garage',
-    actions: [{ t: 0.3, ...garage('opening', 100) }],
+  'tab-switch-all': {
+    seconds: 6.6,
+    start: { state: 'heating', actions: [{ t: 0, call: 'mood', args: ['party', [255, 61, 166]] }], at: 2 },
+    actions: [
+      { t: 0.5, ...msg({ type: 'tab', tab: 'glow' }) },
+      { t: 2.0, ...msg({ type: 'tab', tab: 'moods' }) },
+      { t: 3.5, ...msg({ type: 'tab', tab: 'climate' }) },
+      { t: 5.0, ...msg({ type: 'tab', tab: 'devices' }) },
+    ],
   },
-  welcome_blink: {
+  'inset-reframe': {
+    seconds: 5,
+    start: {},
+    actions: [
+      { t: 0.4, ...viewport([62, 539]) },
+      { t: 2.0, ...viewport([62, 768]) },
+      { t: 3.6, ...viewport([62, 266]) },
+    ],
+  },
+  'fly-to-and-back': {
+    seconds: 4.4,
+    start: {},
+    actions: [
+      { t: 0.3, ...msg({ type: 'select', deviceId: 'tv' }) },
+      { t: 2.6, ...msg({ type: 'select', deviceId: null }) },
+    ],
+  },
+  'garage-open-welcome': {
+    seconds: 6.5,
+    start: { preset: 'garage' },
+    actions: [
+      { t: 0.4, ...garage('opening', 20) },
+      { t: 1.4, ...garage('opening', 40) },
+      { t: 2.4, ...garage('opening', 60) },
+      { t: 3.4, ...garage('opening', 80) },
+      { t: 4.4, ...garage('open', 100) },
+    ],
+  },
+  'co-hazard': {
+    seconds: 6,
+    start: { preset: 'parking' },
+    actions: [
+      { t: 0.3, ...co(12) },
+      { t: 3.0, ...co(45) },
+    ],
+  },
+  'mood-wave-party': {
+    seconds: 3,
+    start: { tab: 'moods' },
+    actions: [{ t: 0.3, call: 'mood', args: ['party', [255, 61, 166]] }],
+  },
+  'offline-transition': {
     seconds: 4,
-    state: 'idle',
-    camera: 'parking',
-    actions: [{ t: 0.4, ...garage('opening', 100) }],
-  },
-  hazard: {
-    seconds: 6,
-    state: 'idle',
-    camera: 'parking',
+    start: {},
     actions: [
-      { t: 0.3, ...entity('sensor.kidde_co_level', '12', { unit_of_measurement: 'ppm' }) },
-      { t: 2.6, ...entity('sensor.kidde_co_level', '45', { unit_of_measurement: 'ppm' }) },
+      { t: 0.4, ...msg({ type: 'status', online: false }) },
+      { t: 2.4, ...msg({ type: 'status', online: true }) },
     ],
   },
-  light_change: {
+  'glow-strip-sweep': {
     seconds: 5,
-    state: 'idle',
-    camera: 'man_cave',
+    start: { tab: 'glow', actions: [{ t: 0, call: 'focus', args: ['tv_stand_strip'] }], at: 1.2 },
     actions: [
-      { t: 0.4, ...entity('light.man_cave', 'on', { brightness: 230, rgb_color: [255, 40, 160] }) },
-      { t: 0.4, ...entity('light.parking_left', 'on', { brightness: 200, rgb_color: [60, 120, 255] }) },
-      { t: 2.0, ...entity('light.man_cave', 'off') },
-      { t: 3.2, ...entity('light.man_cave', 'on', { brightness: 210, color_temp_kelvin: 2700 }) },
-      { t: 3.2, ...entity('light.parking_left', 'on', { brightness: 200, color_temp_kelvin: 3800 }) },
+      { t: 0.4, ...strip([255, 60, 160]) },
+      { t: 2.0, ...strip([60, 140, 255]) },
+      { t: 3.6, ...strip([255, 170, 60]) },
     ],
-  },
-  strip_effect: {
-    seconds: 6,
-    state: 'idle',
-    camera: 'man_cave',
-    focus: 'tv_stand_strip',
-    actions: [
-      { t: 0.2, ...entity('light.tv_stand_strip', 'on', { brightness: 255, rgb_color: [255, 255, 255], effect: 'Rainbow' }) },
-      { t: 2.2, ...entity('light.tv_stand_strip', 'on', { brightness: 255, rgb_color: [255, 60, 200], effect: 'Pulse' }) },
-      { t: 4.0, ...entity('light.tv_stand_strip', 'on', { brightness: 255, rgb_color: [80, 160, 255], effect: 'Chase' }) },
-    ],
-  },
-  mood_wave: {
-    seconds: 4,
-    state: 'idle',
-    camera: 'overview',
-    actions: [{ t: 0.3, call: 'mood', args: [[255, 110, 40]] }],
-  },
-  fly_to: {
-    seconds: 5,
-    state: 'idle',
-    camera: 'overview',
-    actions: [
-      { t: 0.3, call: 'focus', args: ['thermostat'] },
-      { t: 2.6, call: 'focus', args: ['tv'] },
-    ],
-  },
-  tv_on: {
-    seconds: 5,
-    state: 'idle',
-    camera: 'man_cave',
-    focus: 'tv',
-    actions: [
-      { t: 0.4, ...entity('media_player.samsung_tv', 'on') },
-      { t: 0.4, ...entity('media_player.soundbar', 'on', { volume_level: 0.7 }) },
-    ],
-  },
-  wall_fade: {
-    seconds: 5,
-    state: 'idle',
-    camera: 'overview',
-    actions: [
-      { t: 0.3, call: 'send', args: [{ type: 'camera', preset: 'garage' }] },
-      { t: 2.8, call: 'send', args: [{ type: 'camera', preset: 'overview' }] },
-    ],
-  },
-  idle_drift: {
-    seconds: 5,
-    state: 'night',
-    camera: 'overview',
-    actions: [{ t: 0, call: 'forceIdle', args: [] }],
   },
 };
 
@@ -118,18 +103,10 @@ await page.addScriptTag({ path: MUXER });
 for (const name of wanted.length ? wanted : Object.keys(CLIPS)) {
   const clip = CLIPS[name];
   const t0 = Date.now();
+  await stage(page, clip.start);
   const b64 = await page.evaluate(
     async ({ clip, fps }) => {
       const d = window.__twin.debug;
-      d.pause();
-      d.setTime(0);
-      d.setState(clip.state);
-      if (clip.camera) d.camera(clip.camera, true);
-      if (clip.focus) d.focus(clip.focus, true);
-      d.select(clip.focus ?? null);
-      d.render();
-      d.setTime(10); // let the starting state settle
-      d.render();
       const canvas = document.querySelector('canvas');
       const { width, height } = canvas;
       const target = new WebMMuxer.ArrayBufferTarget();
@@ -160,8 +137,7 @@ for (const name of wanted.length ? wanted : Object.keys(CLIPS)) {
     },
     { clip, fps: FPS },
   );
-  const file = join(out, `${name}.webm`);
-  writeFileSync(file, Buffer.from(b64, 'base64'));
+  writeFileSync(join(out, `${name}.webm`), Buffer.from(b64, 'base64'));
   console.log(`${name}.webm  ${clip.seconds}s  ${(Buffer.byteLength(b64, 'base64') / 1e6).toFixed(2)} MB  ${Date.now() - t0} ms`);
 }
 if (errors.length) console.log('page errors:', errors);

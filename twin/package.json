@@ -12,6 +12,7 @@
     "model": "cd .. && blender -b -P twin/model/build_warehouse.py -- --layout contracts/layout.json --out twin/public/models/warehouse.glb",
     "shots": "node scripts/shots.mjs",
     "record": "node scripts/record.mjs",
+    "test": "node scripts/test.mjs",
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
