@@ -45,25 +45,28 @@
       "center": [3.6, 3.2],
       "size": [2.0, 4.9],
       "model": "bmw_m5",
-      "color": "white"
+      "color": "grey"
     },
     {
       "id": "car_2",
       "center": [3.6, 9.2],
       "size": [2.0, 4.9],
-      "model": "bmw_x5"
+      "model": "bmw_x5",
+      "color": "white"
     },
     {
       "id": "car_3",
       "center": [9.6, 8.0],
       "size": [2.0, 4.9],
-      "model": "porsche_taycan"
+      "model": "porsche_taycan",
+      "color": "pastel blue"
     },
     {
       "id": "car_4",
       "center": [9.6, 13.6],
       "size": [2.0, 4.9],
-      "model": "lamborghini_revuelto"
+      "model": "lamborghini_revuelto",
+      "color": "orange"
     }
   ],
   "furniture": [

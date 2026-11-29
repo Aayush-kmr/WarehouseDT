@@ -51,3 +51,17 @@ Each session gets a one-line kickoff that points at its full brief in `docs/prom
 | twin-cars | `WarehouseDT-cars` | `Read docs/prompts/round1/README.md and docs/prompts/round1/twin-cars.md, then do the brief.` |
 | ios-foundation | `WarehouseDT-ios` | `Read docs/prompts/round1/README.md and docs/prompts/round1/ios-foundation.md, then do the brief.` |
 | hub | `WarehouseDT-hub` | `Read docs/prompts/round1/README.md and docs/prompts/round1/hub.md, then do the brief.` |
+
+## Round 2
+
+Two sessions. Reuse the Round 1 folders (they keep `node_modules`, the simulator and build caches). Leave `WarehouseDT-hub` alone: the dev hub runs from it.
+
+```bash
+cd ~/Documents/GitHub/WarehouseDT-ios  && git switch -c ios/screens main
+cd ~/Documents/GitHub/WarehouseDT-twin && git switch -c twin/integration main
+```
+
+| Session | Where | Kickoff |
+| --- | --- | --- |
+| ios-screens | `WarehouseDT-ios` | `Read docs/prompts/round2/README.md and docs/prompts/round2/ios-screens.md, then do the brief.` |
+| twin-integration | `WarehouseDT-twin` | `Read docs/prompts/round2/README.md and docs/prompts/round2/twin-integration.md, then do the brief.` |

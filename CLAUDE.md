@@ -9,7 +9,7 @@ One iPhone app that controls every smart device in the warehouse and shows them 
 | `contracts/` | Layout, device map, bridge protocol: the interfaces between workstreams | lead | `lead/` |
 | `docs/` | Session guide, status board, decision log | lead | `lead/` |
 | `hub/` | HA dev hub (Docker, demo devices), real hub setup, HA packages | hub | `hub/` |
-| `twin/` | three.js 3D twin (detailed meshes, no splats), bundled into the app as a folder served by a custom URL scheme; `twin/cars/` is owned by the twin-cars session | twin, twin-cars | `twin/` |
+| `twin/` | three.js 3D twin (detailed meshes, no splats), bundled into the app as a folder served by a custom URL scheme; `twin/cars/` holds the car pipeline and the four car `.glb` files | twin | `twin/` |
 | `ios/` | SwiftUI app (XcodeGen), HA login, websocket, tabs, twin host | ios | `ios/` |
 
 Work only inside your session's folders. Need a change elsewhere? Put it in your report under Contract requests or Blockers.
@@ -33,12 +33,14 @@ Work only inside your session's folders. Need a change elsewhere? Put it in your
 # twin
 cd twin && npm install
 npm run dev                # browser preview with a mock control panel
-npm run build              # typecheck + build
-npm run build:ios          # build into ios/HomeDT/Resources/twin
+npm run build              # typecheck + build the twin folder into twin/dist/
+npm run build:ios          # build, then copy the folder into ios/HomeDT/Resources/twin (served as homedt://twin/)
+npm run verify             # typecheck, build, contract check, shots and stats
 npm run check:contracts    # validate contracts/
 
 # hub (Mac, Docker)
-cd hub/dev && docker compose up -d     # dev HA at http://localhost:8123
+cd hub/dev && docker compose up -d     # dev HA + MQTT simulator at http://localhost:8123
+HA_TOKEN=$(security find-generic-password -s homedt-ha-token -w) ./verify.sh
 
 # ios (Mac, Xcode)
 cd ios && xcodegen && open HomeDT.xcodeproj

@@ -1,17 +1,4 @@
 {
-  "note": "Entity ID overrides for the dev Home Assistant (hub/dev, demo integration). Keys are device ids from devices.json. Verify against the dev hub's entity list on first run.",
-  "overrides": {
-    "garage_door": "cover.garage_door",
-    "tv": "media_player.lounge_room",
-    "soundbar": "media_player.walkman",
-    "tv_stand_strip": "light.living_room_rgbww_lights",
-    "man_cave_light": "light.kitchen_lights",
-    "parking_light_left": "light.ceiling_lights",
-    "parking_light_right": "light.office_rgbw_lights",
-    "tv_stand_sensor": "sensor.outside_temperature",
-    "thermostat": "climate.hvac",
-    "air_monitor": "sensor.carbon_monoxide",
-    "garage_camera": "camera.demo_camera",
-    "parking_motion": "binary_sensor.movement_backyard"
-  }
+  "note": "The dev hub (hub/dev) simulates devices with the production entity IDs from devices.json, so no overrides are needed. Keep the file so a future hub can remap IDs if it must.",
+  "overrides": {}
 }
