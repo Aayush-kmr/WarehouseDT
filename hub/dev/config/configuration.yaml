@@ -8,9 +8,18 @@ homeassistant:
   unit_system: us_customary
   packages: !include_dir_named packages
 
+# Zone and other secrets: copy hub/secrets.example.yaml to hub/dev/config/secrets.yaml (gitignored).
+
 http:
   cors_allowed_origins:
     - http://localhost:5173
+  # Layer 4: ban an IP after 5 failed logins. Unban: delete config/ip_bans.yaml, restart HA.
+  ip_ban_enabled: true
+  login_attempts_threshold: 5
+  # Real hub behind the Cloudflared add-on: uncomment so bans hit the caller, not the tunnel.
+  # use_x_forwarded_for: true
+  # trusted_proxies:
+  #   - 172.30.33.0/24
 
 # MQTT has no media player, so the TV and soundbar wrap a simulated power switch and volume number.
 # The entity ID comes from the name: "Samsung TV" -> media_player.samsung_tv.
@@ -60,3 +69,36 @@ media_player:
           entity_id: number.soundbar_volume
         data:
           value: "{{ volume_level }}"
+
+# --- Garage safety test helpers (dev hub only) ---------------------------------------------
+# Test-only auto-close delay for script.homedt_garage_remote_open. The real hub has no such
+# helper, so it always uses 5 minutes. Resets to 300 s on restart.
+input_number:
+  homedt_garage_auto_close_seconds:
+    name: Garage auto-close delay (test only)
+    icon: mdi:timer-cog-outline
+    min: 35
+    max: 300
+    step: 5
+    initial: 300
+    unit_of_measurement: s
+
+# The push relay (hub/push) in log mode posts each push here instead of calling Apple.
+automation homedt_dev:
+  - id: homedt_dev_push_log
+    alias: "Dev: push relay log"
+    mode: queued
+    max: 50
+    triggers:
+      - trigger: webhook
+        webhook_id: homedt_dev_push_log
+        allowed_methods: [POST]
+        local_only: true
+    actions:
+      - action: persistent_notification.create
+        data:
+          notification_id: "homedt_push_{{ trigger.json.id }}"
+          title: "Push: {{ trigger.json.title }}"
+          message: >-
+            {{ trigger.json.body }}
+            (category {{ trigger.json.category or 'none' }}, to {{ trigger.json.device }})

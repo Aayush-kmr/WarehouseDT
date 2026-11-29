@@ -1,0 +1,30 @@
+# Home Assistant OS local add-on manifest. Copy this folder to /addons/homedt_push on the hub
+# (hub/README.md, Real hub). Home Assistant reaches it at http://local-homedt-push:8080/push.
+# The .p8 key goes in /ssl/homedt/ on the hub; key ID, team ID and bundle ID are add-on options.
+name: HomeDT push relay
+version: "1.0.0"
+slug: homedt_push
+description: Sends HomeDT alerts from Home Assistant to the iPhone app through Apple push.
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: services
+boot: auto
+map:
+  - type: ssl
+    read_only: true
+options:
+  mode: apns
+  apns_env: sandbox
+  key_path: /ssl/homedt/AuthKey.p8
+  key_id: ""
+  team_id: ""
+  bundle_id: ""
+schema:
+  mode: list(apns|log)
+  apns_env: list(sandbox|production)
+  key_path: str
+  key_id: str
+  team_id: str
+  bundle_id: str
