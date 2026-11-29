@@ -1,0 +1,7 @@
+realhub.sh  2026-11-29T17:42:27Z  hub http://localhost:8123
+  zone.warehouse: 1
+  script.homedt_garage_open: off
+  script.homedt_garage_remote_open: off
+  script.homedt_garage_keep_open: off
+  timer.homedt_garage_auto_close: idle
+FAIL  hub logbook has no outside_zone refusal since 2026-11-29T17:42:28

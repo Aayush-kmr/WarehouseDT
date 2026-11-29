@@ -17,6 +17,8 @@ import Foundation
 ///   -focus <device id>  fly the twin camera to that device once it loads
 ///   -holdLoading        keep the native loading state up (for the loading screenshot)
 ///   -holdFaceID         keep the garage in its Face ID confirming state (screenshot)
+///   -skipNearCheck      turn off the app's own near check (layer 1) so a fix from outside reaches the hub and
+///                       its refusal can be proven end to end (realhub.sh). Face ID still runs. Never in Release.
 ///   -holdChecking       keep the garage knob holding with its spinner while it looks for a fix (screenshot)
 ///   -loginStep connecting  hold the login connecting step (screenshot)
 ///   -reduceMotion       force the Reduce Motion fallbacks (same reason)
@@ -47,6 +49,7 @@ enum LaunchOptions {
     static let holdLoading = arguments.contains("-holdLoading")
     static let holdFaceID = arguments.contains("-holdFaceID")
     static let holdChecking = arguments.contains("-holdChecking")
+    static let skipNearCheck = arguments.contains("-skipNearCheck")
     static let loginStep = value(after: "-loginStep")
     static let reduceTransparency = arguments.contains("-reduceTransparency")
     static let reduceMotion = arguments.contains("-reduceMotion")
@@ -64,6 +67,7 @@ enum LaunchOptions {
     static let holdLoading = false
     static let holdFaceID = false
     static let holdChecking = false
+    static let skipNearCheck = false
     static let loginStep: String? = nil
     static let reduceTransparency = false
     static let reduceMotion = false

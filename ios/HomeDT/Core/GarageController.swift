@@ -237,7 +237,9 @@ final class GarageController {
         case .whenInUse, .always: break
         }
         guard let zone else { return .unknown }
-        if let fix = location.latest, fix.accuracy <= LocationFix.maxAccuracy * 2 { return zone.contains(fix) ? .near : .away }
+        if let fix = location.latest, fix.accuracy <= LocationFix.maxAccuracy * 2 {
+            return zone.contains(fix) || LaunchOptions.skipNearCheck ? .near : .away
+        }
         switch location.region {
         case .inside: return .near
         case .outside: return .away
@@ -266,7 +268,7 @@ final class GarageController {
         let clearPreview: () -> Void = { [weak self] in self?.bridge?.clearPreview(garage.id) }
 
         // Layer 1: a fresh, accurate fix inside the zone. Normally already here; rarely, wait up to 2 s.
-        guard let fix = await freshFix(), let zone, zone.contains(fix) else {
+        guard let fix = await freshFix(), let zone, zone.contains(fix) || LaunchOptions.skipNearCheck else {
             fail(clearPreview)
             updateProximity()
             return

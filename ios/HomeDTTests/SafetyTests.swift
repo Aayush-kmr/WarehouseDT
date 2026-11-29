@@ -540,3 +540,25 @@ struct DemoLocationTests {
         #expect(none.latest == nil)
     }
 }
+
+// MARK: - Region monitor (crash on a signed-in launch with Always location, 2026-11-29)
+
+@MainActor
+struct RegionWatcherTests {
+    /// The live app aborted in CLMonitor.init ("Monitor name is not valid": the name had a dot). This makes the
+    /// real monitor and changes its zone a few times, as sign-in, reconnects and sign-out do.
+    @Test func theRealMonitorStartsAndKeepsOneInstance() async {
+        let watcher = RegionWatcher.shared
+        #expect(RegionWatcher.name.allSatisfy { $0.isLetter || $0.isNumber })
+        let a = WarehouseZone(latitude: DemoHub.zoneCenter.latitude, longitude: DemoHub.zoneCenter.longitude, radius: 150)
+        var b = a
+        b.radius = 200
+        watcher.watch(a)
+        watcher.watch(nil)
+        await watcher.watch(b).value
+        #expect(watcher.watching == b)
+        #expect(watcher.created == 1)
+        await watcher.watch(nil).value
+        #expect(watcher.watching == nil)
+    }
+}

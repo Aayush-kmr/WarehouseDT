@@ -210,6 +210,12 @@ struct TwinLoadingCover: View {
                     if !model.bridge.debugTargets.isEmpty {
                         Text("Twin targets").accessibilityIdentifier("twin.targets").accessibilityValue(model.bridge.debugTargets)
                     }
+                    if model.garage.refused {
+                        Text("Garage refused").accessibilityIdentifier("garage.refused").accessibilityValue(model.garage.refusedReason ?? "no_movement")
+                    }
+                    if let timing = model.garage.lastTiming {
+                        Text("Garage timing").accessibilityIdentifier("garage.timing").accessibilityValue(timing.line)
+                    }
                     #endif
                 }
                 .font(.system(size: 1)).foregroundStyle(.clear).allowsHitTesting(false)

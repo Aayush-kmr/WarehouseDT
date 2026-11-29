@@ -43,3 +43,69 @@ ensure_project() {
   fi
   (cd "$IOS_DIR" && xcodegen -q)
 }
+
+# --- Dev hub helpers (realhub.sh, record.sh garage-*). The HA token comes from the Keychain and is never printed.
+HUB=${HUB:-http://localhost:8123}
+HUB_CHECKS="$IOS_DIR/build/hub-checks.txt"
+ha_token() { [[ -n "${HA_TOKEN:-}" ]] || HA_TOKEN=$(security find-generic-password -s "${HA_TOKEN_SERVICE:-homedt-ha-token}" -w); }
+ha_get() { # ha_get <path>; token via stdin so it never shows in ps
+  ha_token; printf 'Authorization: Bearer %s' "$HA_TOKEN" | curl -s --max-time 10 -H @- "$HUB$1"
+}
+ha_post() { # ha_post <path> <json> -> HTTP status
+  ha_token; printf 'Authorization: Bearer %s' "$HA_TOKEN" | curl -s -o /dev/null -w "%{http_code}" --max-time 10 \
+    -H @- -H "Content-Type: application/json" -X POST "$HUB$1" -d "$2"
+}
+garage_state() { ha_get /api/states/cover.garage_door | jq -r .state; }
+# Closes the dev hub's door if a run left it open.
+garage_closed() {
+  [[ $(garage_state) == closed ]] && return
+  echo "  garage is $(garage_state): closing it (HTTP $(ha_post /api/services/cover/close_cover '{"entity_id":"cover.garage_door"}'))"
+  for _ in {1..60}; do [[ $(garage_state) == closed ]] && break; sleep 2; done
+}
+# Simulator location: near = zone.warehouse's center, away = 3 km north of it. Coordinates are never printed.
+sim_location() { # sim_location <udid> near|away
+  local zone lat lon
+  zone=$(ha_get /api/states/zone.warehouse)
+  lat=$(jq -r .attributes.latitude <<<"$zone"); lon=$(jq -r .attributes.longitude <<<"$zone")
+  [[ $2 == away ]] && lat=$(python3 -c "print($lat + 0.027)")
+  xcrun simctl location "$1" set "$lat,$lon"
+}
+check() { # check <PASS|FAIL> <text>
+  echo "$1  $2" | tee -a "$HUB_CHECKS"
+}
+# Acts on the "HOMEDT_STEP <n> <step> <arg>" lines a UI test prints, until the test process exits:
+#   face-id <why>             the simulator's matching face
+#   location near|away        moves the simulator
+#   timer active|idle         checks the hub's timer.homedt_garage_auto_close
+#   external-toggle <entity>  toggles it through the HA REST API
+run_steps() { # run_steps <udid> <log> <pid>
+  local udid=$1 log=$2 pid=$3 handled="" n step arg state
+  while kill -0 "$pid" 2>/dev/null; do
+    while read -r _ n step arg; do
+      [[ "$handled" == *"|$n|"* ]] && continue
+      handled+="|$n|"
+      case $step in
+        face-id)
+          sleep "${FACE_ID_DELAY:-0.8}"
+          xcrun simctl spawn "$udid" notifyutil -p com.apple.BiometricKit_Sim.pearl.match
+          echo "  face id ($arg): sent matching face" ;;
+        location)
+          sim_location "$udid" "$arg"
+          echo "  location: $arg" ;;
+        timer)
+          state=$(ha_get /api/states/timer.homedt_garage_auto_close | jq -r .state)
+          if [[ $state == "$arg" ]]; then check PASS "hub timer.homedt_garage_auto_close is $state"
+          else check FAIL "hub timer.homedt_garage_auto_close is $state, expected $arg"; fi ;;
+        external-toggle)
+          echo "  external toggle $arg: HTTP $(ha_post "/api/services/${arg%%.*}/toggle" "{\"entity_id\":\"$arg\"}")" ;;
+      esac
+    done < <(grep -ao "HOMEDT_STEP .*" "$log" 2>/dev/null)
+    sleep 0.3
+  done
+}
+# Face ID enrolled and Always location granted, so opening never falls back to the passcode or a prompt.
+sim_safety_ready() {
+  xcrun simctl spawn "$1" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+  xcrun simctl spawn "$1" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+  xcrun simctl privacy "$1" grant location-always "$BUNDLE_ID" 2>/dev/null || true
+}

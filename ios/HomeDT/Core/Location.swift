@@ -107,13 +107,11 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
     var onRegionEvent: ((Bool, LocationFix?) -> Void)?
 
     private let manager = CLLocationManager()
-    private var monitorTask: Task<Void, Never>?
     private var monitored: WarehouseZone?
-    private static let monitorName = "homedt.warehouse"
-    private static let conditionId = "warehouse"
 
     override init() {
         super.init()
+        RegionWatcher.shared.onEvent = { [weak self] state in self?.regionChanged(state) }
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.distanceFilter = 10
@@ -145,23 +143,8 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
         let want = auth == .always ? zone : nil
         guard want != monitored else { return }
         monitored = want
-        monitorTask?.cancel()
-        monitorTask = nil
         region = .unknown
-        let name = Self.monitorName, id = Self.conditionId
-        monitorTask = Task { [weak self] in
-            let monitor = await CLMonitor(name)
-            await monitor.remove(id)
-            guard let want, !Task.isCancelled else { return }
-            let condition = CLMonitor.CircularGeographicCondition(center: want.center, radius: want.radius)
-            await monitor.add(condition, identifier: id, assuming: .unknown)
-            do {
-                for try await event in await monitor.events where event.identifier == id {
-                    guard !Task.isCancelled else { return }
-                    self?.regionChanged(event.state)
-                }
-            } catch {}
-        }
+        RegionWatcher.shared.watch(want)
     }
 
     private func regionChanged(_ state: CLMonitor.Event.State) {
@@ -201,6 +184,58 @@ final class CoreLocationSource: NSObject, LocationSource, CLLocationManagerDeleg
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {}
+}
+
+/// The app's one `CLMonitor`, watching only the warehouse region. Core Location allows one monitor per name at a
+/// time and only plain names, and the monitor must be made again at each launch to get the events that woke the app.
+@MainActor
+final class RegionWatcher {
+    static let shared = RegionWatcher()
+    /// Letters and digits only: Core Location rejects other names ("Monitor name is not valid").
+    static let name = "HomeDTWarehouse"
+    static let conditionId = "warehouse"
+
+    var onEvent: ((CLMonitor.Event.State) -> Void)?
+    /// How many monitors were made (tests: one, however often the zone changes).
+    private(set) var created = 0
+    private(set) var watching: WarehouseZone?
+    private var monitor: Task<CLMonitor, Never>?
+    private var queue: Task<Void, Never>?
+
+    /// Watches `zone` (nil stops). Calls run in order.
+    @discardableResult
+    func watch(_ zone: WarehouseZone?) -> Task<Void, Never> {
+        let previous = queue
+        let task = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            let m = await self.shared()
+            await m.remove(Self.conditionId)
+            if let zone {
+                await m.add(CLMonitor.CircularGeographicCondition(center: zone.center, radius: zone.radius),
+                            identifier: Self.conditionId, assuming: .unknown)
+            }
+            self.watching = zone
+        }
+        queue = task
+        return task
+    }
+
+    private func shared() async -> CLMonitor {
+        if let monitor { return await monitor.value }
+        created += 1
+        let made = Task { await CLMonitor(Self.name) }
+        monitor = made
+        let m = await made.value
+        Task { [weak self] in
+            do {
+                for try await event in await m.events where event.identifier == Self.conditionId {
+                    self?.onEvent?(event.state)
+                }
+            } catch {}
+        }
+        return m
+    }
 }
 
 /// The demo's simulated spot (`-scenario garage_near`, `garage_away`, ...). No Core Location at all.
