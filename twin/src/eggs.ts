@@ -98,6 +98,7 @@ export class Eggs {
     const { width: W, length: L, height: H } = layout.building;
     this.shadow.scale.set(W * 1.25, L * 1.18, 1);
     this.shadow.position.copy(P(W / 2, -0.015, L / 2));
+    this.env.look.uniforms.uDiscoBox.value.set(-0.35, -L - 0.35, W + 0.35, 0.35);
     this.table.scale.set(W * 3.2, L * 2.6, 1);
     this.table.position.copy(P(W / 2, -0.018, L / 2));
     root.updateMatrixWorld(true);
@@ -400,7 +401,7 @@ export class Eggs {
     const k = THREE.MathUtils.clamp(h / LIFT_M, 0, 1.2);
     this.shadow.visible = this.table.visible = k > 0.005;
     this.shadow.material.opacity = 0.85 * Math.min(1, k);
-    this.table.material.color.setRGB(0.16, 0.2, 0.32).multiplyScalar(Math.min(1, k));
+    this.table.material.color.setRGB(0.05, 0.065, 0.1).multiplyScalar(Math.min(1, k));
     // Higher means a larger, softer shadow.
     const s = 0.95 + 0.2 * k;
     this.shadow.scale.set(W * 1.25 * s, L * 1.18 * s, 1);

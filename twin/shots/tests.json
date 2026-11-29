@@ -1,6 +1,6 @@
 {
-  "date": "2026-11-29T04:53:05.802Z",
-  "passed": 75,
+  "date": "2026-11-29T05:19:38.922Z",
+  "passed": 80,
   "failed": 0,
   "framing": {
     "peek": {
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "10414 ms"
+      "detail": "1104 ms"
     },
     {
       "name": "no anchors before init",
@@ -216,9 +216,9 @@
       "detail": ""
     },
     {
-      "name": "one-finger drag pans (the camera stops refitting)",
+      "name": "one-finger drag orbits (azimuth and elevation) and the building stays put on screen",
       "ok": true,
-      "detail": ""
+      "detail": "turned -21 degrees, center moved 3.3 pt"
     },
     {
       "name": "zoom stops at 6 m in and the overview distance (or 40 m) out",
@@ -263,7 +263,7 @@
     {
       "name": "anchors keep up at about 30 per second during a sheet drag",
       "ok": true,
-      "detail": "30 in 1 s"
+      "detail": "28 in 1 s"
     },
     {
       "name": "pull below peek zooms in, never past 1.15x, and settles on release",
@@ -278,17 +278,22 @@
     {
       "name": "tab moods drifts slowly (12 s loop, up to 8 degrees)",
       "ok": true,
-      "detail": "-5.6 degrees in 3 s"
+      "detail": "-6.3 degrees in 3 s"
     },
     {
-      "name": "cameraMoved true when a pan leaves the tab default",
+      "name": "cameraMoved true when an orbit leaves the tab default",
       "ok": true,
       "detail": ""
     },
     {
-      "name": "pan has momentum that dies out in about 0.6 s",
+      "name": "orbit has momentum that dies out in about 0.6 s",
       "ok": true,
-      "detail": "2.62 m glide, 0.004 m after"
+      "detail": "23.7 degrees glide, 0.44 after"
+    },
+    {
+      "name": "no panning: the orbit target never moves during a drag or its momentum",
+      "ok": true,
+      "detail": "0.0e+0 m"
     },
     {
       "name": "double tap on empty floor returns to the tab default (cameraMoved false, light haptic)",
@@ -346,6 +351,11 @@
       "detail": ""
     },
     {
+      "name": "pinch zooms toward the building (its center stays within 12 pt)",
+      "ok": true,
+      "detail": "moved 0.0 pt"
+    },
+    {
       "name": "zoom: rigid haptic once at the outer limit (rubber band)",
       "ok": true,
       "detail": ""
@@ -392,6 +402,21 @@
     },
     {
       "name": "preview garage then state: the real position takes over from 15%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "surroundings are built and stay out of anchors",
+      "ok": true,
+      "detail": "{\"trees\":8,\"bushes\":10,\"hedges\":112,\"drawCalls\":7}"
+    },
+    {
+      "name": "taps on the driveway, trees and street pick nothing",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "double tap on the driveway (empty space) returns to the tab default",
       "ok": true,
       "detail": ""
     },

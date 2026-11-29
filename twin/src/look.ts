@@ -10,8 +10,11 @@ const DISCO_GLSL = /* glsl */ `
 uniform float uDisco;
 uniform vec3 uDiscoPos;
 uniform float uDiscoSpin;
+uniform vec4 uDiscoBox;
 float discoHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 discoSpots(vec3 p, vec3 n) {
+  // Walls stop the light: no spots outside the building (the yard, the street).
+  if (p.x < uDiscoBox.x || p.x > uDiscoBox.z || p.z < uDiscoBox.y || p.z > uDiscoBox.w) return vec3(0.0);
   vec3 r = p - uDiscoPos;
   float dist = max(length(r), 1e-3);
   vec3 d = r / dist;
@@ -76,6 +79,8 @@ export class Look {
     uDisco: { value: 0 },
     uDiscoPos: { value: new THREE.Vector3() },
     uDiscoSpin: { value: 0 },
+    /** Building footprint in world x/z (min x, min z, max x, max z). */
+    uDiscoBox: { value: new THREE.Vector4(-1e3, -1e3, 1e3, 1e3) },
   };
   /** Shared by every light cone (Glow tab). */
   readonly coneAmount = { value: 0 };

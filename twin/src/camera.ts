@@ -123,8 +123,10 @@ export class CameraRig {
   /** Set by the diorama egg: gestures only land it. */
   diorama = false;
   readonly gesture = new Gestures(this);
-  // Momentum (free camera after a gesture): target m/s, log zoom /s, azimuth and elevation rad/s.
-  readonly vel = { pan: new THREE.Vector3(), zoom: 0, az: 0, el: 0 };
+  // Momentum (free camera after a gesture): log zoom /s, azimuth and elevation rad/s. No panning.
+  readonly vel = { zoom: 0, az: 0, el: 0 };
+  /** What zoom closes in on during play: the building's center (or a framed zone's target). */
+  private pivot = new THREE.Vector3();
   private moved = false;
   private azRef = 0;
   private quarter = 0;
@@ -454,12 +456,20 @@ export class CameraRig {
     this.checkMoved();
   }
 
-  /** The user moved the camera: keep the view where it is from now on. */
+  /**
+   * The user moved the camera: keep the view where it is from now on. Play orbits a target locked on
+   * the building: from a tab or preset framing the target moves along the line of sight to the point
+   * nearest the building's center (the picture doesn't change), so orbit and zoom turn around the
+   * building and it never slides across the screen. A framed zone or device keeps its own target.
+   */
   grab(): void {
     if (this.intent.kind !== 'free') {
       this.azRef = this.view.az;
       this.quarter = 0;
       this.limit = null;
+      const k = this.intent.kind;
+      this.pivot.copy(this.view.target);
+      if (k === 'tab' || k === 'preset' || k === 'login') this.lockOnBuilding();
     }
     this.flight = undefined;
     this.restore = undefined;
@@ -467,8 +477,31 @@ export class CameraRig {
     this.checkMoved();
   }
 
+  /**
+   * Zoom by `f` (distance factor) toward the play pivot: the camera and target scale about it, so the
+   * pivot (the building's center, or a framed zone) holds its place on screen.
+   */
+  zoomBy(f: number): void {
+    const v = this.view;
+    v.target.sub(this.pivot).multiplyScalar(f).add(this.pivot);
+    v.dist *= f;
+  }
+
+  /** Re-express the view with its target on the line of sight, nearest the building's center. */
+  private lockOnBuilding(): void {
+    const v = this.view;
+    const q = orientation(v.az, v.el);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+    const pos = v.target.clone().addScaledVector(fwd, -v.dist);
+    const c = this.building.getCenter(new THREE.Vector3());
+    c.y = Math.min(c.y, 1.5); // aim at room height, not the roof
+    this.pivot.copy(c);
+    const d = Math.max(1, c.clone().sub(pos).dot(fwd));
+    v.target.copy(pos).addScaledVector(fwd, d);
+    v.dist = d;
+  }
+
   stopMomentum(): void {
-    this.vel.pan.set(0, 0, 0);
     this.vel.zoom = this.vel.az = this.vel.el = 0;
   }
 
@@ -563,31 +596,22 @@ export class CameraRig {
     this.apply(b, now);
   }
 
-  /** Free camera after a gesture: momentum, soft bounds, rubber bands springing back, haptics. */
+  /** Free camera after a gesture: momentum, rubber bands springing back, haptics. */
   private play(dt: number): void {
     const v = this.view;
     const g = this.gesture;
     const touching = g.active;
     if (!touching && dt > 0) {
-      v.target.addScaledVector(this.vel.pan, dt);
       v.az += this.vel.az * dt;
       v.el += this.vel.el * dt;
-      if (this.vel.zoom) v.dist *= Math.exp(this.vel.zoom * dt);
+      if (this.vel.zoom) this.zoomBy(Math.exp(this.vel.zoom * dt));
       const decay = Math.exp(-dt / MOMENTUM_TAU);
-      this.vel.pan.multiplyScalar(decay);
       this.vel.az *= decay;
       this.vel.el *= decay;
       this.vel.zoom *= decay;
-      if (this.vel.pan.lengthSq() < 1e-6 && Math.abs(this.vel.az) < 1e-4 && Math.abs(this.vel.el) < 1e-4 && Math.abs(this.vel.zoom) < 1e-4) this.stopMomentum();
-      // Soft bounds: anything past a limit springs back, and momentum into the limit dies.
+      if (Math.abs(this.vel.az) < 1e-4 && Math.abs(this.vel.el) < 1e-4 && Math.abs(this.vel.zoom) < 1e-4) this.stopMomentum();
+      // Rubber bands: elevation and zoom past a limit spring back, and momentum into the limit dies.
       const back = 1 - Math.exp(-dt / EDGE_TAU);
-      const t = v.target;
-      const bt = this.targetBounds();
-      const clamped = t.clone().clamp(bt.min, bt.max);
-      if (!clamped.equals(t)) {
-        t.lerp(clamped, back);
-        this.vel.pan.multiplyScalar(Math.exp(-dt / 0.04));
-      }
       if (!this.isTop) {
         const el = THREE.MathUtils.clamp(v.el, EL_MIN, EL_MAX);
         if (el !== v.el) {
@@ -599,7 +623,7 @@ export class CameraRig {
       const eq = this.equivalentDistance();
       const ceq = THREE.MathUtils.clamp(eq, lo, hi);
       if (Math.abs(ceq - eq) > 1e-6) {
-        v.dist *= Math.exp(Math.log(ceq / eq) * back);
+        this.zoomBy(Math.exp(Math.log(ceq / eq) * back));
         this.vel.zoom = 0;
       }
     }
@@ -742,7 +766,6 @@ export function boxCorners(b: THREE.Box3): THREE.Vector3[] {
 
 interface Sample {
   t: number;
-  target: THREE.Vector3;
   leq: number;
   az: number;
   el: number;
@@ -754,19 +777,18 @@ const LONG_PRESS_S = 0.6; // 9.6 comfy couch
 const DIORAMA_HOLD_S = 0.5; // 9.6 toy diorama
 const ZOOM_RUBBER = 0.1; // log units past a zoom limit (about 10%)
 const EL_RUBBER = 6 * DEG;
-const PAN_RUBBER = 1.2; // meters past the soft bounds
 
 /**
- * Touch and mouse play (design 9.3): one-finger pan, pinch zoom, two-finger twist (azimuth) and
- * two-finger vertical drag (elevation), each with momentum and rubber bands; taps, double taps and
- * long presses go to the rig's callbacks. Mouse: drag pans, wheel zooms, right drag rotates.
+ * Touch and mouse play (design 9.3, revised): one-finger drag orbits the building (azimuth, and
+ * elevation 20 to 70 degrees), pinch zooms toward it, two-finger twist turns the azimuth, each with
+ * momentum and rubber bands. There is no panning: the model never slides across the screen. Taps,
+ * double taps and long presses go to the rig's callbacks. Mouse: drag orbits, wheel zooms.
  * Time is the animation clock, so scripted touches (`input`) replay identically. Ignored while a
  * flight is in progress, so gestures never fight a fly-to.
  */
 export class Gestures {
   private pts = new Map<number, { x: number; y: number }>();
   private ignore = false;
-  private rotateDrag = false;
   private lastTap = { t: -1e9, x: 0, y: 0 };
   private down = { x: 0, y: 0, t: 0 };
   private moved = false;
@@ -776,7 +798,6 @@ export class Gestures {
   private pinchedIn = false;
   private pastHiSince = -1;
   private dioramaFired = false;
-  private ray = new THREE.Raycaster();
 
   constructor(private rig: CameraRig) {}
 
@@ -794,11 +815,11 @@ export class Gestures {
     };
     dom.addEventListener('pointerdown', (e) => {
       capture(e);
-      this.input('down', e.pointerId, e.clientX, e.clientY, e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey));
+      this.input('down', e.pointerId, e.clientX, e.clientY);
     });
     dom.addEventListener('pointermove', (e) => this.input('move', e.pointerId, e.clientX, e.clientY));
     dom.addEventListener('pointerup', (e) => this.input('up', e.pointerId, e.clientX, e.clientY));
-    dom.addEventListener('pointercancel', (e) => this.input('up', e.pointerId, e.clientX, e.clientY, false, true));
+    dom.addEventListener('pointercancel', (e) => this.input('up', e.pointerId, e.clientX, e.clientY, true));
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
     dom.addEventListener(
       'wheel',
@@ -816,13 +837,13 @@ export class Gestures {
   }
 
   /** One pointer event, from the DOM or a script (debug.touch). */
-  input(phase: 'down' | 'move' | 'up', id: number, x: number, y: number, rotate = false, cancel = false): void {
-    if (phase === 'down') this.onDown(id, x, y, rotate);
+  input(phase: 'down' | 'move' | 'up', id: number, x: number, y: number, cancel = false): void {
+    if (phase === 'down') this.onDown(id, x, y);
     else if (phase === 'move') this.onMove(id, x, y);
     else this.onUp(id, x, y, cancel);
   }
 
-  private onDown(id: number, x: number, y: number, rotate: boolean): void {
+  private onDown(id: number, x: number, y: number): void {
     const now = clock.now;
     if (this.pts.size === 0) {
       this.ignore = this.rig.flying;
@@ -831,7 +852,6 @@ export class Gestures {
       this.dioramaFired = false;
       this.pastHiSince = -1;
       this.down = { x, y, t: now };
-      this.rotateDrag = rotate;
       this.samples = [];
       if (!this.ignore) this.rig.stopMomentum();
     }
@@ -867,18 +887,15 @@ export class Gestures {
     }
     const v = rig.view;
     if (this.pts.size === 1) {
+      // One finger orbits: azimuth across, elevation (20 to 70 degrees, rubber band) up and down.
       rig.grab();
-      if (this.rotateDrag) {
-        v.az -= (cur.x - prev.x) * 0.006;
-        if (!rig.isTop) this.tilt((cur.y - prev.y) * 0.004);
-      } else {
-        this.pan(prev, cur);
-      }
+      v.az -= (cur.x - prev.x) * 0.006;
+      if (!rig.isTop) this.tilt((cur.y - prev.y) * 0.004);
       this.pts.set(id, cur);
       this.sample();
       return;
     }
-    // Two fingers: compare the pair before and after this pointer moved.
+    // Two fingers: pinch zooms toward the locked target, a twist turns the azimuth.
     const ids = [...this.pts.keys()].slice(0, 2);
     if (!ids.includes(id)) return;
     const before = ids.map((i) => this.pts.get(i)!);
@@ -894,10 +911,6 @@ export class Gestures {
     if (da > Math.PI) da -= 2 * Math.PI;
     if (da < -Math.PI) da += 2 * Math.PI;
     v.az += da;
-    const m0 = { x: (before[0].x + before[1].x) / 2, y: (before[0].y + before[1].y) / 2 };
-    const m1 = { x: (after[0].x + after[1].x) / 2, y: (after[0].y + after[1].y) / 2 };
-    if (!rig.isTop) this.tilt((m1.y - m0.y) * 0.004);
-    else this.pan(m0, m1);
     this.sample();
   }
 
@@ -942,7 +955,7 @@ export class Gestures {
 
   private sample(): void {
     const v = this.rig.view;
-    this.samples.push({ t: clock.now, target: v.target.clone(), leq: Math.log(this.rig.equivalentDistance()), az: v.az, el: v.el });
+    this.samples.push({ t: clock.now, leq: Math.log(this.rig.equivalentDistance()), az: v.az, el: v.el });
     if (this.samples.length > 24) this.samples.shift();
   }
 
@@ -957,8 +970,6 @@ export class Gestures {
     if (dt < 1 / 120) return;
     const vel = this.rig.vel;
     const cap = (x: number, m: number) => THREE.MathUtils.clamp(x, -m, m);
-    vel.pan.copy(last.target).sub(first.target).divideScalar(dt);
-    if (vel.pan.length() > 60) vel.pan.setLength(60);
     vel.zoom = cap((last.leq - first.leq) / dt, 4);
     vel.az = cap((last.az - first.az) / dt, 8);
     vel.el = this.rig.isTop ? 0 : cap((last.el - first.el) / dt, 3);
@@ -982,7 +993,7 @@ export class Gestures {
     let d = Math.log(factor);
     const over = d > 0 ? leq - Math.log(hi) : Math.log(lo) - leq;
     d *= resist(over, ZOOM_RUBBER);
-    rig.view.dist *= Math.exp(d);
+    rig.zoomBy(Math.exp(d));
   }
 
   /** Mouse wheel: hard limits (no rubber band without a finger to let go). */
@@ -991,28 +1002,6 @@ export class Gestures {
     rig.grab();
     const [lo, hi] = rig.zoomLimits();
     const eq = THREE.MathUtils.clamp(rig.equivalentDistance() * factor, lo, hi);
-    rig.view.dist *= eq / rig.equivalentDistance();
-  }
-
-  /** Move the target so the floor point under the finger follows it, with resistance past the bounds. */
-  private pan(a: { x: number; y: number }, b: { x: number; y: number }): void {
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -this.rig.view.target.y);
-    const hit = (p: { x: number; y: number }) => {
-      this.ray.setFromCamera(new THREE.Vector2((p.x / window.innerWidth) * 2 - 1, -(p.y / window.innerHeight) * 2 + 1), this.rig.camera);
-      return this.ray.ray.intersectPlane(plane, new THREE.Vector3());
-    };
-    const pa = hit(a);
-    const pb = hit(b);
-    if (!pa || !pb) return;
-    const d = pa.sub(pb);
-    if (d.length() > 20) return;
-    const t = this.rig.view.target;
-    const bounds = this.rig.targetBounds();
-    for (const k of ['x', 'z'] as const) {
-      const over = d[k] > 0 ? t[k] - bounds.max[k] : bounds.min[k] - t[k];
-      d[k] *= resist(over, PAN_RUBBER);
-    }
-    t.add(d);
-    this.rig.update(clock.now); // keep the camera in step so the next move hits the same plane point
+    rig.zoomBy(eq / rig.equivalentDistance());
   }
 }

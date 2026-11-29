@@ -156,19 +156,21 @@ Object.assign(CLIPS, {
     ],
   },
   gestures: {
-    seconds: 12,
+    seconds: 13,
     start: {},
     actions: [
-      // Pan with a fling: momentum carries it on for about 0.6 s, the soft bounds hold it in.
-      ...drag(0.3, 0.75, [200, 360], [255, 330]),
-      // Pinch in to the 6 m limit and past it: rubber band, rigid haptic, springs back on release.
-      ...twoFinger(1.8, 3.0, 201, 330, 40, 330, 0.3, 0.3, 0.25),
+      // One finger orbits the building, with a fling: momentum carries it on for about 0.6 s.
+      ...drag(0.3, 0.9, [110, 340], [300, 330]),
+      // Up and down tilts the orbit (20 to 70 degrees), rubber band at the top, springs back.
+      ...drag(2.0, 2.8, [200, 280], [205, 470]),
+      // Pinch in to the 6 m limit and past it, toward the building's center: rubber band, rigid haptic.
+      ...twoFinger(3.8, 5.0, 201, 330, 40, 330, 0.3, 0.3, 0.25),
       // Pinch back out, then a two-finger twist of 120 degrees with momentum.
-      ...twoFinger(4.0, 4.9, 201, 330, 300, 80, 0.3, 0.3),
-      ...twoFinger(5.6, 6.6, 201, 330, 110, 110, 0, (2 * Math.PI) / 3),
+      ...twoFinger(5.9, 6.8, 201, 330, 300, 80, 0.3, 0.3),
+      ...twoFinger(7.4, 8.4, 201, 330, 110, 110, 0, (2 * Math.PI) / 3),
       // Double tap on the man cave frames it; double tap on empty floor goes back to the tab default.
-      call(8.0, 'tapLayout', 9.6, 0, 2.4, 2),
-      call(9.8, 'tapLayout', 6.6, 0, 12.5, 2),
+      call(9.6, 'tapLayout', 9.6, 0, 2.4, 2),
+      call(11.3, 'tapLayout', 6.6, 0, 12.5, 2),
     ],
   },
   'tab-cameras': {

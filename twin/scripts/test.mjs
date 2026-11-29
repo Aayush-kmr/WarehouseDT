@@ -188,18 +188,23 @@ c2 = await d('cameraState');
 check('prefs: camera change is a cut (no flight) with reduce motion', !c2.flying && c2.preset === 'parking');
 await receive({ type: 'prefs', reduceMotion: false });
 
-// --- Gestures (design 5.1) ------------------------------------------------------------------------------
+// --- Gestures (design 5.1, revised: one finger orbits, no panning) ---------------------------------------
+const W2 = layout.building.width / 2;
+const L2 = layout.building.length / 2;
 await d('viewport', ...INSETS.peek, true);
 await d('camera', 'overview', true);
 await d('render');
 const v0 = await d('view');
+const c0 = await d('screenOf', W2, 1.5, L2);
 await page.mouse.move(200, 300);
 await page.mouse.down();
-await page.mouse.move(240, 340, { steps: 6 });
+await page.mouse.move(260, 340, { steps: 6 });
 await page.mouse.up();
 await d('render');
 const v1 = await d('view');
-check('one-finger drag pans (the camera stops refitting)', (await d('intent')) === 'free' && Math.hypot(v1.target[0] - v0.target[0], v1.target[2] - v0.target[2]) > 0.5);
+const c1 = await d('screenOf', W2, 1.5, L2);
+const slide = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]);
+check('one-finger drag orbits (azimuth and elevation) and the building stays put on screen', (await d('intent')) === 'free' && Math.abs(v1.az - v0.az) > 0.2 && Math.abs(v1.el - v0.el) > 0.05 && slide < 12, `turned ${(((v1.az - v0.az) * 180) / Math.PI).toFixed(0)} degrees, center moved ${slide.toFixed(1)} pt`);
 for (let i = 0; i < 40; i++) await page.mouse.wheel(0, -400);
 await d('render');
 const vIn = await d('view');
@@ -319,21 +324,25 @@ await step(1.2);
 // 9.3 cameraMoved: a pan leaves the default, a double tap on empty floor returns to it.
 await d('clearSent');
 await touch('down', 1, 200, 300);
+const firstTarget = { v: null };
 for (let i = 1; i <= 8; i++) {
-  await touch('move', 1, 200 + i * 14, 300 + i * 8);
+  await touch('move', 1, 200 + i * 14, 300 + i * 2);
   await step(1 / 30);
+  if (i === 1) firstTarget.v = (await d('view')).target;
 }
-await touch('up', 1, 312, 364);
-const atRelease = (await d('view')).target;
+await touch('up', 1, 312, 316);
+const atRelease = await d('view');
 await step(0.6);
-const afterMomentum = (await d('view')).target;
+const afterMomentum = await d('view');
 await step(1.0);
-const settled = (await d('view')).target;
+const settled = await d('view');
 sent = await sentNow();
-const glide = Math.hypot(afterMomentum[0] - atRelease[0], afterMomentum[2] - atRelease[2]);
-const tail = Math.hypot(settled[0] - afterMomentum[0], settled[2] - afterMomentum[2]);
-check('cameraMoved true when a pan leaves the tab default', has(sent, { type: 'cameraMoved', moved: true }) && (await d('moved')));
-check('pan has momentum that dies out in about 0.6 s', glide > 0.3 && tail < glide * 0.05, `${glide.toFixed(2)} m glide, ${tail.toFixed(3)} m after`);
+const glide = Math.abs(afterMomentum.az - atRelease.az);
+const tail = Math.abs(settled.az - afterMomentum.az);
+const drift = Math.max(...[atRelease, afterMomentum, settled].map((v) => Math.hypot(...v.target.map((x, k) => x - firstTarget.v[k]))));
+check('cameraMoved true when an orbit leaves the tab default', has(sent, { type: 'cameraMoved', moved: true }) && (await d('moved')));
+check('orbit has momentum that dies out in about 0.6 s', glide > 0.05 && tail < glide * 0.05, `${((glide * 180) / Math.PI).toFixed(1)} degrees glide, ${((tail * 180) / Math.PI).toFixed(2)} after`);
+check('no panning: the orbit target never moves during a drag or its momentum', drift < 1e-6, `${drift.toExponential(1)} m`);
 await d('clearSent');
 const [fx, fy] = await d('screenOf', 6.6, 0, 12.5);
 await tap1(fx, fy);
@@ -421,6 +430,23 @@ await step(2);
 await receive({ type: 'shake' });
 await step(1.4);
 check('party: shaking again ends it early', has(await sentNow(), { type: 'egg', name: 'party', active: false }) && !(await d('eggs')).party);
+
+// Pinch zooms toward the building: its center stays put on screen.
+const pc0 = await d('screenOf', W2, 1.5, L2);
+await touch('down', 1, 141, 420);
+await touch('down', 2, 261, 420);
+for (let i = 1; i <= 6; i++) {
+  await touch('move', 1, 141 - i * 10, 420);
+  await touch('move', 2, 261 + i * 10, 420);
+  await step(1 / 30);
+}
+await touch('up', 1, 0, 0);
+await touch('up', 2, 0, 0);
+await step(0.8);
+const pc1 = await d('screenOf', W2, 1.5, L2);
+check('pinch zooms toward the building (its center stays within 12 pt)', Math.hypot(pc1[0] - pc0[0], pc1[1] - pc0[1]) < 12 && (await d('view')).equivalent < 60, `moved ${Math.hypot(pc1[0] - pc0[0], pc1[1] - pc0[1]).toFixed(1)} pt`);
+await receive({ type: 'camera', preset: 'overview' });
+await step(1.2);
 
 // Toy diorama: pinch out past the overview (rigid haptic at the limit), hold 0.5 s, tap to land.
 await d('clearSent');
@@ -510,6 +536,30 @@ await receive({ type: 'preview', deviceId: 'soundbar', attributes: { volume_leve
 await step(0.5);
 for (const id of ['tv_stand_strip', 'thermostat', 'tv', 'soundbar']) await receive({ type: 'preview', deviceId: id, clear: true });
 await step(0.5);
+// The lot around the building is scenery: no anchors, no taps, a double tap there recenters.
+const lot = await d('surroundings');
+const anchorIds = Object.keys(await d('anchors'));
+check('surroundings are built and stay out of anchors', lot && lot.trees >= 6 && lot.bushes >= 6 && lot.hedges > 40 && anchorIds.length === devices.length, JSON.stringify(lot));
+await d('clearSent');
+for (const [x, z] of [[3.6, -4.5], [-3.6, 2.5], [-4.2, 11.5], [8.0, -11]]) {
+  const [sx, sy] = await d('screenOf', x, 0.5, z);
+  await tap1(sx, sy);
+  await step(0.5);
+}
+check('taps on the driveway, trees and street pick nothing', !has(await sentNow(), { type: 'tap' }));
+await touch('down', 1, 200, 300);
+for (let i = 1; i <= 4; i++) {
+  await touch('move', 1, 200 + i * 15, 300);
+  await step(1 / 30);
+}
+await touch('up', 1, 260, 300);
+await step(1);
+await d('clearSent');
+const [lx, ly] = await d('screenOf', 3.6, 0, -4.5);
+await tap1(lx, ly);
+await tap1(lx, ly);
+await step(1.2);
+check('double tap on the driveway (empty space) returns to the tab default', has(await sentNow(), { type: 'cameraMoved', moved: false }) && !(await d('moved')));
 const eggMsgs = (await out()).slice(eggStart);
 const bad3 = eggMsgs.filter((m) => !ALLOWED.has(m.type));
 check('eggs and previews send only haptic, egg, want, cameraMoved, anchors or log (no service intent)', bad3.length === 0, bad3.map((m) => m.type).join(', '));

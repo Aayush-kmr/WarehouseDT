@@ -1,22 +1,52 @@
 # twin-play report (Round 3)
-Date: 2026-11-28
+Date: 2026-11-28, follow-up 2026-11-29
 Branch: `twin/play` (commits on this branch only; nothing pushed)
+
+## Follow-up from Aayush (2026-11-29)
+- [x] **One-finger drag orbits; no panning.**
+  - Drag across turns the azimuth; drag up and down sets the elevation (20 to 70 degrees, rubber band).
+  - Momentum dies out in about 0.6 s.
+  - On the first touch, the orbit target slides along the line of sight to the point nearest the building's center (room height), so the picture doesn't jump.
+  - Pinch, the mouse wheel, zoom momentum and the zoom rubber band all scale about the building's center, which holds its exact place on screen (test: 0.0 pt).
+  - Panning is gone: no one-finger pan, no two-finger pan in the 2D view, no pan momentum.
+  - Two-finger twist still turns the azimuth.
+  - Unchanged: double tap a zone to frame it (later orbits turn around that zone); double tap empty space to go back to the tab default; the rubber bands, the haptics (rigid at each zoom limit, light every 90 degrees) and `cameraMoved`.
+  - New tests: the building center moves 3.3 pt during an orbit; the orbit target moves 0 m during a drag and its momentum; pinch keeps the center fixed.
+- [x] **Surroundings** (`src/scene/surroundings.ts`), in the cozy style:
+  - The ground: a grass yard, darkened softly along the walls; a concrete apron and short driveway from the garage door; a sidewalk and curb; a quiet street with lane dashes.
+  - Eight round low-poly trees and ten bushes, all one instanced draw, plus instanced trunks.
+  - A low rounded hedge around the lot, open at the driveway (112 instanced blocks, one draw).
+  - A merged, vertex-colored mesh: the warm street lamp, a red mailbox at the end of the driveway, and a teal bike leaning on the front wall by the man cave. The lamp's glowing head and its light pool are two more draws.
+  - The ground fades to nothing from 8 m to 24 m off the walls, so the building still reads as a diorama on the dark background.
+  - Seven draw calls in all. Nothing casts or receives shadows or shows in the floor reflection.
+  - It is left out of anchors, picking (device taps, car taps, long press) and the fly-to occluders. Tests: anchors cover exactly the 12 devices; taps on the driveway, two trees and the street send nothing; a double tap on the driveway recenters.
+  - When the diorama lifts, the building rises off its lot and the yard stays on the canvas (`egg-diorama.webm`).
+  - Disco spots now stop at the walls; before, they would have landed on the yard.
+- [x] **Rerendered:** all 32 shots and all 19 clips (Round 2 and Round 3). The `gestures` clip now shows orbiting across and up and down, pinching toward the center, the twist and both double taps.
+- [x] **`npm run verify` passes:**
+  - 80/80 tests.
+  - Draw calls: max 188 of 200 over all shots; 184 with the party running.
+  - Triangles: max 950k of 1.2M.
+  - `dist/` is 11.0 MB.
+  - `shownMs` median is 1.05 s headless.
+  - `shots.mjs` now closes its 3x shots page before timing loads. It was competing for the GPU and gave 9 s readings while the Mac was loaded (load average about 45).
+- **Not verified on device:** how the orbit feels on the phone (speed: 0.006 rad per pt across, 0.004 up and down).
 
 ## Done-when checklist
 - [x] **`npm run verify` passes with the new tests.**
   - Typecheck, build and contract check pass.
-  - 75/75 bridge tests pass (43 from Round 2, 32 new; `twin/shots/tests.json`).
+  - 80/80 bridge tests pass (43 from Round 2, 37 from Round 3 and the follow-up; `twin/shots/tests.json`).
   - All 32 shots render and every budget holds. Last run: `verify passed`.
 - [x] **Every clip and shot exists and matches section 9.**
   - 11 new clips are in `twin/shots/motion/`: `sheet-drag-zoom`, `gestures`, `tab-cameras`, `preview-garage`, `preview-brightness-color`, `egg-car-rev` (each car from behind, then all four), `egg-comfy-couch`, `egg-party`, `egg-diorama` (with tilt sweeps), `login-dolly`, `reduce-motion-eggs`.
   - 7 new shots at 1206 x 2622 are in `twin/shots/`: `tab-camera-devices`, `tab-camera-glow`, `tab-camera-moods`, `tab-camera-climate`, `egg-party-peak`, `egg-diorama-float`, `preview-garage-15`.
   - I checked frames from every clip. Deviations and choices are listed below.
 - [x] **Budgets hold, including during the party egg.**
-  - Draw calls: max 183 of 200 over all shots. Overview idle is 177.
-  - With the party running, measured with the ball down and the spots and chase at full (`stats.json` > `party`): 179 at the overview, 135 at the man cave.
-  - Triangles: max 935k of 1.2M, and the party adds about 350.
+  - Draw calls: max 188 of 200 over all shots, surroundings included.
+  - With the party running, measured with the ball down and the spots and chase at full (`stats.json` > `party`): max 184.
+  - Triangles: max 950k of 1.2M.
   - `dist/` is 11.0 MB of 40 MB.
-  - `shownMs` median is 1.39 s headless on the M1 Pro.
+  - `shownMs` median is 1.05 s headless on the M1 Pro.
   - The diorama blur pass adds 1 draw call, and only while the toy is up.
 - [x] **`npm run build:ios` still works.** It copies `dist/` into `ios/HomeDT/Resources/twin/`, which git ignores.
 - [x] This report.
@@ -32,7 +62,7 @@ New tests (in `npm run verify`):
   - Anchors arrive at about 30 per second during a real-time sheet drag.
   - Pulling below peek zooms in, stays at or under 1.15x, and settles.
   - The Glow tab camera, and the Moods drift.
-  - Pan momentum dies out in about 0.6 s.
+  - Orbit momentum dies out in about 0.6 s, and the orbit target never moves (no panning).
   - One light haptic per 90 degrees of rotation.
   - Parallax moves anchors at most 4.8 pt (the limit is 6).
   - The car rev's 3 s cooldown.
@@ -52,9 +82,9 @@ New tests (in `npm run verify`):
   - Below peek, the model zooms in up to 1.15x (tanh over about 70 pt).
   - The last message settles with spring (0.6, 0.9), or (0.3, 1.0) with Reduce Motion.
   - Anchors run on a fixed 30 per second cadence. Round 2 dropped to about 20 at 60 Hz.
-- **Play gestures (9.3)** (`Gestures` in `src/camera.ts`):
-  - Pan, pinch, twist and two-finger tilt all have momentum that is gone in about 0.6 s.
-  - Rubber bands: pan past the building plus 1 m, zoom past 6 m and past the diorama threshold, elevation past 20 to 70 degrees.
+- **Play gestures (9.3, revised in the follow-up)** (`Gestures` in `src/camera.ts`):
+  - One-finger orbit, pinch toward the building's center and two-finger twist all have momentum that is gone in about 0.6 s. No panning.
+  - Rubber bands: zoom past 6 m and past the diorama threshold, elevation past 20 to 70 degrees.
   - Haptics: rigid once at each zoom limit, light every 90 degrees.
   - Double tap a zone to frame it (light haptic); double tap empty floor or the background to go back to the tab default (light haptic).
   - Long press at 0.6 s; pinch out and hold 0.5 s for the diorama.
@@ -141,7 +171,7 @@ New tests (in `npm run verify`):
 ## How to rerun the proof
 ```bash
 cd twin && npm install && npx playwright install chromium
-npm run verify      # typecheck, build, contracts, 75 tests, 32 shots, budgets incl. the party (about 2.5 min)
+npm run verify      # typecheck, build, contracts, 80 tests, 32 shots, budgets incl. the party (about 2.5 min)
 npm run record      # all 19 clips (Round 2 and 3) into shots/motion/ (about 1.5 min)
 npm run record -- egg-party gestures   # one or more clips by name
 npm run build:ios   # folder for the app
@@ -170,5 +200,5 @@ npm run dev         # mock panel: Sheet drag, Preview, Tilt and Eggs rows
    - the 2 s first-frame target, which is still not measured on the phone.
 
    Headless runs can't show any of these.
-2. **Evidence adds about 37 MB to git:** 30 MB of new clips at 2x, plus re-rendered PNGs. Say if you'd rather keep the clips out of git.
+2. **Evidence weighs about 40 MB in git:** about 50 MB of clips at 2x across both rounds, plus the re-rendered PNGs. Say if you'd rather keep the clips out of git.
 3. **The couch bounce is subtle from the overview.** It reads best in the man cave framing (`egg-comfy-couch.webm`). Say if you want it bigger.

@@ -14,12 +14,13 @@ import { loadEnvironment, loadGLTF } from './scene/assets';
 import { setupWarehouse, type Warehouse } from './scene/warehouse';
 import { buildCars, LampHalos, RevFx, type CarRig } from './scene/cars';
 import { CO_COLORS, createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
-import { hazeMaterial, moodWaveMaterial, radialTexture, VIEWPORT } from './scene/fx';
+import { hazeMaterial, moodWaveMaterial, VIEWPORT } from './scene/fx';
 import { REFLECT_LAYER, SHADOW_LAYER } from './scene/reflection';
 import { P, toLayout } from './scene/coords';
 import { SCENARIOS, scenarioStates, type Scenario } from './scenarios';
 import { moodPalette, startMock } from './mock';
 import { Eggs } from './eggs';
+import { buildSurroundings, type Surroundings } from './scene/surroundings';
 
 const params = new URLSearchParams(location.search);
 const SHOTS = params.has('shots');
@@ -82,6 +83,7 @@ let warehouse: Warehouse | undefined;
 let cars: CarRig[] = [];
 let halos: LampHalos | undefined;
 let revFx: RevFx | undefined;
+let surroundings: Surroundings | undefined;
 let views: DeviceView[] = [];
 const viewsRoot = new THREE.Group();
 viewsRoot.name = 'devices';
@@ -202,7 +204,10 @@ async function load(): Promise<void> {
   warehouse = setupWarehouse(gltf, layout);
   resolvePh(warehouse.placeholders);
   scene.add(warehouse.root, viewsRoot);
-  eggs.ground.add(ground());
+  // The lot around the building stays on the canvas (it doesn't lift with the toy diorama).
+  surroundings = buildSurroundings(layout);
+  eggs.ground.add(surroundings.root);
+  renderer.bloom.selection.add(surroundings.glow);
   // Egg shader patches go on before the Look patches and before anything compiles.
   eggs.build(warehouse.root, scene);
   renderer.reflection.attach(warehouse.floor);
@@ -1052,6 +1057,7 @@ const debug = {
   },
   eggs: () => eggs.active(),
   couchPieces: () => eggs.couchPieces,
+  surroundings: () => surroundings?.stats,
   probe: (id: string) => views.find((v) => v.device.id === id)?.probe?.(clock.now),
   garage: () => ({ value: warehouse?.garage?.value() ?? 0, target: warehouse?.garage?.target ?? 0, previewing: !!warehouse?.garage?.previewing }),
   /** Screen point (CSS) of a layout point, for scripted taps. */
@@ -1110,17 +1116,4 @@ function backgroundTexture(): THREE.Texture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
-}
-
-function ground(): THREE.Object3D {
-  const { width: W, length: L } = layout.building;
-  const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(80, 80),
-    new THREE.MeshBasicMaterial({ map: radialTexture(), color: 0x1a2540, transparent: true, depthWrite: false, fog: false }),
-  );
-  m.rotation.x = -Math.PI / 2;
-  m.position.copy(P(W / 2, -0.02, L / 2));
-  m.renderOrder = -3;
-  m.name = 'ground';
-  return m;
 }

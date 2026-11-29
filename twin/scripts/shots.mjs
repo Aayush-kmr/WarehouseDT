@@ -65,7 +65,7 @@ if (isMain) {
 
   const server = await serveDist();
   const browser = await launch();
-  const { page, errors } = await openTwin(browser, server.url);
+  const { page, ctx, errors } = await openTwin(browser, server.url);
   const gpu = await page.evaluate(() => {
     const gl = document.querySelector('canvas').getContext('webgl2');
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
@@ -94,6 +94,9 @@ if (isMain) {
     // Idle budget frame: Devices tab, overview, peek.
     await stage(page, {});
     const idle = await page.evaluate(() => window.__twin.debug.stats());
+    const party = await partyStats(page);
+    // Measure load time with the shots page closed, so its render loop doesn't compete for the GPU.
+    await ctx.close();
     const shownMs = await measureShown(browser, server.url);
     const dist = folderBytes(DIST);
     const result = {
@@ -107,7 +110,7 @@ if (isMain) {
       distGzipBytes: dist.gzip,
       shownMs,
       framing,
-      party: await partyStats(page),
+      party,
       shots,
       errors,
     };
