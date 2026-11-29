@@ -208,56 +208,71 @@ final class MotionScenarios: XCTestCase {
         XCTAssertEqual(App.element(app, "sheet.title").frame.midY, peek, accuracy: 3, "the sheet didn't settle back at peek")
     }
 
-    /// 9.3: pan, pinch, rotate and double taps on the model; Recenter shows while the camera is moved
-    /// and hides after Recenter. The sheet, pins and tab bar keep their own touches throughout.
+    /// 9.3: orbit (one-finger drag across and up and down), pinch, twist and double taps on the model; Recenter
+    /// shows while the camera is moved and hides after Recenter or a double tap on empty space. The sheet, pins
+    /// and tab bar keep their own touches throughout.
     func test_model_gestures() {
         let app = App.launch(appDefault: true)
         start(app)
         let sheetY = App.element(app, "sheet.title").frame.midY
         XCTAssertFalse(App.recenterShown(app), "Recenter showed before the camera moved")
 
-        App.pan(app, from: CGPoint(x: 150, y: 300), to: CGPoint(x: 270, y: 340), velocity: .fast)
+        // Orbit across, released fast for momentum. Drags start on empty space: pins keep their own touches.
+        App.pan(app, from: CGPoint(x: 40, y: 450), to: CGPoint(x: 300, y: 470), velocity: .fast)
         App.settle(1.2)
-        XCTAssertTrue(App.waitFor(timeout: 3) { App.recenterShown(app) }, "Recenter didn't show after a pan")
-        XCTAssertEqual(App.element(app, "sheet.title").frame.midY, sheetY, accuracy: 2, "a pan on the model moved the sheet")
-
-        let window = app.windows.firstMatch
-        window.pinch(withScale: 1.8, velocity: 1.5)
-        App.settle(1)
-        window.pinch(withScale: 0.6, velocity: -1.5)
-        App.settle(1)
-        window.rotate(.pi / 2, withVelocity: 1.2)
-        App.settle(1.2)
-        XCTAssertEqual(App.element(app, "sheet.title").frame.midY, sheetY, accuracy: 2, "pinch or rotate moved the sheet")
-
+        XCTAssertTrue(App.waitFor(timeout: 3) { App.recenterShown(app) }, "Recenter didn't show after an orbit")
+        XCTAssertEqual(App.element(app, "sheet.title").frame.midY, sheetY, accuracy: 2, "a drag on the model moved the sheet")
         app.buttons["recenter"].tap()
         XCTAssertTrue(App.waitFor(timeout: 3) { !App.recenterShown(app) }, "Recenter didn't hide after recentering")
         App.settle(1)
 
-        // Double tap a zone (the man cave, just below its light pin), then empty floor to go back.
-        if let light = app.buttons.matching(identifier: "pin.man_cave_light").allElementsBoundByIndex.first, light.exists {
-            App.point(app, light.frame.midX, light.frame.maxY + 40).doubleTap()
-        } else {
-            App.point(app, 260, 420).doubleTap()
-        }
-        App.settle(1.5)
-        App.point(app, 200, 160).doubleTap()
-        App.settle(1.5)
+        // Orbit up and down (elevation), pinch in and out, twist.
+        App.pan(app, from: CGPoint(x: 40, y: 220), to: CGPoint(x: 45, y: 430))
+        App.settle(1)
+        let band = App.element(app, "twin.band")
+        XCTAssertTrue(band.exists, "no model band marker")
+        band.pinch(withScale: 1.8, velocity: 1.5)
+        App.settle(1)
+        band.pinch(withScale: 0.6, velocity: -1.5)
+        App.settle(1)
+        band.rotate(.pi / 2, withVelocity: 1.2)
+        App.settle(1.2)
+        XCTAssertEqual(App.element(app, "sheet.title").frame.midY, sheetY, accuracy: 2, "pinch or twist moved the sheet")
+        XCTAssertTrue(App.recenterShown(app), "Recenter hid while the camera was still moved")
 
-        // A double tap may land on a device, which opens its card: close it.
+        // Double tap a zone (the parking floor between the bays) to frame it, then empty space to go back.
+        if let floor = App.twinTargets(app)["floor"] {
+            let q = App.clearOfPins(app, floor)
+            App.point(app, q.x, q.y).doubleTap()
+        }
+        // Let the zone flight finish (the twin ignores double taps mid-flight; its clock runs slow on the simulator).
+        App.settle(3.5)
+        App.point(app, 60, 140).doubleTap()
+        if !App.waitFor(timeout: 3, { !App.recenterShown(app) }) {
+            App.settle(2)
+            App.point(app, 60, 140).doubleTap()
+        }
+        XCTAssertTrue(App.waitFor(timeout: 4) { !App.recenterShown(app) }, "a double tap on empty space didn't go back")
+        App.settle(1)
         if app.buttons["card.close"].exists { app.buttons["card.close"].tap(); App.settle(1) }
 
         // The sheet still drags and a pin still opens its card.
         App.dragSheet(app, toY: 335)
         App.dragSheet(app, toY: 608)
-        let pin = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin.' AND identifier != 'pin.cluster'")).firstMatch
-        if pin.waitForExistence(timeout: 3) {
-            pin.tap()
-            XCTAssertTrue(app.buttons["card.close"].waitForExistence(timeout: 5), "a pin didn't open its card after play")
-            App.settle(1)
-            app.buttons["card.close"].tap()
-            App.settle(1)
+        let single = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin.' AND identifier != 'pin.cluster'")).firstMatch
+        if !single.waitForExistence(timeout: 2) {
+            // Every pin is clustered at this framing: a cluster tap zooms in until they separate (2.3).
+            let cluster = app.buttons["pin.cluster"].firstMatch
+            XCTAssertTrue(cluster.exists, "no pins after play")
+            cluster.tap()
+            App.settle(1.5)
         }
+        XCTAssertTrue(single.waitForExistence(timeout: 3), "no pin after play")
+        single.tap()
+        XCTAssertTrue(app.buttons["card.close"].waitForExistence(timeout: 5), "a pin didn't open its card after play")
+        App.settle(1)
+        app.buttons["card.close"].tap()
+        App.settle(1)
     }
 
     /// 9.5: the garage slide lifts the door up to 15% in the model as the knob moves; a short release
@@ -313,46 +328,61 @@ final class MotionScenarios: XCTestCase {
     func test_egg_party() {
         let app = App.launch(["-egg", "party", "-eggDelay", "2.5"], appDefault: true)
         start(app)
-        App.settle(11)
+        XCTAssertTrue(App.waitFor(timeout: 6) { App.eggStarts(app, "party") == 1 }, "shake didn't start the party")
+        App.settle(10)
     }
-
-    // The touch eggs are scripted touches at the Devices framing at peek on iPhone 17 Pro (402 x 874 pt).
-    // If the twin's default framing changes, move these points with it.
-    private static let cars: [CGPoint] = [CGPoint(x: 157, y: 343), CGPoint(x: 250, y: 320), CGPoint(x: 196, y: 268), CGPoint(x: 205, y: 395)]
-    private static let couch = CGPoint(x: 336, y: 366)
 
     /// Three taps on the same spot inside 1.2 s.
     private func tripleTap(_ app: XCUIApplication, _ p: CGPoint) {
-        let c = App.point(app, p.x, p.y)
+        let q = App.clearOfPins(app, p)
+        let c = App.point(app, q.x, q.y)
         c.doubleTap()
         c.tap()
     }
 
-    /// 9.6 Car rev: tap the same car 3 times within 1.2 s, for each car.
+    /// 9.6 Car rev: tap the same car 3 times within 1.2 s, for each car. Real touches at each car's screen point,
+    /// which the app reads from the twin (`twin.targets`).
     func test_egg_car_rev() {
         let app = App.launch(appDefault: true)
         start(app)
-        for car in Self.cars {
+        let targets = App.twinTargets(app)
+        let cars = ["car_1", "car_2", "car_3", "car_4"].compactMap { targets[$0] }
+        XCTAssertEqual(cars.count, 4, "no car positions from the twin: \(targets)")
+        for (i, car) in cars.enumerated() {
             tripleTap(app, car)
+            XCTAssertTrue(App.waitFor(timeout: 2) { App.eggStarts(app, "car_rev") == i + 1 }, "car \(i + 1) didn't rev")
             App.settle(3.2)
             if app.buttons["card.close"].exists { app.buttons["card.close"].tap(); App.settle(0.8) }
         }
     }
 
-    /// 9.6 Comfy couch: long press 0.6 s on the couch.
+    /// 9.6 Comfy couch: long press 0.6 s on the couch, on the Glow tab.
     func test_egg_couch() {
-        let app = App.launch(appDefault: true)
+        // On Glow the camera frames the man cave (9.4); at the Devices overview the couch is ~30 pt under a cluster pin.
+        let app = App.launch(["-tab", "glow"], appDefault: true)
         start(app)
-        App.point(app, Self.couch.x, Self.couch.y).press(forDuration: 0.9)
+        App.settle(2)
+        let targets = App.twinTargets(app)
+        let points = ["couch", "couch_2", "couch_3"].compactMap { targets[$0] }
+        XCTAssertFalse(points.isEmpty, "no couch position from the twin")
+        // Seat, then either arm: whichever the camera sees unblocked.
+        for p in points where App.eggStarts(app, "comfy_couch") == 0 {
+            let q = App.clearOfPins(app, p)
+            // The twin's clock caps each frame at 0.1 s, so at the simulator's low frame rate it runs slow: hold longer
+            // than the 0.6 s a phone needs.
+            App.point(app, q.x, q.y).press(forDuration: 2.0)
+            _ = App.waitFor(timeout: 1.5) { App.eggStarts(app, "comfy_couch") == 1 }
+        }
+        XCTAssertEqual(App.eggStarts(app, "comfy_couch"), 1, "the couch didn't play")
         App.settle(4)
     }
 
-    /// 9.6 Toy diorama: pinch out past the overview, then tap to drop it back.
+    /// 9.6 Toy diorama: `-egg diorama` lifts it through the twin's debug hook (XCUITest can't pinch and hold),
+    /// then a real tap drops it back. The simulator has no Core Motion, so it floats without tilting here.
     func test_egg_diorama() {
-        let app = App.launch(appDefault: true)
+        let app = App.launch(["-egg", "diorama", "-eggDelay", "1.5"], appDefault: true)
         start(app)
-        let window = app.windows.firstMatch
-        window.pinch(withScale: 0.35, velocity: -0.5)
+        XCTAssertTrue(App.waitFor(timeout: 6) { App.eggStarts(app, "diorama") == 1 }, "the diorama didn't lift")
         App.settle(4)
         App.point(app, 200, 200).tap()
         App.settle(2.5)

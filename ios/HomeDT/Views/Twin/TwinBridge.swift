@@ -45,6 +45,8 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
     @ObservationIgnored private var fallbacks: [Task<Void, Never>] = []
     @ObservationIgnored private var lastViewport: (top: Double, bottom: Double, interactive: Bool)?
     @ObservationIgnored private var previewing: Set<String> = []
+    @ObservationIgnored private var launchCameraSent = false
+    @ObservationIgnored private var pendingLaunchCamera = false
 
     init(motion: any MotionSource = CoreMotionSource()) {
         tilt = TiltFeed(source: motion)
@@ -147,6 +149,14 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
 
     func sendTab(_ tab: AppTab) { sendOnce("tab", ["type": "tab", "tab": tab.rawValue]) }
     func sendCamera(_ preset: String) { send(["type": "camera", "preset": preset]) }
+    /// The twin starts in a high, wide pose for the sign-in backdrop and dollies into the tab's framing on its first
+    /// `camera` (9.7). A launch that goes straight to the tabs (signed in, or demo) has no hand-off to send it, so this
+    /// sends `overview` once the twin is ready, or now if it already is.
+    func sendLaunchCamera() {
+        guard !launchCameraSent else { return }
+        launchCameraSent = true
+        if isReady { sendCamera("overview") } else { pendingLaunchCamera = true }
+    }
     func sendSelect(_ deviceId: String?) {
         sendOnce("select", ["type": "select", "deviceId": deviceId.map { $0 as Any } ?? NSNull()])
     }
@@ -253,6 +263,10 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
             sendInit()
             evaluate(#"{"type":"mode","mode":"view"}"#)
             for json in last.sorted(by: { $0.key < $1.key }).map(\.value) { evaluate(json) }
+            if pendingLaunchCamera {
+                pendingLaunchCamera = false
+                sendCamera("overview")
+            }
             #if DEBUG
             if let device = LaunchOptions.focusDevice { sendFocus(device) }
             #endif
@@ -293,6 +307,9 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
             let active = (body["active"] as? NSNumber)?.boolValue ?? false
             if active {
                 guard activeEggs.insert(name).inserted else { return }
+                #if DEBUG
+                eggsSeen.append(name)
+                #endif
                 if let words = Self.eggAnnouncement[name] { AccessibilityNotification.Announcement(words).post() }
             } else {
                 activeEggs.remove(name)
@@ -301,6 +318,45 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
             break // unknown messages are ignored (protocol rule)
         }
     }
+
+    // MARK: - Debug (DEBUG builds, UI tests and -egg)
+
+    #if DEBUG
+    /// Every easter egg the twin has reported starting, for UI tests (`twin.eggs`).
+    private(set) var eggsSeen: [String] = []
+
+    /// Screen points (web view CSS points, which are screen points here) of the four cars and the couch, as JSON,
+    /// read from the twin's debug hook so UI tests can trigger the touch eggs with real touches.
+    private(set) var debugTargets = ""
+
+    /// Refreshes `debugTargets` twice a second while UI test markers are on.
+    func watchDebugTargets() {
+        guard LaunchOptions.testMarkers else { return }
+        Task { [weak self] in
+            while let self {
+                self.webView.evaluateJavaScript(Self.targetsJS) { [weak self] result, _ in
+                    if let json = result as? String, !json.isEmpty, json != self?.debugTargets { self?.debugTargets = json }
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+
+    /// Couch points on its back seat and both arms (layout `u_couch` rect 9.0...11.8 x 0.6...4.2, open to -x), and an empty
+    /// spot of parking floor in the aisle between the bays (`floor`, for a zone double tap).
+    private static let targetsJS = """
+    (function(){var d=window.__twin&&window.__twin.debug;if(!d||!d.carScreen)return '';var o={};\
+    ['car_1','car_2','car_3','car_4'].forEach(function(id){var p=d.carScreen(id);if(p)o[id]=p.map(Math.round);});\
+    [[11.35,2.4],[10.2,0.95],[10.2,3.85]].forEach(function(p,i){o['couch'+(i?'_'+(i+1):'')]=d.screenOf(p[0],0.45,p[1]).map(Math.round);});\
+    o.floor=d.screenOf(6.6,0,6.0).map(Math.round);return JSON.stringify(o);})()
+    """
+
+    /// Runs an easter egg through the twin's own debug hook (the one its mock panel uses). Visual only.
+    func debugEgg(_ name: String) {
+        guard Self.eggAnnouncement[name] != nil else { return }
+        webView.evaluateJavaScript("window.__twin && window.__twin.debug && window.__twin.debug.egg('\(name)')", completionHandler: nil)
+    }
+    #endif
 
     /// What VoiceOver says when an easter egg starts.
     static let eggAnnouncement = [

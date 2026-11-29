@@ -359,7 +359,7 @@ final class AppModel {
         let top = metrics.top(detent)
         sheetTop = top
         bridge.sendViewport(top: DS.Frame.safeTop, bottom: max(0, screen.height - top))
-        bridge.sendCamera("overview")
+        bridge.sendLaunchCamera() // the hand-off is the first camera move: don't send it again when the tabs appear
     }
 
     // MARK: - Live previews (design.md 9.5): visual only, never a service call
@@ -383,12 +383,15 @@ final class AppModel {
 
     // MARK: - Easter egg demo hooks (-egg)
 
-    /// Gives the twin the same input a real trigger would. Shake is the party trigger; the others are
-    /// touches on the model, which the UI tests script, so here they only log.
+    /// Gives the twin the same input a real trigger would. Shake is the party trigger. The others are touches on
+    /// the model, so here they go through the twin's debug hook (DEBUG builds); UI tests also script the real touches.
     func runDemoEgg(_ name: String) {
         switch name {
         case "party": bridge.sendShake()
-        default: bridge.send(["type": "log", "level": "info", "message": "egg \(name) is triggered by touch"])
+        default:
+            #if DEBUG
+            bridge.debugEgg(name)
+            #endif
         }
     }
 

@@ -23,6 +23,36 @@ enum App {
         point(app, a.x, a.y).press(forDuration: 0.05, thenDragTo: point(app, b.x, b.y), withVelocity: velocity, thenHoldForDuration: 0)
     }
 
+    /// Screen points of the cars (`car_1` ... `car_4`) and the couch, read from the twin by the app (DEBUG, `twin.targets`).
+    static func twinTargets(_ app: XCUIApplication) -> [String: CGPoint] {
+        let marker = app.staticTexts["twin.targets"]
+        guard marker.waitForExistence(timeout: 10), let json = marker.value as? String,
+              let raw = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: [Double]] else { return [:] }
+        return raw.compactMapValues { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil }
+    }
+
+    /// `p`, moved out from under any pin (pins keep their own touches, 56 pt hit area) so a scripted touch lands on the model.
+    static func clearOfPins(_ app: XCUIApplication, _ p: CGPoint) -> CGPoint {
+        var q = p
+        let pins = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin.'")).allElementsBoundByIndex
+        for pin in pins where pin.exists {
+            let c = CGPoint(x: pin.frame.midX, y: pin.frame.midY)
+            let d = hypot(q.x - c.x, q.y - c.y)
+            if d < 32 {
+                let ux = d > 0.5 ? (q.x - c.x) / d : 0, uy = d > 0.5 ? (q.y - c.y) / d : 1
+                q = CGPoint(x: c.x + ux * 32, y: c.y + uy * 32)
+            }
+        }
+        return q
+    }
+
+    /// How many times the twin reported `egg` `name` starting (DEBUG marker `twin.eggs`).
+    static func eggStarts(_ app: XCUIApplication, _ name: String) -> Int {
+        let marker = app.staticTexts["twin.eggs"]
+        guard marker.exists, let v = marker.value as? String else { return 0 }
+        return v.split(separator: ",").filter { $0 == name }.count
+    }
+
     /// The Recenter button exists for VoiceOver and taps only while the twin says the camera moved.
     static func recenterShown(_ app: XCUIApplication) -> Bool {
         let b = app.buttons["recenter"]

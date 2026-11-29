@@ -41,6 +41,17 @@ struct TabStage: View {
                 TwinSlot(bridge: model.bridge, active: isCurrent)
                     .accessibilityHidden(true)
                 TwinLoadingCover()
+                if isCurrent, LaunchOptions.testMarkers {
+                    // UI tests center pinches and twists on this, so both fingers stay on the model above the sheet.
+                    // It takes no touches: they still reach the web view.
+                    Color.clear
+                        .frame(width: geo.size.width, height: max(1, model.sheetTop - DS.Frame.safeTop))
+                        .offset(y: DS.Frame.safeTop)
+                        .allowsHitTesting(false)
+                        .accessibilityElement()
+                        .accessibilityLabel("Model band")
+                        .accessibilityIdentifier("twin.band")
+                }
                 if isCurrent {
                     PinsLayer(tab: tab, morph: morph)
                     MoodWaveLayer(size: geo.size)
@@ -189,6 +200,14 @@ struct TwinLoadingCover: View {
                     if let reason = model.bridge.shownReason {
                         Text("Twin shown").accessibilityIdentifier("twin.shown").accessibilityValue(reason)
                     }
+                    #if DEBUG
+                    if !model.bridge.eggsSeen.isEmpty {
+                        Text("Twin eggs").accessibilityIdentifier("twin.eggs").accessibilityValue(model.bridge.eggsSeen.joined(separator: ","))
+                    }
+                    if !model.bridge.debugTargets.isEmpty {
+                        Text("Twin targets").accessibilityIdentifier("twin.targets").accessibilityValue(model.bridge.debugTargets)
+                    }
+                    #endif
                 }
                 .font(.system(size: 1)).foregroundStyle(.clear).allowsHitTesting(false)
             }

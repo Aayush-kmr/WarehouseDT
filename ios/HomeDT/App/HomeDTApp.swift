@@ -37,12 +37,16 @@ struct AppRoot: View {
                 MainShell()
                     .transition(.opacity)
                     .task { await applyLaunchOptions() }
+                    .onAppear { model.bridge.sendLaunchCamera() }
             }
         }
         .onAppear {
             showLogin = !session.isSignedIn
             model.bind(session)
             model.bridge.sendPrefs(reduceMotion: reduceMotion)
+            #if DEBUG
+            model.bridge.watchDebugTargets()
+            #endif
         }
         .onChange(of: session.hubGeneration) { model.bind(session) }
         .onChange(of: session.hub.status) { _, s in model.hubStatusChanged(s) }

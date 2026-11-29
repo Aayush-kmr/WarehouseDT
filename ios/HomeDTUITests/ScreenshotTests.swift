@@ -260,8 +260,8 @@ final class ScreenshotTests: XCTestCase {
         let app = App.launch(appDefault: true)
         App.waitForTwin(app)
         XCTAssertFalse(App.recenterShown(app), "Recenter showed before the camera moved")
-        App.pan(app, from: CGPoint(x: 140, y: 280), to: CGPoint(x: 250, y: 300))
-        XCTAssertTrue(App.waitFor(timeout: 4) { App.recenterShown(app) }, "Recenter didn't show after a pan")
+        App.pan(app, from: CGPoint(x: 40, y: 450), to: CGPoint(x: 240, y: 460))
+        XCTAssertTrue(App.waitFor(timeout: 4) { App.recenterShown(app) }, "Recenter didn't show after an orbit")
         App.settle(1.5)
         snap("recenter-visible")
     }
