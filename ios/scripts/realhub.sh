@@ -21,6 +21,16 @@ ha_post() { # ha_post <path> <json>, token via stdin so it never shows in ps
     -H @- -H "Content-Type: application/json" -X POST "$HUB$1" -d "$2"
 }
 
+# The garage check starts from closed: close the dev hub's simulated door if an earlier run left it open.
+garage_state() {
+  printf 'Authorization: Bearer %s' "$HA_TOKEN" | curl -s --max-time 10 -H @- "$HUB/api/states/cover.garage_door" | jq -r .state
+}
+if [[ $(garage_state) != closed ]]; then
+  echo "  garage is $(garage_state): closing it first (HTTP $(ha_post /api/services/cover/close_cover '{"entity_id":"cover.garage_door"}'))"
+  for _ in {1..60}; do [[ $(garage_state) == closed ]] && break; sleep 2; done
+  echo "  garage is $(garage_state)"
+fi
+
 result="$IOS_DIR/build/realhub.xcresult"
 log="$IOS_DIR/build/realhub.log"
 rm -rf "$result" "$IOS_DIR/build/realhub-export"
