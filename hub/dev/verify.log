@@ -1,5 +1,5 @@
-HomeDT hub verify  2026-11-28 18:03:03 EST
-Hub: http://localhost:8123  (Home, Home Assistant 2026.11.3)
+HomeDT hub verify  2026-11-29 12:21:27 EST
+Hub: http://localhost:8123  (HomeDT Dev, Home Assistant 2026.11.3)
 Devices: contracts/devices.json (12 devices)
 
 == Entities
@@ -18,22 +18,22 @@ PASS  light.parking_left                     exists, state off
 PASS  light.parking_left                     supported_color_modes ["color_temp","rgb"]
 PASS  light.parking_right                    exists, state off
 PASS  light.parking_right                    supported_color_modes ["color_temp","rgb"]
-PASS  sensor.tv_stand_temperature            exists, state 69.0
-PASS  sensor.tv_stand_temperature            numeric with unit (69.0 °F)
+PASS  sensor.tv_stand_temperature            exists, state 69.2
+PASS  sensor.tv_stand_temperature            numeric with unit (69.2 °F)
 PASS  sensor.tv_stand_humidity               exists, state 42
 PASS  sensor.tv_stand_humidity               numeric with unit (42 %)
 PASS  climate.vine_thermostat                exists, state heat
-PASS  climate.vine_thermostat                hvac_action idle, temperature 68, current_temperature 68.1
+PASS  climate.vine_thermostat                hvac_action idle, temperature 68, current_temperature 67.9
 PASS  sensor.kidde_co_level                  exists, state 1
 PASS  sensor.kidde_co_level                  numeric with unit (1 ppm)
 PASS  sensor.kidde_indoor_air_quality        exists, state 45
 PASS  sensor.kidde_indoor_air_quality        numeric with unit (45 IAQ)
-PASS  sensor.kidde_co2_level                 exists, state 626
-PASS  sensor.kidde_co2_level                 numeric with unit (626 ppm)
-PASS  sensor.kidde_humidity                  exists, state 42
-PASS  sensor.kidde_humidity                  numeric with unit (42 %)
+PASS  sensor.kidde_co2_level                 exists, state 614
+PASS  sensor.kidde_co2_level                 numeric with unit (614 ppm)
+PASS  sensor.kidde_humidity                  exists, state 41
+PASS  sensor.kidde_humidity                  numeric with unit (41 %)
 PASS  camera.garage                          exists, state idle
-PASS  camera.garage                          snapshot (image/jpeg 13366 bytes)
+PASS  camera.garage                          snapshot (image/jpeg 13382 bytes)
 PASS  binary_sensor.parking_motion           exists, state off
 PASS  binary_sensor.parking_motion           on/off state (off)
 
