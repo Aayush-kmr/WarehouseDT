@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-29T05:19:38.922Z",
+  "date": "2026-11-29T17:10:51.646Z",
   "passed": 80,
   "failed": 0,
   "framing": {
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "1104 ms"
+      "detail": "1325 ms"
     },
     {
       "name": "no anchors before init",
@@ -263,7 +263,7 @@
     {
       "name": "anchors keep up at about 30 per second during a sheet drag",
       "ok": true,
-      "detail": "28 in 1 s"
+      "detail": "30 in 1 s"
     },
     {
       "name": "pull below peek zooms in, never past 1.15x, and settles on release",
@@ -278,7 +278,7 @@
     {
       "name": "tab moods drifts slowly (12 s loop, up to 8 degrees)",
       "ok": true,
-      "detail": "-6.3 degrees in 3 s"
+      "detail": "-5.7 degrees in 3 s"
     },
     {
       "name": "cameraMoved true when an orbit leaves the tab default",

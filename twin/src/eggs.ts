@@ -10,7 +10,7 @@ import type { DeviceView } from './scene/devices';
 import { REV_S, type CarRig } from './scene/cars';
 import { clock, easeInOut, easeOut, smooth, Spring } from './clock';
 import { P } from './scene/coords';
-import { radialTexture } from './scene/fx';
+import { radialTexture, softRectTexture } from './scene/fx';
 
 export interface EggEnv {
   send(msg: Outbound): void;
@@ -426,16 +426,7 @@ const fract = (x: number) => x - Math.floor(x);
 
 /** Soft rounded-rectangle shadow for the lifted building. */
 function shadowTexture(): THREE.Texture {
-  const size = 256;
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const g = c.getContext('2d')!;
-  g.filter = 'blur(22px)';
-  g.fillStyle = 'rgba(0,0,0,0.9)';
-  g.beginPath();
-  g.roundRect(44, 40, size - 88, size - 80, 30);
-  g.fill();
-  const t = new THREE.CanvasTexture(c);
+  const t = softRectTexture(256, { x: 44, y: 40, w: 168, h: 176, r: 30 }, 22, 0.9);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }

@@ -9,6 +9,7 @@
     "build:ios": "npm run build && node scripts/build-ios.mjs",
     "typecheck": "tsc --noEmit",
     "check:contracts": "node scripts/check-contracts.mjs",
+    "check:webkit": "node scripts/webkit.mjs",
     "model": "cd .. && blender -b -P twin/model/build_warehouse.py -- --layout contracts/layout.json --out twin/public/models/warehouse.glb",
     "shots": "node scripts/shots.mjs",
     "record": "node scripts/record.mjs",
