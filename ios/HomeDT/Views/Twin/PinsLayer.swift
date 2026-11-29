@@ -4,7 +4,6 @@ import SwiftUI
 struct PinsLayer: View {
     let tab: AppTab
     let morph: Namespace.ID
-    let sheetTop: CGFloat
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
     @Environment(\.reduceMotion) private var reduceMotion
@@ -104,7 +103,8 @@ struct PinsLayer: View {
     private func layout() -> [PinItem] {
         let anchors = model.bridge.anchors
         let top = DS.Frame.safeTop + 16
-        let band = top...max(top, sheetTop - 34)
+        // Read here, not passed in: it changes every frame of a sheet drag, and only the pins need it.
+        let band = top...max(top, model.sheetTop - 34)
         let infos = session.orderedDevices
             .filter { tab.showsPin($0.kind) }
             .sorted { ($0.zone.rawValue == $1.zone.rawValue) ? $0.name < $1.name : Zone.allCases.firstIndex(of: $0.zone)! < Zone.allCases.firstIndex(of: $1.zone)! }

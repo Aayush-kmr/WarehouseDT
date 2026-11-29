@@ -69,9 +69,12 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         }
         // Touches on the model belong to the twin: no text selection, callouts, link previews or page zoom,
         // so long presses and pinches reach its gesture code (design.md 9.3).
+        // The twin's own text labels (its `.labels` layer: "CO 2 ppm", "70.2°F · 41%") are hidden on every
+        // screen: in the app the native pins carry device state, with a label only on the selected pin (2.3, 3.1).
+        // The bridge has no message for this; if the twin renames the layer, the labels come back.
         config.userContentController.addUserScript(WKUserScript(source: """
-        (function(){var s=document.createElement('style');s.id='homedt-touch';\
-        s.textContent='html,body,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent}';\
+        (function(){var s=document.createElement('style');s.id='homedt-app';\
+        s.textContent='html,body,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent}.labels{display:none!important}';\
         (document.head||document.documentElement).appendChild(s);})()
         """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web.allowsLinkPreview = false
@@ -191,22 +194,6 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
     /// The app went to the background or came back: tilt stops in the background (bridge 1.3).
     func setAppActive(_ active: Bool) { tilt.appActive = active }
 
-    /// Hides the twin's own text labels (its `.labels` layer) while the model is a backdrop: the login
-    /// shows no pins (design.md 3.23). The bridge has no message for this, so the app sets a class on the
-    /// page and a style rule hides the layer. Reapplied after `ready` in case the page reloaded.
-    @ObservationIgnored var twinLabelsHidden = false {
-        didSet { if twinLabelsHidden != oldValue { applyLabels() } }
-    }
-
-    private func applyLabels() {
-        webView.evaluateJavaScript("""
-        (function(){var d=document;if(!d.getElementById('homedt-backdrop')){var s=d.createElement('style');\
-        s.id='homedt-backdrop';s.textContent='html.homedt-backdrop .labels{display:none!important}';\
-        (d.head||d.documentElement).appendChild(s);}\
-        d.documentElement.classList.toggle('homedt-backdrop',\(twinLabelsHidden));})()
-        """, completionHandler: nil)
-    }
-
     /// Sends a message, and remembers it so it is replayed after `ready` and not repeated when unchanged.
     private func sendOnce(_ key: String, _ dict: [String: Any]) {
         guard let json = Self.json(dict), last[key] != json else { return }
@@ -266,7 +253,6 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
             sendInit()
             evaluate(#"{"type":"mode","mode":"view"}"#)
             for json in last.sorted(by: { $0.key < $1.key }).map(\.value) { evaluate(json) }
-            applyLabels()
             #if DEBUG
             if let device = LaunchOptions.focusDevice { sendFocus(device) }
             #endif

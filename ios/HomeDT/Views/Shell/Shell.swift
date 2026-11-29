@@ -42,7 +42,7 @@ struct TabStage: View {
                     .accessibilityHidden(true)
                 TwinLoadingCover()
                 if isCurrent {
-                    PinsLayer(tab: tab, morph: morph, sheetTop: model.sheetTop)
+                    PinsLayer(tab: tab, morph: morph)
                     MoodWaveLayer(size: geo.size)
                 }
                 if model.detent != .full || model.selection != nil, !model.showSettings {
