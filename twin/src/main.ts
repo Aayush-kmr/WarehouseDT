@@ -14,7 +14,7 @@ import { BandCamera, CameraRig, FOV, type Intent } from './camera';
 import { Look } from './look';
 import { loadEnvironment, loadGLTF } from './scene/assets';
 import { setupWarehouse, type Warehouse } from './scene/warehouse';
-import { buildCars, LampHalos, RevFx, type CarRig } from './scene/cars';
+import { buildCars, LampHalos, mergeContactShadows, RevFx, type CarRig } from './scene/cars';
 import { CO_COLORS, createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
 import { hazeMaterial, lightPool, moodWaveMaterial, VIEWPORT } from './scene/fx';
 import { REFLECT_LAYER, SHADOW_LAYER } from './scene/reflection';
@@ -256,6 +256,8 @@ async function load(): Promise<void> {
   }
   halos = new LampHalos(cars);
   scene.add(halos.mesh, halos.floor);
+  const shadows = mergeContactShadows(cars);
+  if (shadows) scene.add(shadows);
   revFx = new RevFx(cars);
   scene.add(revFx.smoke, revFx.flame);
   buildHaze();
