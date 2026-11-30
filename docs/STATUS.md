@@ -19,12 +19,44 @@ The lead updates this between rounds from `docs/reports/`. Newest information wi
 | **ios-screens** | The design.md app: Find My layout, glass sheet with detents, pins from anchors, all 4 tabs, 11 device cards, Moods run in the app, Climate with the Kidde note, garage accessory with Face ID, banners, new login with `Welcome, {username}`, Settings in the sheet, bridge 1.2, accessibility. Home screen name `SmarterHomes`; no app name in the UI | `ios/shots/check.log` PASS (0 warnings, 52 tests); 41 screenshots and 13 recordings; real hub: sign-in, live updates, lights, garage behind Face ID | `realhub.sh` username check needs a fresh sign-in on the new screen; iPhone recording waits on a team ID; app still bundles the Round 1 model until rebuilt |
 | **twin-integration** | Four real cars, nose out, lit lamps and car rigs; framing in the band above the sheet (92% fill at every detent); bridge 1.2; tab and action looks; cozy man cave (couch, cushions, throw, rug, plants, string lights, lamp, print) | `npm run verify` PASS, 43 bridge tests; 25 shots, 8 clips; 189 draw calls, 935k triangles, 10.9 MB; first frame 1.0 to 1.5 s on the Mac | iPhone first-frame time not measured yet |
 
-## Round 3: next
+## Round 3: passed (2026-11-29)
+
+| Session | Done | Proof |
+| --- | --- | --- |
+| **twin-play** | Interactive viewport, orbit-only play locked on the building, tab camera moves, live previews, four easter eggs (car rev, comfy couch, shake for party, toy diorama), cozy surroundings (trees, hedge, driveway, street, lamp, mailbox, bike), cars nose out | 80 bridge tests, 32 shots, 19 clips; 188 draw calls, 950k triangles, 11 MB |
+| **ios-play** | Model on top at peek, sheet drives zoom, touches reach the model, previews, haptics, tilt, shake, pin pop, sheet tint, login dolly; pin labels only when selected | `check.sh` PASS (77 tests); 12 recordings; `realhub.sh` passes with the username |
+| **twin-fix** | WebKit speckles: canvas-gradient textures replaced by computed textures | WebKit texture readback test; simulator Safari before and after |
+
+## Round 4: passed (2026-11-29)
+
+| Session | Done | Proof |
+| --- | --- | --- |
+| **hub-safety** | `zone.warehouse` from secrets, `script.homedt_garage_open` (zone, accuracy, fix age, tracker sanity), remote open with notifications and 5 min auto-close, Keep open, watchdog, login alerts, IP ban, push relay (`hub/push/`, log and APNs modes), real hub guide | `verify-safety.sh` 45 checks as `homedt-test`; hub check 9 ms; `verify.sh` 37 checks |
+| **ios-safety** | Near-only open decided before the tap, refusals, remote open with typed OPEN and countdown, `mobile_app` registration, push token, warehouse region, Cloudflare Access headers, two launch crashes fixed; installed on Aayush's iPhone 15 Pro (Personal Team) | `check.sh` PASS; 6 screenshots, 2 recordings; `realhub.sh` near, away, remote, outside |
+| **twin-perf** | Render on demand, phone tier (dynamic resolution, one post pass, no shadow maps or reflection), car LODs about 60k, programs 120 to 60, draw calls 171 to 128, hidden-page pause, 10 Metal `pow()` fixes | iPhone Safari: idle asleep, orbit 58 to 60, sheet 60, party 60 |
+| **ios perf** | Pins stay mounted, thinned sparkline, tilt dead band, relaxed GPS far away, twin reload when WebContent dies, `PerfProbe` and `device-perf.sh` | In the app, cool phone: idle 60 (twin asleep), orbit 54, sheet 50, party 40; thermal Nominal to Fair |
+
+## Open issues (fixed in Round 5)
+
+- **Crash:** `UIGestureRecognizer _delayTouchesForEvent` abort (`insertObject` nil) still happens occasionally; no app frames in the stack. Not the pins layer. Needs a repro test and a symbolicated stack (`docs/reports/ios-safety.md`, Still open).
+- **Perf in the app:** orbit 54 and sheet 50 fps (target 60), party 40 (target 50+), a 555 ms frame at the start of a sheet drag, dynamic resolution dropping to 0.85x. Twin side: party cost, orbit overdraw, mesh merging.
+- Static warehouse and man cave meshes not merged (egg shader patches per material).
+
+## Round 5: polish (next)
+
+Target phones: **iPhone 15 Pro to iPhone 18 Pro**. Performance is measured on the 15 Pro (the slowest); layout is checked on every size.
 
 | Session | Branch | Brief | Goal |
 | --- | --- | --- | --- |
-| **ios-play** | `ios/play` | `docs/prompts/round3/ios-play.md` | Model on top, sheet drives zoom, touches reach the model, previews, haptics, tilt, shake, premium motion pass |
-| **twin-play** | `twin/play` | `docs/prompts/round3/twin-play.md` | Interactive viewport, play gestures, tab camera moves, previews, four easter eggs, premium motion pass |
+| **ios-polish** | `ios/polish` | `docs/prompts/round5/ios-polish.md` | Fix the touch crash, app-side hitches, 120 Hz UI, layout on every target phone, tidy the code |
+| **twin-polish** | `twin/polish` | `docs/prompts/round5/twin-polish.md` | 60 fps in every case on the 15 Pro, no long frames, resolution floor, tidy the code |
+
+## Round 6: go live (after polish)
+
+| Session | Branch | Brief | Goal |
+| --- | --- | --- | --- |
+| **hub-live** | `hub/live` | `docs/prompts/round6/hub-live.md` | Guide Aayush through the real hub (Pi or spare computer) at home first, then the warehouse; real entity mapping; Cloudflare; APNs |
+| **ios-live** | `ios/live` | `docs/prompts/round6/ios-live.md` | Paid developer account: push, TestFlight; real hub address and Access token; device placement; live checks |
 
 ## Later
 

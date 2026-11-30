@@ -93,3 +93,27 @@ cd ~/Documents/GitHub/WarehouseDT-ios && git switch -c ios/safety main
 | --- | --- | --- |
 | hub-safety | `WarehouseDT-hub` | `Read docs/prompts/round4/README.md and docs/prompts/round4/hub-safety.md, then do the brief.` |
 | ios-safety | `WarehouseDT-ios` | `Read docs/prompts/round4/README.md and docs/prompts/round4/ios-safety.md, then do the brief.` |
+
+## Round 5 (polish)
+
+```bash
+cd ~/Documents/GitHub/WarehouseDT-ios  && git switch -c ios/polish main
+cd ~/Documents/GitHub/WarehouseDT-twin && git switch -c twin/polish main
+```
+
+| Session | Where | Kickoff |
+| --- | --- | --- |
+| ios-polish | `WarehouseDT-ios` | `Read docs/prompts/round5/README.md and docs/prompts/round5/ios-polish.md, then do the brief.` |
+| twin-polish | `WarehouseDT-twin` | `Read docs/prompts/round5/README.md and docs/prompts/round5/twin-polish.md, then do the brief.` |
+
+## Round 6
+
+```bash
+cd ~/Documents/GitHub/WarehouseDT-hub && git switch -c hub/live main
+cd ~/Documents/GitHub/WarehouseDT-ios && git switch -c ios/live main
+```
+
+| Session | Where | Kickoff |
+| --- | --- | --- |
+| hub-live | `WarehouseDT-hub` | `Read docs/prompts/round6/README.md and docs/prompts/round6/hub-live.md, then do the brief.` |
+| ios-live | `WarehouseDT-ios` | `Read docs/prompts/round6/README.md and docs/prompts/round6/ios-live.md, then do the brief.` |

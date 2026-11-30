@@ -4,6 +4,8 @@ Newest first. One line of why per decision.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-11-29 | Polish before going live: fix the touch crash, lag and long frames, tidy the code. Target phones iPhone 15 Pro to 18 Pro; perf measured on the 15 Pro | Aayush's call |
+| 2026-11-29 | Real hub set up at home first (cloud brands, Cloudflare, accounts, TestFlight), then one warehouse visit (Tapo, zone, garage tests, pin placement) | Most of the work doesn't need the warehouse network |
 | 2026-11-29 | Notifications and the logbook use the person's display name; the login username is only for the in-app greeting (`Welcome, {username}`) | Aayush's call |
 | 2026-11-29 | Hub hardware: a Raspberry Pi or a spare computer at the warehouse, running Home Assistant OS | Free; Tapo is local and needs the warehouse network |
 | 2026-11-29 | Garage opens only near the warehouse (150 m zone from HA), checked in the app and again in a hub script; remote open is an emergency action with Face ID, typed confirmation, notifications to everyone and a 5 minute auto-close | Aayush's safety rule; no single check can open the door |
