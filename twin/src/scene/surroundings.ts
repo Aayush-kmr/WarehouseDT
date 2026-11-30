@@ -247,6 +247,7 @@ function groundMaterial(W: number, L: number): THREE.MeshStandardMaterial {
           vec2 hi = uLotBox.zw;
           vec2 q = max(max(lo - vLotXZ, vLotXZ - hi), 0.0);
           float d = length(q);
+          if (d >= uLotFade.y) discard; // fully faded: skip the lighting (it would add nothing)
           diffuseColor.a *= 1.0 - smoothstep(uLotFade.x, uLotFade.y, d);
           diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(0.0, 1.6, d));
         }`,

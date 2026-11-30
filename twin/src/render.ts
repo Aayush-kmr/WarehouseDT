@@ -238,7 +238,8 @@ export class Renderer {
       antialias: false,
       powerPreference: 'high-performance',
       stencil: false,
-      depth: true,
+      // Only full-screen passes draw to the canvas (the scene has its own depth in the post chain's buffer).
+      depth: false,
       preserveDrawingBuffer: false,
     });
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
