@@ -1,7 +1,7 @@
 /**
  * Quality tiers. `full` is the desktop look (shadow maps, floor reflection, selective bloom, SMAA, every
  * light). `phone` is picked automatically on iOS and other WebKit browsers and on mobile GPUs: dynamic
- * resolution, MSAA in place of SMAA, a cheap threshold bloom in one merged post pass, no shadow maps
+ * resolution (never below 1.0x: it sheds bloom and the yard's detail first), MSAA in place of SMAA, a cheap threshold bloom in one merged post pass, no shadow maps
  * (cars keep their contact shadows, the couch its baked AO), no floor reflection, and only the hemisphere,
  * key and light-fixture spots as real lights (TV, strip, daylight and mood lights are emissive and floor
  * pools), with lighter car meshes.
@@ -46,7 +46,7 @@ const PHONE: Omit<Quality, 'tier'> = {
   aa: 'msaa',
   lights: 'few',
   carLod: true,
-  dpr: { start: 1.25, min: 0.85, max: 1.5 },
+  dpr: { start: 1.25, min: 1, max: 1.5 },
 };
 
 /** iOS (any browser there is WebKit), desktop Safari, Android and mobile GPUs get the phone tier. */

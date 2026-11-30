@@ -17,6 +17,15 @@ import {
 import { FloorReflection } from './scene/reflection';
 import type { Quality } from './quality';
 
+/**
+ * Spot lights shade only the fragments inside their cone. A light with no color adds nothing, and most of the
+ * frame (the yard, the walls, everything outside the fixture pools) is outside every cone, so skipping the BRDF
+ * there gives the same picture for much less GPU work.
+ */
+const SPOT_LOOP = /(getSpotLightInfo\( spotLight, geometryPosition, directLight \);[\s\S]*?)RE_Direct\(/;
+if (!SPOT_LOOP.test(THREE.ShaderChunk.lights_fragment_begin)) throw new Error('three spot light chunk changed');
+THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replace(SPOT_LOOP, '$1if ( directLight.visible ) RE_Direct(');
+
 export interface FrameStats {
   calls: number;
   reflectionCalls: number;
@@ -32,7 +41,12 @@ export interface FrameStats {
   tier: Quality['tier'];
   /** Frames drawn since load (render on demand: it stands still while nothing changes). */
   frames: number;
+  /** Effects adaptive quality has turned off to hold the frame budget (phone tier), cheapest loss first. */
+  shed: Shed[];
 }
+
+/** What adaptive quality may turn off before it lowers the resolution: bloom, then the yard's trees and props. */
+export type Shed = 'bloom' | 'detail';
 
 /** Threshold bloom (phone tier): HDR luminance where the glow starts, and a gain that matches the
  * selective look (the threshold pass also catches a little of the lit surroundings, so it runs a bit lower). */
@@ -144,6 +158,11 @@ class Dissolve {
   constructor() {
     this.scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat));
   }
+  /** Build the program at load (it draws to the screen, not into the post chain). */
+  compile(gl: THREE.WebGLRenderer): void {
+    gl.setRenderTarget(null);
+    gl.compile(this.scene, this.cam);
+  }
   snapshot(gl: THREE.WebGLRenderer): void {
     const size = gl.getDrawingBufferSize(new THREE.Vector2());
     if (!this.tex || this.tex.image.width !== size.x || this.tex.image.height !== size.y) {
@@ -201,6 +220,9 @@ export class Renderer {
   private dyn = { sum: 0, n: 0, gpuSum: 0, gpuN: 0, since: 0, upBlockedUntil: 0, firstFrame: 0 };
   private fence?: { sync: WebGLSync; t0: number };
   private fixed: boolean;
+  private shedding: Shed[] = [];
+  /** The yard's trees, hedge and props (shed after bloom). */
+  detail: THREE.Object3D[] = [];
 
   constructor(
     container: HTMLElement,
@@ -231,6 +253,11 @@ export class Renderer {
     this.reflection = new FloorReflection(this.gl, scene, camera);
     this.reflection.enabled = quality.reflection;
     this.composer = new EffectComposer(this.gl, { frameBufferType: THREE.HalfFloatType, multisampling: quality.aa === 'msaa' ? 4 : 0 });
+    // Nothing reads the scene's depth after the scene pass: with MSAA, don't resolve it or keep it (bandwidth).
+    for (const b of [this.composer.inputBuffer, this.composer.outputBuffer]) {
+      b.resolveDepthBuffer = false;
+      b.storeMultisampledDepthBuffer = false;
+    }
     this.composer.addPass(new RenderPass(scene, camera));
     const bloomOpts = { mipmapBlur: true, intensity: 0.6, luminanceSmoothing: 0.3, radius: 0.62 };
     if (quality.bloom === 'selective') {
@@ -269,6 +296,9 @@ export class Renderer {
   /**
    * Compile every program before the first frame, for the buffer the scene really renders into (the post
    * chain's linear input). Compiling for the screen would build each one twice (sRGB and linear output).
+   * Then draw everything once: a compiled program still builds its GPU pipeline (blend state, target format,
+   * sample count) and uploads its textures on its first draw, which on a phone is a frame of 100 to 600 ms.
+   * The caller draws a real frame right after, in the same task, so this one is never presented.
    */
   async compile(scene: THREE.Scene): Promise<void> {
     const prev = this.gl.getRenderTarget();
@@ -293,13 +323,33 @@ export class Renderer {
       this.gl.setRenderTarget(this.composer.inputBuffer);
       return this.gl.compileAsync(scene, this.camera);
     };
+    const fade = (on: boolean) => {
+      for (const mat of fading) {
+        mat.transparent = on;
+        mat.depthWrite = !on;
+        mat.needsUpdate = true;
+      }
+    };
     try {
       await compile();
       for (const mat of fading) mat.transparent = true;
       if (fading.size) await compile();
-    } finally {
       for (const mat of fading) mat.transparent = false;
+      this.gl.setRenderTarget(prev);
+      this.dissolve.compile(this.gl);
+      // Warm draws: everything shown, then the fading materials transparent, with the blur pass and the dissolve.
+      this.tiltPass.enabled = true;
+      this.composer.render(0);
+      fade(true);
+      this.composer.render(0);
+      this.dissolve.snapshot(this.gl);
+      this.dissolve.alpha = 0.5;
+      this.dissolve.draw(this.gl);
+      this.dissolve.alpha = 0;
+    } finally {
+      fade(false);
       for (const o of hidden) o.visible = false;
+      this.tiltPass.enabled = false;
       this.gl.setRenderTarget(prev);
     }
   }
@@ -310,7 +360,7 @@ export class Renderer {
   }
 
   set bloomIntensity(v: number) {
-    if (this.bloom) this.bloom.intensity = v * (this.quality.bloom === 'threshold' ? THRESHOLD_GAIN : 1);
+    if (this.bloom) this.bloom.intensity = this.shedding.includes('bloom') ? 0 : v * (this.quality.bloom === 'threshold' ? THRESHOLD_GAIN : 1);
   }
 
   get dpr(): number {
@@ -390,8 +440,10 @@ export class Renderer {
   }
 
   /**
-   * Phone tier: every half second of continuous frames, step the pixel ratio down when frames run long
-   * (missed 60 Hz or a frame cost over TARGET_MS), and back up after two calm seconds with headroom.
+   * Phone tier: every half second of continuous frames, check the budget (60 Hz kept, frame cost under
+   * TARGET_MS). Over it: come back down from any resolution above the start, then shed bloom, then the yard's
+   * detail, and only then lower the resolution, never below `dpr.min` (1.0). With two calm seconds of headroom,
+   * the same steps run back up in reverse, then the resolution climbs to `dpr.max`.
    */
   private dynamicResolution(interval: number, now: number): void {
     const d = this.dyn;
@@ -408,24 +460,45 @@ export class Renderer {
     if (now - d.since < 500 || d.n < 12) return;
     const avg = d.sum / d.n;
     const gpu = d.gpuN ? d.gpuSum / d.gpuN : 0;
-    const { min, max } = this.quality.dpr;
-    let next = this.scale;
-    if (avg > 19 || gpu > TARGET_MS + 2) {
-      // Pixels scale with the square of the ratio: aim straight for the budget, at most 25% at once.
-      const over = Math.max(avg / 16.7, gpu / TARGET_MS);
-      next = Math.max(min, this.scale * Math.max(0.75, Math.min(0.95, 1 / Math.sqrt(over))));
-      d.upBlockedUntil = now + 6000;
-    } else if (gpu > 0 && gpu < TARGET_MS * 0.7 && now > d.upBlockedUntil) {
-      next = Math.min(max, this.scale + 0.1);
-      d.upBlockedUntil = now + 2000;
-    }
     d.sum = d.n = d.gpuSum = d.gpuN = 0;
     d.since = now;
+    const { start, min, max } = this.quality.dpr;
+    const sheddable: Shed[] = ['bloom', 'detail'];
+    let next = this.scale;
+    if (avg > 19 || gpu > TARGET_MS + 2) {
+      d.upBlockedUntil = now + 6000;
+      const over = Math.max(avg / 16.7, gpu / TARGET_MS);
+      // Pixels scale with the square of the ratio: aim straight for the budget, at most 25% at once.
+      const step = (floor: number) => Math.max(floor, this.scale * Math.max(0.75, Math.min(0.95, 1 / Math.sqrt(over))));
+      const toShed = sheddable.find((e) => !this.shedding.includes(e));
+      if (this.scale > start + 0.01) next = step(start);
+      else if (toShed) return this.shed(toShed, true);
+      else next = step(min);
+    } else if (gpu > 0 && gpu < TARGET_MS * 0.7 && now > d.upBlockedUntil) {
+      d.upBlockedUntil = now + 2000;
+      if (this.scale < start - 0.01) next = Math.min(start, this.scale + 0.1);
+      else if (this.shedding.length) return this.shed(this.shedding[this.shedding.length - 1], false);
+      else next = Math.min(max, this.scale + 0.1);
+    }
     next = Math.round(next * 20) / 20;
     if (Math.abs(next - this.scale) >= 0.05 && Math.min(window.devicePixelRatio || 1, next) !== this.dpr) {
       this.scale = next;
       this.resize();
     } else this.scale = next;
+  }
+
+  /** Turn an effect off (or back on) without a shader change: no compile, no long frame. */
+  shed(effect: Shed, on: boolean): void {
+    if (on === this.shedding.includes(effect)) return;
+    this.shedding = on ? [...this.shedding, effect] : this.shedding.filter((e) => e !== effect);
+    if (effect === 'bloom' && this.bloom) {
+      // The composite stays in the pass at intensity 0; its blur passes stop.
+      const b = this.bloom as unknown as Record<string, unknown>;
+      if (on) b.update = () => undefined;
+      else delete b.update; // back to BloomEffect.prototype.update
+      if (on) this.bloom.intensity = 0;
+    }
+    if (effect === 'detail') for (const o of this.detail) o.visible = !on;
   }
 
   /** Full tier: after two slow seconds, drop to 1.5x and turn the floor reflection off. */
@@ -455,6 +528,7 @@ export class Renderer {
       reflections: this.reflection.enabled,
       frames: this.frames,
       tier: this.quality.tier,
+      shed: [...this.shedding],
     };
   }
 }

@@ -3,26 +3,12 @@ import { TABS, type Tab } from './bridge';
 import { clock, easeInOut, Fade } from './clock';
 
 /**
- * Disco ball spots: the ball's mirror facets as a spinning grid of directions; a spot lands wherever a
- * facet's ray meets a surface facing the ball. Mostly white with a rainbow tint, softer with distance.
+ * Disco ball facets as a pattern of directions (ball space): mostly white with a rainbow tint, a spot wherever a
+ * facet's ray points. Drawn once into a cube map at load (`Look.buildDisco`); lit materials look it up.
  */
-const DISCO_GLSL = /* glsl */ `
-uniform float uDisco;
-uniform vec3 uDiscoPos;
-uniform float uDiscoSpin;
-uniform vec4 uDiscoBox;
+const DISCO_PATTERN_GLSL = /* glsl */ `
 float discoHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-vec3 discoSpots(vec3 p, vec3 n) {
-  // Walls stop the light: no spots outside the building (the yard, the street).
-  if (p.x < uDiscoBox.x || p.x > uDiscoBox.z || p.z < uDiscoBox.y || p.z > uDiscoBox.w) return vec3(0.0);
-  vec3 r = p - uDiscoPos;
-  float dist = max(length(r), 1e-3);
-  vec3 d = r / dist;
-  float facing = clamp(dot(n, -d) * 1.6, 0.0, 1.0);
-  if (facing <= 0.0) return vec3(0.0);
-  float c = cos(uDiscoSpin);
-  float s = sin(uDiscoSpin);
-  d.xz = vec2(c * d.x - s * d.z, s * d.x + c * d.z);
+vec3 discoPattern(vec3 d) {
   const float N = 26.0;
   const float M = 13.0;
   float lon = atan(d.z, d.x);
@@ -40,8 +26,35 @@ vec3 discoSpots(vec3 p, vec3 n) {
   float ang = acos(clamp(dot(d, cd), -1.0, 1.0));
   float spot = smoothstep(0.05, 0.028, ang);
   vec3 hue = clamp(abs(fract(fract(h * 7.31) + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
-  return mix(vec3(1.0), hue, 0.55) * spot * facing * 2.4 / (1.0 + dist * dist / 60.0);
+  return mix(vec3(1.0), hue, 0.55) * spot;
 }`;
+
+/**
+ * Disco ball spots on every lit surface: a spot lands wherever a facet's ray meets a surface facing the ball,
+ * softer with distance. One cube map lookup per pixel (the pattern above, spun with the ball).
+ */
+const DISCO_GLSL = /* glsl */ `
+uniform float uDisco;
+uniform vec3 uDiscoPos;
+uniform float uDiscoSpin;
+uniform vec4 uDiscoBox;
+uniform samplerCube uDiscoMap;
+vec3 discoSpots(vec3 p, vec3 n) {
+  // Walls stop the light: no spots outside the building (the yard, the street).
+  if (p.x < uDiscoBox.x || p.x > uDiscoBox.z || p.z < uDiscoBox.y || p.z > uDiscoBox.w) return vec3(0.0);
+  vec3 r = p - uDiscoPos;
+  float dist = max(length(r), 1e-3);
+  vec3 d = r / dist;
+  float facing = clamp(dot(n, -d) * 1.6, 0.0, 1.0);
+  if (facing <= 0.0) return vec3(0.0);
+  float c = cos(uDiscoSpin);
+  float s = sin(uDiscoSpin);
+  d.xz = vec2(c * d.x - s * d.z, s * d.x + c * d.z);
+  return textureLod(uDiscoMap, d, 0.0).rgb * facing * 2.4 / (1.0 + dist * dist / 60.0);
+}`;
+
+/** Cube map face size of the disco pattern: a spot's soft edge spans about 7 texels. */
+const DISCO_MAP = 512;
 
 /** Per-tab scene emphasis (docs/design.md 5.2). */
 const TAB_LIGHT: Record<Tab, number> = { devices: 1, glow: 0.35, moods: 0.7, climate: 0.8 };
@@ -81,11 +94,35 @@ export class Look {
     uDiscoSpin: { value: 0 },
     /** Building footprint in world x/z (min x, min z, max x, max z). */
     uDiscoBox: { value: new THREE.Vector4(-1e3, -1e3, 1e3, 1e3) },
+    uDiscoMap: { value: null as THREE.Texture | null },
   };
   /** Shared by every light cone (Glow tab). */
   readonly coneAmount = { value: 0 };
   private patched = new WeakSet<THREE.Material>();
   private noSelf = { value: 0 };
+
+  /** Draw the disco pattern into its cube map (once, at load). */
+  buildDisco(gl: THREE.WebGLRenderer): void {
+    const target = new THREE.WebGLCubeRenderTarget(DISCO_MAP, { generateMipmaps: false, minFilter: THREE.LinearFilter, depthBuffer: false });
+    const scene = new THREE.Scene();
+    const sphere = new THREE.Mesh(
+      new THREE.SphereGeometry(1, 16, 8),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthTest: false,
+        depthWrite: false,
+        vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `${DISCO_PATTERN_GLSL}\nvarying vec3 vDir; void main() { gl_FragColor = vec4(discoPattern(normalize(vDir)), 1.0); }`,
+      }),
+    );
+    scene.add(sphere);
+    const prev = gl.getRenderTarget();
+    new THREE.CubeCamera(0.1, 10, target).update(gl, scene);
+    gl.setRenderTarget(prev);
+    sphere.geometry.dispose();
+    sphere.material.dispose();
+    this.uniforms.uDiscoMap.value = target.texture;
+  }
 
   setTab(tab: Tab, instant = false): void {
     this.tab = tab;

@@ -346,8 +346,8 @@ export class Eggs {
     this.ballMesh!.position.y = -len - BALL_R * 0.9;
     const spin = reduce || p.reduce ? 0.4 : t * 0.9;
     this.ballMesh!.rotation.y = spin;
+    // Both stay transparent at full opacity: toggling it would build a new pipeline mid-party (a long frame).
     for (const m of [this.ballMesh!.material, this.rod!.material]) m.opacity = opacity;
-    this.ballMesh!.material.transparent = this.rod!.material.transparent = opacity < 0.999;
     this.ballMesh!.updateWorldMatrix(true, false);
     this.ballMesh!.getWorldPosition(look.uDiscoPos.value);
     look.uDiscoSpin.value = spin;
