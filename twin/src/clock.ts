@@ -90,13 +90,6 @@ export const smoother = (t: number): number => {
   t = clamp01(t);
   return t * t * t * (t * (t * 6 - 15) + 10);
 };
-/** Critically damped spring response, normalized to land on 1 at t = 1. */
-export const springEase = (t: number, w = 7): number => {
-  t = clamp01(t);
-  const s = (x: number) => 1 - (1 + w * x) * Math.exp(-w * x);
-  return s(t) / s(1);
-};
-
 /** Time-driven scalar fade: value is a pure function of clock time. */
 export class Fade {
   private from: number;

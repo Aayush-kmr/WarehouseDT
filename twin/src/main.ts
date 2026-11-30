@@ -1131,7 +1131,7 @@ const debug = {
   view: () => ({ ...rig.view, target: rig.view.target.toArray(), equivalent: rig.equivalentDistance(), limits: rig.zoomLimits() }),
   reflections: (on: boolean) => (renderer.reflection.enabled = on),
   scenarios: SCENARIOS,
-  // --- Round 3 ---
+  // --- Bridge 1.3 (design 9) ---
   /** Outbound messages (not anchors), newest last. */
   sent: () => sent.slice(),
   clearSent: () => void sent.splice(0),

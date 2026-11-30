@@ -248,7 +248,7 @@ await receive('{not json');
 const bad = (await out()).filter((m) => m.type === 'log' && m.level === 'error');
 check('malformed JSON is logged, not thrown', bad.length === 1 && errors.length === errCount);
 
-// --- Round 3 (bridge 1.3, design 9) ---------------------------------------------------------------------
+// --- Bridge 1.3 (design 9) ------------------------------------------------------------------------------
 const touch = (phase, id, x, y) => d('touch', phase, id, x, y);
 const tap1 = async (x, y) => {
   await touch('down', 1, x, y);
@@ -619,7 +619,7 @@ check('Chrome on a Mac picks the full tier', (await d('stats')).tier === 'full')
   const st = await p.evaluate(() => window.__twin.debug.stats());
   check('an iPhone picks the phone tier: lighter cars, pixel ratio 1.25, no reflection pass', st.tier === 'phone' && st.dpr === 1.25 && !st.reflections && st.triangles < 400000, `${st.tier}, dpr ${st.dpr}, ${st.triangles} tris, ${st.calls} calls`);
 
-  // Round 5: no long frames. Every program is compiled (and drawn once) at load, so no flow builds one later,
+  // No long frames. Every program is compiled (and drawn once) at load, so no flow builds one later,
   // and adaptive quality sheds bloom and the yard's detail without a shader change.
   const flows = await p.evaluate(() => {
     const d = window.__twin.debug;
