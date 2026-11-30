@@ -1025,7 +1025,8 @@ const ready = load().then(() => {
         awake: () => clock.awake,
         touch: (phase, id, x, y) => rig.gesture.input(phase, id, x, y),
         viewport: (top, bottom, interactive) => handle({ type: 'viewport', insetTop: top, insetBottom: bottom, interactive }),
-        party: () => eggs.shake(),
+        shownMs: () => shownMs,
+        egg: (name) => debug.egg(name),
         reset: () => {
           eggs.reset();
           rig.recenter(true);
