@@ -163,7 +163,10 @@ export class GarageDoor {
         return { slat, local: new THREE.Matrix4().copy(pivot.matrixWorld).invert().multiply(mesh.matrixWorld) };
       });
       this.instanced.push({ inst, offsets });
-      for (const m of Array.isArray(inst.material) ? inst.material : [inst.material]) m.userData.fades = true;
+      for (const m of Array.isArray(inst.material) ? inst.material : [inst.material]) {
+        m.userData.fades = true; // see Renderer.compile and setupWarehouse
+        m.forceSinglePass = true;
+      }
     }
   }
 

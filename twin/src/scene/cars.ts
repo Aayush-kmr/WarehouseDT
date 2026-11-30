@@ -161,6 +161,8 @@ export class CarRig {
       const mat = m.material as THREE.MeshStandardMaterial;
       m.castShadow = false;
       m.receiveShadow = true;
+      // Glass: one draw, not three's back then front pass for double-sided transparent meshes.
+      if (mat.transparent) mat.forceSinglePass = true;
       if (!/^(headlight|taillight|paint)/.test(mat.name)) continue;
       const own = mat.clone();
       m.material = own;

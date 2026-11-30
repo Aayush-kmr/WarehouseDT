@@ -18,7 +18,7 @@ import { buildCars, LampHalos, RevFx, type CarRig } from './scene/cars';
 import { CO_COLORS, createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
 import { hazeMaterial, lightPool, moodWaveMaterial, VIEWPORT } from './scene/fx';
 import { REFLECT_LAYER, SHADOW_LAYER } from './scene/reflection';
-import { P, toLayout } from './scene/coords';
+import { freeze, P, toLayout } from './scene/coords';
 import { SCENARIOS, scenarioStates, type Scenario } from './scenarios';
 import { moodPalette, startMock } from './mock';
 import { Eggs } from './eggs';
@@ -229,6 +229,12 @@ async function load(): Promise<void> {
   eggs.ground.add(surroundings.root);
   renderer.addBloom(surroundings.glow);
   renderer.detail = surroundings.detail;
+  // Per-frame CPU: the shell, furniture and the lot never move (the couch bounce is in its shader).
+  freeze(surroundings.root);
+  for (const n of ['floor', 'wall_front', 'wall_back', 'wall_left', 'wall_right', 'roof', 'bathroom', 'static_man_cave', 'static_decor', 'decor_glow']) {
+    const o = warehouse.root.getObjectByName(n);
+    if (o) freeze(o);
+  }
   // Egg shader patches go on before the Look patches and before anything compiles.
   eggs.build(warehouse.root, scene);
   look.buildDisco(renderer.gl);
@@ -243,6 +249,7 @@ async function load(): Promise<void> {
   cars = await carsP;
   for (const c of cars) {
     scene.add(c.root);
+    freeze(c.root, (o) => (o as THREE.Mesh).isMesh); // only the squat pivot moves
     for (const m of c.lightMeshes) renderer.addBloom(m);
     c.setLights(0, 0);
     c.reduceMotion = reduceMotion;

@@ -16,3 +16,13 @@ export const toLayout = (v: THREE.Vector3): [number, number, number] => [
 ];
 
 const round = (n: number) => Math.round(n * 100) / 100;
+
+/** A subtree that never moves on its own: its local matrices are computed once, not recomposed every frame (its
+ * world matrices still follow a parent that moves, like the toy diorama's lift). */
+export function freeze(root: THREE.Object3D, only: (o: THREE.Object3D) => boolean = () => true): void {
+  root.traverse((o) => {
+    if (!only(o)) return;
+    o.updateMatrix();
+    o.matrixAutoUpdate = false;
+  });
+}

@@ -315,39 +315,40 @@ export class Renderer {
     const fading = new Set<THREE.Material>();
     scene.traverse((o) => {
       const m = (o as THREE.Mesh).material;
-      for (const mat of Array.isArray(m) ? m : m ? [m] : []) if (mat.userData.fades && !mat.transparent) fading.add(mat);
+      for (const mat of Array.isArray(m) ? m : m ? [m] : []) if (mat.userData.fades) fading.add(mat);
     });
+    const was = new Map([...fading].map((m) => [m, m.transparent]));
+    const fade = (on: boolean | Map<THREE.Material, boolean>) => {
+      for (const mat of fading) {
+        mat.transparent = typeof on === 'boolean' ? on : on.get(mat)!;
+        mat.depthWrite = !mat.transparent;
+        mat.needsUpdate = true;
+      }
+    };
     // compileAsync picks the output color space from the current render target, synchronously: set it right
     // before each call (a frame may run while the first one waits).
     const compile = () => {
       this.gl.setRenderTarget(this.composer.inputBuffer);
       return this.gl.compileAsync(scene, this.camera);
     };
-    const fade = (on: boolean) => {
-      for (const mat of fading) {
-        mat.transparent = on;
-        mat.depthWrite = !on;
-        mat.needsUpdate = true;
-      }
-    };
     try {
+      fade(false);
       await compile();
-      for (const mat of fading) mat.transparent = true;
-      if (fading.size) await compile();
-      for (const mat of fading) mat.transparent = false;
+      fade(true);
+      await compile();
       this.gl.setRenderTarget(prev);
       this.dissolve.compile(this.gl);
-      // Warm draws: everything shown, then the fading materials transparent, with the blur pass and the dissolve.
+      // Warm draws: everything shown, fading materials in both variants, with the blur pass and the dissolve.
       this.tiltPass.enabled = true;
       this.composer.render(0);
-      fade(true);
+      fade(false);
       this.composer.render(0);
       this.dissolve.snapshot(this.gl);
       this.dissolve.alpha = 0.5;
       this.dissolve.draw(this.gl);
       this.dissolve.alpha = 0;
     } finally {
-      fade(false);
+      fade(was);
       for (const o of hidden) o.visible = false;
       this.tiltPass.enabled = false;
       this.gl.setRenderTarget(prev);
