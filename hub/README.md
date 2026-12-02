@@ -68,8 +68,8 @@ Config check: `docker exec homedt-dev-ha python -m homeassistant --script check_
 
 | Name | What it is |
 | --- | --- |
-| Accounts | Owner (Aayush), `sid` (admin, two-factor) and `homedt-test` (admin, two-factor, for scripted tests) |
-| `person.aayush`, `person.sid` | Linked to the owner and `sid` accounts. State is `Warehouse` (the zone's name) when there |
+| Accounts | Owner (Aayush), Sid (admin, two-factor; username `bigdawg` on the dev hub) and `homedt-test` (admin, two-factor, for scripted tests). Scripts find Sid's account through `person.sid`, so the username can be anything |
+| `person.aayush`, `person.sid` | Linked to the owner and Sid's accounts. State is `Warehouse` (the zone's name) when there |
 | `device_tracker.homedt_aayush_phone`, `device_tracker.homedt_sid_phone` | Dev hub fake phones (`PHONE=aayush` or `PHONE=sid` with `fake-phone.sh`), one on each person |
 | `input_select.homedt_activity_aayush`, `..._sid` | The long-press override: `automatic` or an activity id from `people.json` (all ids for both; the twin applies `who`). Back to `automatic` when the person leaves the zone. In `packages/homedt.yaml`, so both hubs have them |
 | `input_boolean.homedt_ghost_aayush`, `..._sid` | Ghost mode: shown as away to everyone |
@@ -78,8 +78,8 @@ Config check: `docker exec homedt-dev-ha python -m homeassistant --script check_
 
 ```bash
 export HA_TOKEN=$(security find-generic-password -s homedt-ha-token -w)
-dev/people.sh setup                     # sid account (random password), person.sid, both fake phones
-dev/people.sh in|out aayush|sid|both    # zone center, or 2 km away
+dev/people.sh setup                     # Sid's account if missing, person.sid, both fake phones
+dev/people.sh in|out aayush|sid|both    # zone center, or 500 m away
 dev/people.sh activity sid fixing_car   # override; `automatic` clears it
 dev/people.sh ghost aayush on|off|toggle
 dev/people.sh ps5 play "Gran Turismo 7" # also ps5 on, ps5 off
@@ -87,7 +87,7 @@ dev/people.sh status [--json]           # --json prints the bridge `people` mess
 dev/people.sh reset                     # both here, automatic, ghost off, PS5 off
 ```
 
-`setup` creates `sid` with a random password nobody knows; set it in Settings > People > Users > Sid > Change password, then sign in as `sid` (private window) and add the authenticator app in the profile > Security. Both fake phones register with the caller's token (HA can't make a token for another user), so `setup` then moves Sid's tracker to `person.sid`.
+On a new dev hub, `setup` creates Sid's account (username `sid`) with a random password nobody knows; set it in Settings > People > Users > Sid > Change password, then sign in as Sid (private window) and add the authenticator app in the profile > Security. Both fake phones register with the caller's token (HA can't make a token for another user), so `setup` then moves Sid's tracker to `person.sid`.
 
 **Prove it:** `HA_TOKEN=<owner token> dev/verify-people.sh` (about 1 minute) checks the accounts and two-factor, the persons and trackers, in and out of the zone, the helpers against `people.json`, the override reset on leaving, Ghost mode, the PS5 and the `status --json` shape. Output in `dev/verify-people.log`; it puts things back as it found them. `verify-safety.sh` moves both people's phones out of the zone first (it needs the test phone alone there); `people.sh reset` brings them back.
 
@@ -140,7 +140,7 @@ Steps marked **(in person)** need Aayush at the warehouse or with his phone, acc
 
 ### 4. Two accounts with two-factor (in person, each person on their own phone)
 
-1. Settings > People > Add person for Sid: name `Sid` (so it is `person.sid`), allow login, username `sid`, a password, administrator. The owner's person must be `person.aayush` (rename it in Settings > People if onboarding made another ID).
+1. Settings > People > Add person for Sid: name `Sid` (so it is `person.sid`), allow login, a username and password of his choice, administrator. The owner's person must be `person.aayush` (rename it in Settings > People if onboarding made another ID).
 2. Each person signs in, opens their profile > Security > Multi-factor authentication > **Authenticator app**, scans the code with their authenticator and enters a code.
 3. Profile > turn on **Advanced mode** for the owner (needed for local add-ons).
 

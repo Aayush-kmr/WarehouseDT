@@ -1,6 +1,6 @@
-HomeDT hub verify  2026-11-29 12:21:27 EST
+HomeDT hub verify  2026-12-01 23:14:36 EST
 Hub: http://localhost:8123  (HomeDT Dev, Home Assistant 2026.11.3)
-Devices: contracts/devices.json (12 devices)
+Devices: contracts/devices.json (13 devices)
 
 == Entities
 PASS  cover.garage_door                      exists, state closed
@@ -18,24 +18,26 @@ PASS  light.parking_left                     exists, state off
 PASS  light.parking_left                     supported_color_modes ["color_temp","rgb"]
 PASS  light.parking_right                    exists, state off
 PASS  light.parking_right                    supported_color_modes ["color_temp","rgb"]
-PASS  sensor.tv_stand_temperature            exists, state 69.2
-PASS  sensor.tv_stand_temperature            numeric with unit (69.2 °F)
+PASS  sensor.tv_stand_temperature            exists, state 68.5
+PASS  sensor.tv_stand_temperature            numeric with unit (68.5 °F)
 PASS  sensor.tv_stand_humidity               exists, state 42
 PASS  sensor.tv_stand_humidity               numeric with unit (42 %)
 PASS  climate.vine_thermostat                exists, state heat
-PASS  climate.vine_thermostat                hvac_action idle, temperature 68, current_temperature 67.9
-PASS  sensor.kidde_co_level                  exists, state 1
-PASS  sensor.kidde_co_level                  numeric with unit (1 ppm)
-PASS  sensor.kidde_indoor_air_quality        exists, state 45
-PASS  sensor.kidde_indoor_air_quality        numeric with unit (45 IAQ)
-PASS  sensor.kidde_co2_level                 exists, state 614
-PASS  sensor.kidde_co2_level                 numeric with unit (614 ppm)
-PASS  sensor.kidde_humidity                  exists, state 41
-PASS  sensor.kidde_humidity                  numeric with unit (41 %)
+PASS  climate.vine_thermostat                hvac_action idle, temperature 68, current_temperature 68
+PASS  sensor.kidde_co_level                  exists, state 0
+PASS  sensor.kidde_co_level                  numeric with unit (0 ppm)
+PASS  sensor.kidde_indoor_air_quality        exists, state 50
+PASS  sensor.kidde_indoor_air_quality        numeric with unit (50 IAQ)
+PASS  sensor.kidde_co2_level                 exists, state 591
+PASS  sensor.kidde_co2_level                 numeric with unit (591 ppm)
+PASS  sensor.kidde_humidity                  exists, state 42
+PASS  sensor.kidde_humidity                  numeric with unit (42 %)
 PASS  camera.garage                          exists, state idle
-PASS  camera.garage                          snapshot (image/jpeg 13382 bytes)
+PASS  camera.garage                          snapshot (image/jpeg 13394 bytes)
 PASS  binary_sensor.parking_motion           exists, state off
 PASS  binary_sensor.parking_motion           on/off state (off)
+PASS  media_player.ps5                       exists, state off
+PASS  media_player.ps5                       device class receiver, features 0, state off
 
 == Services (state must change within 10s)
 PASS  light.tv_stand_strip                   light.toggle: on -> off
@@ -43,4 +45,4 @@ PASS  cover.garage_door                      cover.open_cover: closed -> opening
 PASS  cover.garage_door                      reaches open (100%)
 PASS  climate.vine_thermostat                climate.set_temperature: 68 -> 69
 
-RESULT  PASS  (37 checks)
+RESULT  PASS  (39 checks)

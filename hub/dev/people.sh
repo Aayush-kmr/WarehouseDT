@@ -5,7 +5,7 @@
 #
 #   HA_TOKEN=<owner token> ./people.sh setup            # once: Sid's account and person, both fake phones
 #   ./people.sh in  aayush|sid|both                     # fake phone at the zone center
-#   ./people.sh out aayush|sid|both                     # fake phone 2 km away
+#   ./people.sh out aayush|sid|both                     # fake phone 500 m away
 #   ./people.sh activity aayush|sid <activity id>       # override; `automatic` clears it
 #   ./people.sh ghost aayush|sid on|off|toggle
 #   ./people.sh ps5 off|on                              # on = online, no game
@@ -25,7 +25,7 @@ HA_URL=${HA_URL:-http://localhost:8123}
 HA_CT=${HA_CT:-homedt-dev-ha}
 PS5=media_player.ps5
 PS5_TOPIC=homedt/sim/ps5/set
-OUT_METERS=2000
+OUT_METERS=500   # outside the 150 m zone, inside the 1 km garage tracker rule
 
 usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 die() { echo "$*" >&2; exit 1; }
@@ -167,7 +167,10 @@ setup() {
   [ -n "$owner" ] || die "No owner account"
 
   # Sid's account: admin, username sid, a random password nobody knows until Aayush sets one.
-  sid_id=$(echo "$users" | jq -r '.[] | select(.username == "sid") | .id')
+  # Sid's account is the one person.sid links to (any username), else the one named sid.
+  sid_id=$(echo "$r" | sed -n 2p | jq -r --argjson u "$users" '
+    ((.result.storage[] | select(.id == "sid") | .user_id) // null) as $linked
+    | [$u[] | select(.id == $linked)] + [$u[] | select(.username == "sid")] | first | .id // empty')
   if [ -z "$sid_id" ]; then
     r=$(ws '[{"type":"config/auth/create","name":"Sid","group_ids":["system-admin"],"local_only":false}]')
     sid_id=$(echo "$r" | jq -r '.result.user.id // empty')
@@ -176,7 +179,7 @@ setup() {
     echo "$r" | jq -e .success >/dev/null || die "Creating Sid's login failed: $(echo "$r" | jq -c .error)"
     echo "Created account sid (admin). Set its password: Settings > People > Users > Sid > Change password."
   else
-    echo "Account sid exists"
+    echo "Sid's account exists ($(echo "$users" | jq -r --arg i "$sid_id" '.[] | select(.id == $i) | .username'))"
   fi
 
   # People: person.aayush on the owner account, person.sid on sid.

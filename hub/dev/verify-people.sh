@@ -79,20 +79,23 @@ USERS=$(echo "$r" | sed -n 1p | jq -c .result)
 PERSONS=$(echo "$r" | sed -n 2p | jq -c .result.storage)
 user() { echo "$USERS" | jq -c --arg u "$1" '.[] | select(.username == $u)'; }
 OWNER=$(echo "$USERS" | jq -c '.[] | select(.is_owner)')
-SID=$(user sid)
-SID_ID=$(echo "$SID" | jq -r '.id // empty')
+# Sid's account is the one person.sid links to (Aayush picks the username).
+SID_ID=$(echo "$PERSONS" | jq -r '.[] | select(.id == "sid") | .user_id // empty')
+SID=$(echo "$USERS" | jq -c --arg i "$SID_ID" '.[] | select(.id == $i)')
 
+[ -n "$OWNER" ] && [ -n "$SID_ID" ] && [ "$SID_ID" != "$(echo "$OWNER" | jq -r .id)" ]
+check "two accounts" "owner and Sid's are different users" $?
 [ -n "$OWNER" ]; check "owner account" "$(echo "$OWNER" | jq -r '"\(.name) (\(.username)), owner"')" $?
-echo "$SID" | jq -e '.is_active and (.group_ids | index("system-admin")) and (.credentials | map(.type) | index("homeassistant"))' >/dev/null
-check "sid account" "username sid, admin, active, password login" $?
-user homedt-test | jq -e '.is_active' >/dev/null; check "homedt-test account" "still there" $?
+[ -n "$SID" ] && echo "$SID" | jq -e '.is_active and (.group_ids | index("system-admin")) and (.credentials | map(.type) | index("homeassistant"))' >/dev/null
+check "Sid's account" "$(echo "$SID" | jq -r '"\(.name) (\(.username)), admin, active, password login"' 2>/dev/null)" $?
+[ -n "$(user homedt-test)" ] && user homedt-test | jq -e ".is_active" >/dev/null; check "homedt-test account" "still there" $?
 for u in "$SID_ID" "$(user homedt-test | jq -r .id)"; do
   name=$(echo "$USERS" | jq -r --arg u "$u" '.[] | select(.id == $u) | .username')
   # Reads only whether the user is enrolled; the TOTP secret is never printed.
   enrolled=$(docker exec "$HA_CT" python -c 'import json, sys
 d = json.load(open("/config/.storage/auth_module.totp"))["data"]["users"]
 print("yes" if sys.argv[1] in d else "no")' "${u:-none}" 2>/dev/null)
-  [ "$enrolled" = yes ]; check "$name two-factor" "authenticator app enrolled: ${enrolled:-unknown}" $?
+  [ "$enrolled" = yes ]; check "${name:-unknown} two-factor" "authenticator app enrolled: ${enrolled:-unknown}" $?
 done
 
 # --- People ---------------------------------------------------------------------------------
@@ -104,7 +107,7 @@ for id in $IDS; do
   want_user=$([ "$id" = aayush ] && echo "$OWNER" | jq -r .id || echo "$SID_ID")
   p=$(obj "$ent")
   echo "$p" | jq -e --arg u "$want_user" '.attributes.user_id == $u' >/dev/null
-  check "$ent" "linked to $([ "$id" = aayush ] && echo "the owner account" || echo "the sid account")" $?
+  check "$ent" "linked to $([ "$id" = aayush ] && echo "the owner account" || echo "Sid's account")" $?
   echo "$p" | jq -e --arg t "$tracker" '.attributes.device_trackers == [$t]' >/dev/null
   check "$ent" "tracker $(echo "$p" | jq -c .attributes.device_trackers)" $?
   echo "$PERSONS" | jq -e --arg t "$tracker" --arg i "$id" '[.[] | select((.device_trackers // []) | index($t)) | .id] == [$i]' >/dev/null
