@@ -84,21 +84,24 @@ while IFS=$'\t' read -r eid kind role; do
   pass "$eid" "exists, state $st"
 
   has() { echo "$s" | jq -e "$1" >/dev/null 2>&1; echo $?; }
-  case "$eid" in
-    light.*)
+  case "$kind:$eid" in
+    game_console:media_player.*) # read-only like the PlayStation Network player; verify-people.sh plays it
+      check "$eid" "$(echo "$s" | jq -r '.attributes | "device class \(.device_class), features \(.supported_features)"'), state $st" \
+        "$(has '.attributes.device_class == "receiver" and .attributes.supported_features == 0 and (.state | IN("off", "on", "playing"))')" ;;
+    *:light.*)
       check "$eid" "supported_color_modes $(echo "$s" | jq -c .attributes.supported_color_modes)" \
         "$(has '.attributes.supported_color_modes | length > 0')"
       if [ "$kind" = "light_strip" ]; then
         check "$eid" "effect_list $(echo "$s" | jq -c .attributes.effect_list)" \
           "$(has '.attributes.effect_list | length > 0')"
       fi ;;
-    cover.*)
+    *:cover.*)
       check "$eid" "current_position $(echo "$s" | jq .attributes.current_position)" \
         "$(has '.attributes.current_position | type == "number"')" ;;
-    climate.*)
+    *:climate.*)
       check "$eid" "$(echo "$s" | jq -r '.attributes | "hvac_action \(.hvac_action), temperature \(.temperature), current_temperature \(.current_temperature)"')" \
         "$(has '.attributes | (.hvac_action != null) and (.temperature | type == "number") and (.current_temperature | type == "number")')" ;;
-    media_player.*)
+    *:media_player.*)
       was_off=0
       if [ "$st" = "off" ]; then
         was_off=1
@@ -112,12 +115,12 @@ while IFS=$'\t' read -r eid kind role; do
         call media_player/turn_off "{\"entity_id\":\"$eid\"}"
         wait_for "$eid" '.state == "off"' >/dev/null
       fi ;;
-    sensor.*)
+    *:sensor.*)
       check "$eid" "numeric with unit ($st $(echo "$s" | jq -r '.attributes.unit_of_measurement // "no unit"'))" \
         "$(has '(.state | tonumber? != null) and (.attributes.unit_of_measurement // "" | length > 0)')" ;;
-    binary_sensor.*)
+    *:binary_sensor.*)
       check "$eid" "on/off state ($st)" "$( [ "$st" = on ] || [ "$st" = off ]; echo $?)" ;;
-    camera.*)
+    *:camera.*)
       ctype=$(curl -sS -m 10 -o /dev/null -w '%{content_type} %{size_download}' \
         -H @<(printf 'Authorization: Bearer %s\n' "$HA_TOKEN") "$HA_URL/api/camera_proxy/$eid")
       [[ $ctype =~ ^image/.*\ [1-9][0-9]*$ ]]; rc=$?

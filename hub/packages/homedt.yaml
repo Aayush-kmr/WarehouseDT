@@ -17,6 +17,37 @@ input_boolean:
   homedt_away_mode:
     name: Away mode
     icon: mdi:shield-home
+  # People (design.md 11, contracts/people.json): Ghost mode shows the person as away to everyone.
+  homedt_ghost_aayush:
+    name: Aayush ghost mode
+    icon: mdi:ghost
+  homedt_ghost_sid:
+    name: Sid ghost mode
+    icon: mdi:ghost
+
+# The activity a person set by long-press, or automatic. Options are the activity ids in
+# contracts/people.json (all of them for both people; the twin applies each activity's `who`).
+# Keep in sync with people.json: verify-people.sh checks it.
+input_select:
+  homedt_activity_aayush:
+    name: Aayush activity
+    icon: mdi:account-clock
+    options: &homedt_activities
+      - automatic
+      - chilling
+      - coding
+      - working
+      - gaming
+      - watching_tv
+      - fixing_car
+      - parts_bench
+      - being_handy
+      - dancing
+      - sleeping
+  homedt_activity_sid:
+    name: Sid activity
+    icon: mdi:account-clock
+    options: *homedt_activities
 
 automation:
   - id: homedt_garage_left_open
@@ -89,6 +120,29 @@ automation:
           notification_id: homedt_motion_away
           title: Motion in the warehouse
           message: "Motion detected at {{ now().strftime('%-I:%M %p') }} while Away mode is on."
+
+  # A long-press override lasts until it is changed or the person leaves (design.md 11).
+  - id: homedt_activity_reset_on_leave
+    alias: "HomeDT: activity back to automatic on leaving"
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id:
+          - person.aayush
+          - person.sid
+    conditions:
+      - condition: template
+        value_template: >-
+          {% set zone_name = state_attr('zone.warehouse', 'friendly_name') %}
+          {{ trigger.from_state is not none and trigger.to_state is not none
+             and trigger.from_state.state == zone_name
+             and trigger.to_state.state not in [zone_name, 'unavailable', 'unknown'] }}
+    actions:
+      - action: input_select.select_option
+        target:
+          entity_id: "input_select.homedt_activity_{{ trigger.to_state.object_id }}"
+        data:
+          option: automatic
 
   # --- Garage safety automations (section 10) ---
   - id: homedt_garage_close_warning
