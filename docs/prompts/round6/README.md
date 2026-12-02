@@ -1,6 +1,6 @@
 # Round 6: people
 
-Three sessions at once: **twin-people**, **ios-people** and **hub-people**. They bring Aayush and Sid into the warehouse as tiny storybook avatars that show who is there and what they're doing (`docs/design.md` section 11), plus the layout changes, the PS5, Place devices and the app icon. Go-live (Pi, Cloudflare, push) is Round 7.
+Three sessions at once: **twin-people**, **ios-people** and **hub-people**. They bring Aayush and Sid into the warehouse as toy brick figure avatars that show who is there and what they're doing (`docs/design.md` section 11), plus the layout changes, the PS5, Place devices and the app icon. Go-live (Pi, Cloudflare, push) is Round 7.
 
 | Session | Branch | Folder | Writes only to |
 | --- | --- | --- | --- |
