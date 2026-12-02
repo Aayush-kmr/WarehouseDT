@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "people.schema.json",
+  "title": "People and avatars",
+  "type": "object",
+  "required": [
+    "version",
+    "people",
+    "spots",
+    "activities"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "note": {
+      "type": "string"
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "person_entity",
+          "activity_entity",
+          "ghost_entity",
+          "home_spot"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "person_entity": {
+            "type": "string",
+            "pattern": "^person\\.[a-z0-9_]+$"
+          },
+          "activity_entity": {
+            "type": "string",
+            "pattern": "^input_select\\.[a-z0-9_]+$"
+          },
+          "ghost_entity": {
+            "type": "string",
+            "pattern": "^input_boolean\\.[a-z0-9_]+$"
+          },
+          "home_spot": {
+            "type": "string"
+          },
+          "marker_color": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          },
+          "look": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "spots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "position"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "position": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "facing": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "activities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "who",
+          "spots"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "who": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "spots": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "needs": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

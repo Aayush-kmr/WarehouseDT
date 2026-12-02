@@ -1,19 +1,28 @@
-# Round 6: go live
+# Round 6: people
 
-Two sessions, both from `main`. This round is hands-on: Aayush does the physical steps (flashing the hub, signing in to each brand, the warehouse visit), and the sessions guide him one step at a time, check each step, and automate everything else. Work in this order: **at home first** (hub, cloud brands, Cloudflare, accounts, TestFlight), **then one warehouse visit** (Tapo, the zone, garage tests, pin placement).
+Three sessions at once: **twin-people**, **ios-people** and **hub-people**. They bring Aayush and Sid into the warehouse as Sims-like avatars that show who is there and what they're doing (`docs/design.md` section 11), plus the layout changes, the PS5, Place devices and the app icon. Go-live (Pi, Cloudflare, push) is Round 7.
 
 | Session | Branch | Folder | Writes only to |
 | --- | --- | --- | --- |
-| hub-live | `hub/live` | `WarehouseDT-hub` | `hub/` |
-| ios-live | `ios/live` | `WarehouseDT-ios` | `ios/` |
+| twin-people | `twin/people` | `WarehouseDT-twin` | `twin/` |
+| ios-people | `ios/people` (from `ios/polish`, with `main` merged) | `WarehouseDT-ios` | `ios/` |
+| hub-people | `hub/people` | `WarehouseDT-hub` | `hub/` |
 
-Plus one file each: `docs/reports/<session>.md`. Contract changes (the real device list) go under **Contract requests** in your report with the exact JSON.
+Plus one file each: `docs/reports/<session>.md`.
+
+## Contracts (already on `main`)
+
+- `contracts/people.json` (new, schema in `contracts/schema/people.schema.json`): the two people, their entities, home spots, spots and activities.
+- `contracts/layout.json`: BMWs moved back; new furniture `tool_cabinet_front`, `workbench_desk`, `tool_cabinet_back`, `ps5` (types `tool_cabinet`, `workbench_desk`, `console`).
+- `contracts/devices.json`: new device `ps5` (kind `game_console`, `media_player.ps5`).
+- `contracts/bridge-protocol.md` 1.4: `people` (app to twin); `personActivity`, `personTap`, `personLongPress` (twin to app).
+
+Build against these texts, not each other's code. Unknown messages are ignored both ways.
 
 ## Rules
 
-- **Guide, don't assume.** Before each physical step, tell Aayush exactly what to click or type and what he should see, then wait for him and check the result yourself (API call, screenshot, log). One step at a time.
-- **Secrets never in git or chat logs:** HA tokens, passwords, the APNs key, the Cloudflare token and Access secrets, the warehouse coordinates. Use the Mac's Keychain and Home Assistant's `secrets.yaml` on the hub. Never print a secret.
-- **The garage is real now.** Never open it from a script unless Aayush is at the warehouse and says go. Closing tests are fine only when he confirms nothing is under the door.
-- Known issues are in `docs/STATUS.md` under Backlog (an occasional touch crash, perf below 60 in some cases). Don't fix them this round unless they block going live; note anything new.
-- Commit on your branch. **Never push, never open a PR, never touch `main`. No `Co-Authored-By` or "Generated with" lines.**
-- Keep the dev hub running for tests until the real hub is up; don't delete it.
+- **Reference photos** of Aayush and Sid are in `twin/people/reference/` on the Mac, gitignored. Never commit them, never ship them in the app, never upload them anywhere. Sid has agreed to his photo being used as the reference.
+- **Look test first:** twin-people shows Aayush turnaround shots of both avatars and waits for his approval before building animations.
+- Performance is not the focus this round, but don't make it worse: the phone tier budgets from Round 5 still apply (draw calls, triangles, no frames over 50 ms in the headless checks).
+- Commit early on your branch. **Never push, never open a PR, never touch `main`. No `Co-Authored-By` or "Generated with" lines.** No secrets in git.
+- If a step needs Aayush (approving the look, a sign-in, the phone), stop at that step and say exactly what you need.

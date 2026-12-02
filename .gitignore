@@ -26,3 +26,6 @@ xcuserdata/
 # hub dev data (only configuration.yaml is tracked)
 hub/dev/config/*
 !hub/dev/config/configuration.yaml
+
+# People reference photos (never commit)
+twin/people/reference/

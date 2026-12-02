@@ -8,7 +8,11 @@
       "name": "Garage door",
       "kind": "garage_door",
       "entity_id": "cover.garage_door",
-      "position": [3.6, 4.2, 0.1],
+      "position": [
+        3.6,
+        4.2,
+        0.1
+      ],
       "placeholder": true
     },
     {
@@ -17,8 +21,15 @@
       "kind": "tv",
       "entity_id": "media_player.samsung_tv",
       "zone": "man_cave",
-      "position": [7.75, 1.35, 2.4],
-      "facing": [1, 0],
+      "position": [
+        7.75,
+        1.35,
+        2.4
+      ],
+      "facing": [
+        1,
+        0
+      ],
       "placeholder": true
     },
     {
@@ -27,8 +38,15 @@
       "kind": "soundbar",
       "entity_id": "media_player.soundbar",
       "zone": "man_cave",
-      "position": [7.8, 0.62, 2.4],
-      "facing": [1, 0],
+      "position": [
+        7.8,
+        0.62,
+        2.4
+      ],
+      "facing": [
+        1,
+        0
+      ],
       "placeholder": true
     },
     {
@@ -37,7 +55,11 @@
       "kind": "light_strip",
       "entity_id": "light.tv_stand_strip",
       "zone": "man_cave",
-      "position": [7.75, 0.15, 2.4],
+      "position": [
+        7.75,
+        0.15,
+        2.4
+      ],
       "length": 1.8,
       "axis": "z",
       "placeholder": true
@@ -48,7 +70,11 @@
       "kind": "light",
       "entity_id": "light.man_cave",
       "zone": "man_cave",
-      "position": [9.6, 4.6, 2.4],
+      "position": [
+        9.6,
+        4.6,
+        2.4
+      ],
       "placeholder": true
     },
     {
@@ -57,7 +83,11 @@
       "kind": "light",
       "entity_id": "light.parking_left",
       "zone": "parking",
-      "position": [3.6, 4.8, 7.0],
+      "position": [
+        3.6,
+        4.8,
+        7.0
+      ],
       "placeholder": true
     },
     {
@@ -66,7 +96,11 @@
       "kind": "light",
       "entity_id": "light.parking_right",
       "zone": "parking",
-      "position": [9.6, 4.8, 11.0],
+      "position": [
+        9.6,
+        4.8,
+        11.0
+      ],
       "placeholder": true
     },
     {
@@ -74,9 +108,15 @@
       "name": "Temperature and humidity",
       "kind": "temp_sensor",
       "entity_id": "sensor.tv_stand_temperature",
-      "related": { "humidity": "sensor.tv_stand_humidity" },
+      "related": {
+        "humidity": "sensor.tv_stand_humidity"
+      },
       "zone": "man_cave",
-      "position": [7.75, 0.6, 1.7],
+      "position": [
+        7.75,
+        0.6,
+        1.7
+      ],
       "placeholder": true
     },
     {
@@ -84,7 +124,11 @@
       "name": "Thermostat",
       "kind": "thermostat",
       "entity_id": "climate.vine_thermostat",
-      "position": [11.9, 1.5, 9.0],
+      "position": [
+        11.9,
+        1.5,
+        9.0
+      ],
       "placeholder": true
     },
     {
@@ -97,7 +141,11 @@
         "co2": "sensor.kidde_co2_level",
         "humidity": "sensor.kidde_humidity"
       },
-      "position": [6.0, 0.4, 17.9],
+      "position": [
+        6.0,
+        0.4,
+        17.9
+      ],
       "placeholder": true
     },
     {
@@ -105,8 +153,15 @@
       "name": "Garage camera",
       "kind": "camera",
       "entity_id": "camera.garage",
-      "position": [6.9, 4.3, 0.3],
-      "facing": [-0.6, 1],
+      "position": [
+        6.9,
+        4.3,
+        0.3
+      ],
+      "facing": [
+        -0.6,
+        1
+      ],
       "placeholder": true
     },
     {
@@ -114,7 +169,28 @@
       "name": "Parking motion",
       "kind": "motion_sensor",
       "entity_id": "binary_sensor.parking_motion",
-      "position": [6.0, 3.0, 17.9],
+      "position": [
+        6.0,
+        3.0,
+        17.9
+      ],
+      "placeholder": true
+    },
+    {
+      "id": "ps5",
+      "name": "PS5",
+      "kind": "game_console",
+      "entity_id": "media_player.ps5",
+      "zone": "man_cave",
+      "position": [
+        7.75,
+        0.62,
+        3.0
+      ],
+      "facing": [
+        1,
+        0
+      ],
       "placeholder": true
     }
   ]

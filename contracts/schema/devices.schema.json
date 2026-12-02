@@ -3,19 +3,39 @@
   "$id": "devices.schema.json",
   "title": "Device map",
   "type": "object",
-  "required": ["version", "devices"],
+  "required": [
+    "version",
+    "devices"
+  ],
   "properties": {
-    "$schema": { "type": "string" },
-    "version": { "const": 1 },
-    "note": { "type": "string" },
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "note": {
+      "type": "string"
+    },
     "devices": {
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "name", "kind", "entity_id", "position"],
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "entity_id",
+          "position"
+        ],
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9_]+$" },
-          "name": { "type": "string" },
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "name": {
+            "type": "string"
+          },
           "kind": {
             "enum": [
               "light",
@@ -29,33 +49,56 @@
               "camera",
               "motion_sensor",
               "contact_sensor",
-              "switch"
+              "switch",
+              "game_console"
             ]
           },
-          "entity_id": { "type": "string", "pattern": "^[a-z_]+\\.[a-z0-9_]+$" },
+          "entity_id": {
+            "type": "string",
+            "pattern": "^[a-z_]+\\.[a-z0-9_]+$"
+          },
           "related": {
             "description": "Extra entities this device reads, keyed by role",
             "type": "object",
-            "additionalProperties": { "type": "string", "pattern": "^[a-z_]+\\.[a-z0-9_]+$" }
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z_]+\\.[a-z0-9_]+$"
+            }
           },
-          "zone": { "type": "string" },
+          "zone": {
+            "type": "string"
+          },
           "position": {
             "description": "[x, y, z] in meters, layout coordinates",
             "type": "array",
-            "items": { "type": "number" },
+            "items": {
+              "type": "number"
+            },
             "minItems": 3,
             "maxItems": 3
           },
           "facing": {
             "description": "[x, z] direction the device faces, layout coordinates",
             "type": "array",
-            "items": { "type": "number" },
+            "items": {
+              "type": "number"
+            },
             "minItems": 2,
             "maxItems": 2
           },
-          "length": { "type": "number", "exclusiveMinimum": 0 },
-          "axis": { "enum": ["x", "z"] },
-          "placeholder": { "type": "boolean" }
+          "length": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "axis": {
+            "enum": [
+              "x",
+              "z"
+            ]
+          },
+          "placeholder": {
+            "type": "boolean"
+          }
         },
         "additionalProperties": false
       }

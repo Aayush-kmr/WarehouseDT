@@ -36,27 +36,32 @@ The lead updates this between rounds from `docs/reports/`. Newest information wi
 | **twin-perf** | Render on demand, phone tier (dynamic resolution, one post pass, no shadow maps or reflection), car LODs about 60k, programs 120 to 60, draw calls 171 to 128, hidden-page pause, 10 Metal `pow()` fixes | iPhone Safari: idle asleep, orbit 58 to 60, sheet 60, party 60 |
 | **ios perf** | Pins stay mounted, thinned sparkline, tilt dead band, relaxed GPS far away, twin reload when WebContent dies, `PerfProbe` and `device-perf.sh` | In the app, cool phone: idle 60 (twin asleep), orbit 54, sheet 50, party 40; thermal Nominal to Fair |
 
-## Open issues (fixed in Round 5)
+## Open issues
 
 - **Crash:** `UIGestureRecognizer _delayTouchesForEvent` abort (`insertObject` nil) still happens occasionally; no app frames in the stack. Not the pins layer. Needs a repro test and a symbolicated stack (`docs/reports/ios-safety.md`, Still open).
 - **Perf in the app:** orbit 54 and sheet 50 fps (target 60), party 40 (target 50+), a 555 ms frame at the start of a sheet drag, dynamic resolution dropping to 0.85x. Twin side: party cost, orbit overdraw, mesh merging.
 - Static warehouse and man cave meshes not merged (egg shader patches per material).
 
-## Round 5: polish (next)
+## Round 5: polish (merged as it stands, 2026-12-02)
 
-Target phones: **iPhone 15 Pro to iPhone 18 Pro**. Performance is measured on the 15 Pro (the slowest); layout is checked on every size.
+- **twin-polish** (merged): no runtime shader compiles, warm draws at load, cheaper lights and disco spots, 1.0x resolution floor that sheds bloom and yard detail first, 60 fps cap, 117 draw calls, tidy and README. On-phone numbers partial: about 56 to 60 fps moving, worst frame 41 ms, asleep idle.
+- **ios-polish** (carried into ios-people): touch storm test and touch probe; lead finding: the recognizers that lose their view are the web view's own (text interaction and scroll), so the shared web view being re-hosted mid-touch is the likely crash cause. Fix, 120 Hz, layout on every size and tidy continue in Round 6.
+- Still open: 200-run touch storm and 30 minute soak on the phone; full on-phone perf numbers.
 
-| Session | Branch | Brief | Goal |
-| --- | --- | --- | --- |
-| **ios-polish** | `ios/polish` | `docs/prompts/round5/ios-polish.md` | Fix the touch crash, app-side hitches, 120 Hz UI, layout on every target phone, tidy the code |
-| **twin-polish** | `twin/polish` | `docs/prompts/round5/twin-polish.md` | 60 fps in every case on the 15 Pro, no long frames, resolution floor, tidy the code |
-
-## Round 6: go live (after polish)
+## Round 6: people (next)
 
 | Session | Branch | Brief | Goal |
 | --- | --- | --- | --- |
-| **hub-live** | `hub/live` | `docs/prompts/round6/hub-live.md` | Guide Aayush through the real hub (Pi or spare computer) at home first, then the warehouse; real entity mapping; Cloudflare; APNs |
-| **ios-live** | `ios/live` | `docs/prompts/round6/ios-live.md` | Paid developer account: push, TestFlight; real hub address and Access token; device placement; live checks |
+| **twin-people** | `twin/people` | `docs/prompts/round6/twin-people.md` | Layout changes, Sims-like avatars for Aayush and Sid with animations and the activity brain, bridge 1.4 |
+| **ios-people** | `ios/people` | `docs/prompts/round6/ios-people.md` | Finish the crash fix, Here now strip, person cards, activity picker, Ghost mode, PS5 row, Place devices, app icon |
+| **hub-people** | `hub/people` | `docs/prompts/round6/hub-people.md` | Dev hub: Sid's account, people and fake phones, activity and ghost helpers, a simulated PS5 |
+
+## Round 7: go live (after people)
+
+| Session | Branch | Brief | Goal |
+| --- | --- | --- | --- |
+| **hub-live** | `hub/live` | `docs/prompts/round7/hub-live.md` | Real hub on a Raspberry Pi 5 (4 GB) or spare computer, at home first then the warehouse; real entity mapping; Cloudflare; APNs |
+| **ios-live** | `ios/live` | `docs/prompts/round7/ios-live.md` | Paid developer account: push, TestFlight; real hub address and Access token; live checks |
 
 ## Later
 
