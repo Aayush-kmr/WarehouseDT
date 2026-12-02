@@ -1,0 +1,197 @@
+{
+  "date": "2026-12-02T05:57:40.838Z",
+  "passed": 38,
+  "failed": 0,
+  "results": [
+    {
+      "name": "nobody here: no plans",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Aayush arrives: one plan",
+      "ok": true,
+      "detail": "coding at couch_corner"
+    },
+    {
+      "name": "his choice is in his routine",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the plan uses a spot of the activity",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Sid's home spot stays free while Sid is away",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "leaving clears the plan",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ghost mode counts as away",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "unknown people and overrides are ignored",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Aayush codes, works and chills",
+      "ok": true,
+      "detail": "coding, chilling, working"
+    },
+    {
+      "name": "Aayush never fixes cars on his own",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Sid fixes cars, sorts parts, is handy and chills",
+      "ok": true,
+      "detail": "chilling, being_handy, parts_bench, fixing_car"
+    },
+    {
+      "name": "Sid never codes",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nobody games while the PS5 is off",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "an unforced plan lasts 4 to 10 minutes",
+      "ok": true,
+      "detail": "312 s"
+    },
+    {
+      "name": "nothing changes before the timer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the plan is reconsidered when the timer runs out",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "PS5 on: both game on the couch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "gaming together: with each other",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "the game title rides along",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "two people never share a seat",
+      "ok": true,
+      "detail": "couch_left, couch_corner"
+    },
+    {
+      "name": "gaming holds a controller",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "TV on, PS5 off: watching TV",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "PS5 wins over the TV",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "party mood: dancing (over the PS5)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "after 1 AM: napping on the couch (over the party)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "nappers take different couch spots",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "late night is 1 to 6 AM",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "an override beats the house",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "an override holds until changed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "clearing the override hands back to the house",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "PS5 off: both pick something else",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "spot reservation: never the same spot (watching a car job aside)",
+      "ok": true,
+      "detail": "5120 moments"
+    },
+    {
+      "name": "both here: often together",
+      "ok": true,
+      "detail": "21% of the time"
+    },
+    {
+      "name": "the garage greeter is whoever is nearest the door",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "every spot has a free approach point",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "routes between all spots go around cars and furniture",
+      "ok": true,
+      "detail": "110 routes"
+    },
+    {
+      "name": "routes stay short",
+      "ok": true,
+      "detail": "longest 19.3 m"
+    },
+    {
+      "name": "the door to the couch corner walks around the BMW and the TV wall",
+      "ok": true,
+      "detail": "8 points, 10.2 m"
+    }
+  ]
+}

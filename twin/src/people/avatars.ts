@@ -17,7 +17,13 @@ export const MINIFIG_LOOKS: Record<AvatarId, MinifigLook> = {
     skin: '#d9a07c',
     hair: { kind: 'swept', color: '#2b201b' },
     face: { glasses: '#1a1411', beard: '#2f231d', brows: '#2b201b' },
-    torso: { kind: 'quarter_zip', color: '#a7a9ae', trim: '#919398', inner: '#f4f1ea', pull: '#c09160' },
+    torso: {
+      kind: 'quarter_zip',
+      color: '#a7a9ae',
+      trim: '#919398',
+      inner: '#f4f1ea',
+      pull: '#c09160',
+    },
     pants: '#35373e',
     shoes: { color: '#f2f0eb', sole: '#d9d4ca', print: true },
   },
@@ -26,7 +32,13 @@ export const MINIFIG_LOOKS: Record<AvatarId, MinifigLook> = {
     skin: '#ad694b',
     hair: { kind: 'curly', color: '#231a16' },
     face: { brows: '#231a16' },
-    torso: { kind: 'overshirt', color: '#26272c', trim: '#1c1d21', inner: '#5d1f2b', chain: '#e3e6ea' },
+    torso: {
+      kind: 'overshirt',
+      color: '#26272c',
+      trim: '#1c1d21',
+      inner: '#5d1f2b',
+      chain: '#e3e6ea',
+    },
     pants: '#2c3039',
     shoes: { color: '#1f2024', sole: '#d9d6cf', print: false },
   },
@@ -41,7 +53,13 @@ export const STORYBOOK_LOOKS: Record<AvatarId, FigureLook> = {
     hair: { kind: 'swept', color: '#2a1f1a' },
     beard: '#2e221c',
     glasses: '#1c1512',
-    top: { kind: 'quarter_zip', color: '#a9abb0', trim: '#93959b', inner: '#f4f1ea', zip: '#6b4a33' },
+    top: {
+      kind: 'quarter_zip',
+      color: '#a9abb0',
+      trim: '#93959b',
+      inner: '#f4f1ea',
+      zip: '#6b4a33',
+    },
     pants: '#34363d',
     shoes: ['#f3f1ec', '#e2ddd3'],
     watch: 'r',
@@ -51,7 +69,12 @@ export const STORYBOOK_LOOKS: Record<AvatarId, FigureLook> = {
     skin: '#ac6c50',
     cheeks: '#c06a5e',
     hair: { kind: 'curly', color: '#221915' },
-    top: { kind: 'overshirt', color: '#26272c', trim: '#1b1c20', inner: '#5c1f2a' },
+    top: {
+      kind: 'overshirt',
+      color: '#26272c',
+      trim: '#1b1c20',
+      inner: '#5c1f2a',
+    },
     pants: '#2c3039',
     shoes: ['#2a2b30', '#d9d6cf'],
     chain: '#e3e6ea',
@@ -184,7 +207,10 @@ function selfLight(mat: THREE.MeshStandardMaterial): void {
     shader.uniforms.uSelfLight = AVATAR_SELF_LIGHT;
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uSelfLight;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uSelfLight;');
+      .replace(
+        '#include <emissivemap_fragment>',
+        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uSelfLight;',
+      );
   };
   const key = mat.customProgramCacheKey();
   mat.customProgramCacheKey = () => `${key}|selfLight`;

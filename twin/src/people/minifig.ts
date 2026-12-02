@@ -16,7 +16,14 @@ export interface MinifigLook {
   skin: string;
   hair: { kind: 'swept' | 'curly'; color: string };
   face: { glasses?: string; beard?: string; brows: string };
-  torso: { kind: 'quarter_zip' | 'overshirt'; color: string; trim: string; inner: string; pull?: string; chain?: string };
+  torso: {
+    kind: 'quarter_zip' | 'overshirt';
+    color: string;
+    trim: string;
+    inner: string;
+    pull?: string;
+    chain?: string;
+  };
   pants: string;
   shoes: { color: string; sole: string; print: boolean };
 }
@@ -71,7 +78,11 @@ const LEG_W = 7.2;
 const LEG_H = 12.6;
 const HEAD_C = 2 * Math.PI * HEAD_R;
 
-type UVMode = { kind: 'swatch'; color: string } | { kind: 'head'; cap: string } | { kind: 'torso'; side: string } | { kind: 'leg'; side: string; cx: number };
+type UVMode =
+  | { kind: 'swatch'; color: string }
+  | { kind: 'head'; cap: string }
+  | { kind: 'torso'; side: string }
+  | { kind: 'leg'; side: string; cx: number };
 
 class Palette {
   colors: string[] = [];
@@ -118,7 +129,10 @@ class Builder {
       b.fromBufferAttribute(pos, t + 1);
       c.fromBufferAttribute(pos, t + 2);
       // Which way the triangle faces: its vertex normals (three computes them outward).
-      fn.fromBufferAttribute(nor, t).add(new THREE.Vector3().fromBufferAttribute(nor, t + 1)).add(new THREE.Vector3().fromBufferAttribute(nor, t + 2)).normalize();
+      fn.fromBufferAttribute(nor, t)
+        .add(new THREE.Vector3().fromBufferAttribute(nor, t + 1))
+        .add(new THREE.Vector3().fromBufferAttribute(nor, t + 2))
+        .normalize();
       const tri = [a, b, c];
       let us: [number, number][] = [];
       if (mode.kind === 'swatch') us = tri.map(() => this.palette.uv(mode.color));
@@ -148,7 +162,10 @@ class Builder {
         } else us = tri.map(() => this.palette.uv(mode.side));
       } else {
         if (fn.z > 0.55)
-          us = tri.map((p) => [LEG.u0 + clamp01(0.5 + (p.x - mode.cx) / LEG_W) * (LEG.u1 - LEG.u0), LEG.v0 + clamp01(p.y / LEG_H) * (LEG.v1 - LEG.v0)]);
+          us = tri.map((p) => [
+            LEG.u0 + clamp01(0.5 + (p.x - mode.cx) / LEG_W) * (LEG.u1 - LEG.u0),
+            LEG.v0 + clamp01(p.y / LEG_H) * (LEG.v1 - LEG.v0),
+          ]);
         else us = tri.map(() => this.palette.uv(mode.side));
       }
       us.forEach(([u, v], k) => {
@@ -166,28 +183,47 @@ class Builder {
     }
     g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
     g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
-    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'skinIndex', 'skinWeight'].includes(k)) g.deleteAttribute(k);
+    for (const k of Object.keys(g.attributes))
+      if (!['position', 'normal', 'uv', 'skinIndex', 'skinWeight'].includes(k)) g.deleteAttribute(k);
     this.parts.push(g);
     g = undefined as unknown as THREE.BufferGeometry;
   }
 
   box(c: THREE.Vector3, size: [number, number, number], radius: number, bone: Bone, mode: UVMode, seg = 1): void {
-    this.add(new RoundedBoxGeometry(size[0], size[1], size[2], seg, radius), new THREE.Matrix4().makeTranslation(c.x, c.y, c.z), bone, mode);
+    this.add(
+      new RoundedBoxGeometry(size[0], size[1], size[2], seg, radius),
+      new THREE.Matrix4().makeTranslation(c.x, c.y, c.z),
+      bone,
+      mode,
+    );
   }
 
   lathe(profile: [number, number][], y0: number, seg: number, bone: Bone, mode: UVMode): void {
-    const geo = new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+    const geo = new THREE.LatheGeometry(
+      profile.map(([r, y]) => new THREE.Vector2(r, y)),
+      seg,
+    );
     this.add(geo, new THREE.Matrix4().makeTranslation(0, y0, 0), bone, mode);
   }
 
   cylinderX(c: THREE.Vector3, r: number, len: number, bone: Bone, mode: UVMode, seg = 16): void {
     const geo = new THREE.CylinderGeometry(r, r, len, seg, 1);
-    this.add(geo, new THREE.Matrix4().compose(c, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2)), new THREE.Vector3(1, 1, 1)), bone, mode);
+    this.add(
+      geo,
+      new THREE.Matrix4().compose(c, new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, Math.PI / 2)), new THREE.Vector3(1, 1, 1)),
+      bone,
+      mode,
+    );
   }
 
   sphere(c: THREE.Vector3, r: [number, number, number], bone: Bone, mode: UVMode, seg = 12, rot?: THREE.Euler): void {
     const geo = new THREE.SphereGeometry(1, seg, Math.max(4, Math.round(seg * 0.6)));
-    this.add(geo, new THREE.Matrix4().compose(c, new THREE.Quaternion().setFromEuler(rot ?? new THREE.Euler()), new THREE.Vector3(...r)), bone, mode);
+    this.add(
+      geo,
+      new THREE.Matrix4().compose(c, new THREE.Quaternion().setFromEuler(rot ?? new THREE.Euler()), new THREE.Vector3(...r)),
+      bone,
+      mode,
+    );
   }
 
   tube(points: THREE.Vector3[], r: number, bone: Bone, mode: UVMode, radial = 12): void {
@@ -206,7 +242,18 @@ class Builder {
    * Molded hair: a rounded-box dome (superellipse in profile) around the head's axis, down to an edge angle that
    * changes around the head (`edge(phi)`, phi 0 at the front), with a rim that rolls in under itself.
    */
-  hairShell(c: THREE.Vector3, rx: number, ry: number, rz: number, n: number, edge: (phi: number) => number, bone: Bone, mode: UVMode, segU = 28, segV = 8): ((phi: number, th: number, out?: number) => THREE.Vector3) {
+  hairShell(
+    c: THREE.Vector3,
+    rx: number,
+    ry: number,
+    rz: number,
+    n: number,
+    edge: (phi: number) => number,
+    bone: Bone,
+    mode: UVMode,
+    segU = 28,
+    segV = 8,
+  ): (phi: number, th: number, out?: number) => THREE.Vector3 {
     const se = (th: number) => {
       const s = Math.sin(th);
       const co = Math.cos(th);
@@ -268,9 +315,16 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
   const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
   // Legs and feet (the fronts carry the leg print), the hip block, the hip joint.
-  for (const [side, sx] of [['l', 1], ['r', -1]] as const) {
+  for (const [side, sx] of [
+    ['l', 1],
+    ['r', -1],
+  ] as const) {
     const cx = sx * LEG_X;
-    b.box(V(cx, 6.3, -0.3), [LEG_W, LEG_H, 6.6], 0.55, `leg_${side}`, { kind: 'leg', side: look.pants, cx });
+    b.box(V(cx, 6.3, -0.3), [LEG_W, LEG_H, 6.6], 0.55, `leg_${side}`, {
+      kind: 'leg',
+      side: look.pants,
+      cx,
+    });
     b.box(V(cx, 1.5, 3.4), [LEG_W, 3.0, 1.9], 0.55, `leg_${side}`, sw(look.shoes.color));
     b.cylinderX(V(cx, HIP_Y, 0), 3.2, LEG_W - 0.3, `leg_${side}`, sw(look.pants), 16);
   }
@@ -279,15 +333,40 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
   // Torso: a trapezoid with soft bevels; neck.
   {
     const bev = 0.7;
-    const shape = new THREE.Shape([V(-7.8 + bev, bev, 0), V(7.8 - bev, bev, 0), V(5.9 - bev, 12 - bev, 0), V(-5.9 + bev, 12 - bev, 0)].map((p) => new THREE.Vector2(p.x, p.y)));
+    const shape = new THREE.Shape(
+      [V(-7.8 + bev, bev, 0), V(7.8 - bev, bev, 0), V(5.9 - bev, 12 - bev, 0), V(-5.9 + bev, 12 - bev, 0)].map(
+        (p) => new THREE.Vector2(p.x, p.y),
+      ),
+    );
     const depth = 6.4;
-    const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelSegments: 2, curveSegments: 1 });
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth,
+      bevelEnabled: true,
+      bevelThickness: bev,
+      bevelSize: bev,
+      bevelSegments: 2,
+      curveSegments: 1,
+    });
     b.add(geo, new THREE.Matrix4().makeTranslation(0, 15.2, -depth / 2), 'chest', { kind: 'torso', side: look.torso.color });
-    b.lathe([[0, 0], [2.7, 0], [2.7, 1.6], [0, 1.6]], 27.1, 16, 'chest', sw(look.torso.color));
+    b.lathe(
+      [
+        [0, 0],
+        [2.7, 0],
+        [2.7, 1.6],
+        [0, 1.6],
+      ],
+      27.1,
+      16,
+      'chest',
+      sw(look.torso.color),
+    );
   }
 
   // Arms (swing at the shoulder) and claw hands (roll at the wrist).
-  for (const [side, sx] of [['l', 1], ['r', -1]] as const) {
+  for (const [side, sx] of [
+    ['l', 1],
+    ['r', -1],
+  ] as const) {
     const sh = V(sx * SHOULDER.x, SHOULDER.y, SHOULDER.z);
     const wr = V(sx * WRIST.x, WRIST.y, WRIST.z);
     const mid1 = V(sx * 7.5, 22.6, 0.5);
@@ -319,7 +398,19 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
     }
     prof.push([0, HEAD_H]);
     b.lathe(prof, HEAD_BASE, 28, 'head', { kind: 'head', cap: look.skin });
-    b.lathe([[0, 0], [2.5, 0], [2.5, 1.2], [2.25, 1.55], [0, 1.6]], HEAD_BASE + HEAD_H, 16, 'head', sw(look.skin));
+    b.lathe(
+      [
+        [0, 0],
+        [2.5, 0],
+        [2.5, 1.2],
+        [2.25, 1.55],
+        [0, 1.6],
+      ],
+      HEAD_BASE + HEAD_H,
+      16,
+      'head',
+      sw(look.skin),
+    );
   }
 
   // Molded hair.
@@ -336,7 +427,14 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
       [-1.2, 6.4, 0.8, 2.0, 0.15],
       [1.3, 6.5, 0.7, 2.0, -0.15],
     ] as const) {
-      b.sphere(hc.clone().add(V(x, y - 0.6, z)), [s * 1.1, s * 0.78, s * 1.1], 'head', sw(look.hair.color), 10, new THREE.Euler(-0.75, 0, roll));
+      b.sphere(
+        hc.clone().add(V(x, y - 0.6, z)),
+        [s * 1.1, s * 0.78, s * 1.1],
+        'head',
+        sw(look.hair.color),
+        10,
+        new THREE.Euler(-0.75, 0, roll),
+      );
     }
   } else {
     // Tight curly piece: a close shell covered in small packed curls.
@@ -372,7 +470,12 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
   }
   const geo = mergeGeometries(b.parts, false)!;
   geo.computeBoundingSphere();
-  const material = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.3, metalness: 0, envMapIntensity: 0.9 });
+  const material = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.3,
+    metalness: 0,
+    envMapIntensity: 0.9,
+  });
   material.name = 'minifig_plastic';
   const mesh = new THREE.SkinnedMesh(geo, material);
   mesh.add(bones.root);
@@ -419,7 +522,8 @@ const hex = (h: string): RGB => {
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 /** Coverage of a signed distance (negative inside), antialiased over `aa` units. */
 const cover = (d: number, aa: number) => clamp01(0.5 - d / aa);
-const ellipse = (x: number, y: number, cx: number, cy: number, rx: number, ry: number) => (Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
+const ellipse = (x: number, y: number, cx: number, cy: number, rx: number, ry: number) =>
+  (Math.hypot((x - cx) / rx, (y - cy) / ry) - 1) * Math.min(rx, ry);
 const segment = (x: number, y: number, ax: number, ay: number, bx: number, by: number, r: number) => {
   const px = x - ax;
   const py = y - ay;
@@ -470,7 +574,8 @@ function printTexture(look: MinifigLook, pal: Palette): THREE.DataTexture {
           c = mix(c, ink, cover(sm, aa));
         }
         // Brows.
-        for (const sx of [1, -1]) c = mix(c, hex(f.brows), cover(segment(s, y, sx * 0.95, f.glasses ? 2.55 : 2.0, sx * 2.35, f.glasses ? 2.7 : 2.2, 0.24), aa));
+        for (const sx of [1, -1])
+          c = mix(c, hex(f.brows), cover(segment(s, y, sx * 0.95, f.glasses ? 2.55 : 2.0, sx * 2.35, f.glasses ? 2.7 : 2.2, 0.24), aa));
         // Eyes with a highlight.
         for (const sx of [1, -1]) {
           c = mix(c, ink, cover(ellipse(s, y, sx * 1.65, 0.55, 0.44, 0.6), aa));

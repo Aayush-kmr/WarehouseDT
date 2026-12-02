@@ -11,7 +11,13 @@ export interface FigureLook {
   hair: { kind: 'swept' | 'curly'; color: string };
   beard?: string;
   glasses?: string;
-  top: { kind: 'quarter_zip' | 'overshirt'; color: string; trim: string; inner: string; zip?: string };
+  top: {
+    kind: 'quarter_zip' | 'overshirt';
+    color: string;
+    trim: string;
+    inner: string;
+    zip?: string;
+  };
   pants: string;
   shoes: [upper: string, sole: string];
   watch?: 'l' | 'r';
@@ -146,7 +152,18 @@ class Builder {
   }
 
   /** Ring (torus) at c, its axis along `axis`, optionally only an arc. */
-  ring(c: THREE.Vector3, axis: THREE.Vector3, R: number, tube: number, bone: BoneName, color: string, seg = 20, arc = Math.PI * 2, spin = 0, scale?: THREE.Vector3): void {
+  ring(
+    c: THREE.Vector3,
+    axis: THREE.Vector3,
+    R: number,
+    tube: number,
+    bone: BoneName,
+    color: string,
+    seg = 20,
+    arc = Math.PI * 2,
+    spin = 0,
+    scale?: THREE.Vector3,
+  ): void {
     const geo = new THREE.TorusGeometry(R, tube, 5, seg, arc);
     geo.rotateZ(spin);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), axis.clone().normalize());
@@ -158,12 +175,26 @@ class Builder {
    * Cap on an ellipsoid (hair, beard): around `axis`, out to an edge angle that varies with the direction around
    * the axis (`edge(phi)`, phi 0 toward +z), with a rounded rim that rolls in under itself. Smooth edges.
    */
-  cap(c: THREE.Vector3, radii: [number, number, number], axis: THREE.Vector3, edge: (phi: number) => number, bone: BoneName, color: string, segU = 36, segV = 9, shade = 0.1): THREE.Vector3[] {
+  cap(
+    c: THREE.Vector3,
+    radii: [number, number, number],
+    axis: THREE.Vector3,
+    edge: (phi: number) => number,
+    bone: BoneName,
+    color: string,
+    segU = 36,
+    segV = 9,
+    shade = 0.1,
+  ): THREE.Vector3[] {
     const a = axis.clone().normalize();
     const f = new THREE.Vector3(0, 0, 1).addScaledVector(a, -a.z).normalize();
     const sd = new THREE.Vector3().crossVectors(a, f);
     const dirAt = (phi: number, th: number) =>
-      a.clone().multiplyScalar(Math.cos(th)).add(f.clone().multiplyScalar(Math.cos(phi) * Math.sin(th))).add(sd.clone().multiplyScalar(Math.sin(phi) * Math.sin(th)));
+      a
+        .clone()
+        .multiplyScalar(Math.cos(th))
+        .add(f.clone().multiplyScalar(Math.cos(phi) * Math.sin(th)))
+        .add(sd.clone().multiplyScalar(Math.sin(phi) * Math.sin(th)));
     const at = (d: THREE.Vector3, k: number) => new THREE.Vector3(d.x * radii[0] * k, d.y * radii[1] * k, d.z * radii[2] * k).add(c);
     const pos: number[] = [];
     const rows = segV + 3;
@@ -238,7 +269,8 @@ function onHead(p: Proportions, yaw: number, pitch: number, out = 0): { pos: THR
 const headRadii = (p: Proportions): [number, number, number] => [p.headR * 1.06, p.headR, p.headR * 0.98];
 
 /** Orientation that turns local +z to the normal (for discs and dots on a surface). */
-const facing = (n: THREE.Vector3): THREE.Euler => new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n));
+const facing = (n: THREE.Vector3): THREE.Euler =>
+  new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n));
 
 export interface Figure {
   mesh: THREE.SkinnedMesh;
@@ -255,13 +287,24 @@ export function buildFigure(look: FigureLook): Figure {
   const skin = look.skin;
 
   // --- Legs, shoes, pants.
-  for (const [side, sx] of [['l', 1], ['r', -1]] as const) {
+  for (const [side, sx] of [
+    ['l', 1],
+    ['r', -1],
+  ] as const) {
     const top = new THREE.Vector3(sx * p.leg.x, p.leg.y, 0);
     const knee = new THREE.Vector3(sx * p.leg.x, 0.09 * H, 0);
     b.capsule(top, knee, p.legR, `leg_${side}`, look.pants, 9);
     const foot = new THREE.Vector3(sx * p.leg.x, 0.034 * H, 0.03 * H);
     b.blob(foot, [0.058 * H, 0.04 * H, 0.09 * H], `foot_${side}`, look.shoes[0], 10);
-    b.blob(foot.clone().add(new THREE.Vector3(0, -0.018 * H, 0)), [0.062 * H, 0.016 * H, 0.094 * H], `foot_${side}`, look.shoes[1], 9, undefined, 0.02);
+    b.blob(
+      foot.clone().add(new THREE.Vector3(0, -0.018 * H, 0)),
+      [0.062 * H, 0.016 * H, 0.094 * H],
+      `foot_${side}`,
+      look.shoes[1],
+      9,
+      undefined,
+      0.02,
+    );
   }
   b.blob(new THREE.Vector3(0, p.hipY + 0.01 * H, 0), [0.125 * H, 0.075 * H, 0.095 * H], 'hips', look.pants, 12);
 
@@ -271,20 +314,49 @@ export function buildFigure(look: FigureLook): Figure {
   b.egg(tc, p.torso, 'chest', t.color, 16, 0.12);
   // Rounded hem band at the bottom of the top.
   const hemY = p.chestY - p.torso.ry * 0.78;
-  b.ring(new THREE.Vector3(0, hemY, 0), new THREE.Vector3(0, 1, 0), 0.118 * H, 0.022 * H, 'chest', t.trim, 18, Math.PI * 2, 0, new THREE.Vector3(1, 0.8, 1));
+  b.ring(
+    new THREE.Vector3(0, hemY, 0),
+    new THREE.Vector3(0, 1, 0),
+    0.118 * H,
+    0.022 * H,
+    'chest',
+    t.trim,
+    18,
+    Math.PI * 2,
+    0,
+    new THREE.Vector3(1, 0.8, 1),
+  );
   // Front of the torso at a height (for things that sit on it).
   const front = (y: number) => {
     const k = (y - p.chestY) / p.torso.ry;
-    return p.torso.rz * Math.sqrt(Math.max(0, 1 - k * k)) * (1 - 0.12 * k) / 1.12;
+    return (p.torso.rz * Math.sqrt(Math.max(0, 1 - k * k)) * (1 - 0.12 * k)) / 1.12;
   };
   const collarY = p.neckY - 0.012 * H;
   if (t.kind === 'quarter_zip') {
     // White tee peeking at the neck, a soft stand-up collar, the zipper line and pull.
     b.blob(new THREE.Vector3(0, collarY - 0.012 * H, 0.05 * H), [0.03 * H, 0.022 * H, 0.02 * H], 'chest', t.inner, 10);
-    b.ring(new THREE.Vector3(0, collarY, 0), new THREE.Vector3(0, 1, 0), 0.06 * H, 0.024 * H, 'chest', t.trim, 18, Math.PI * 2, 0, new THREE.Vector3(1, 1.3, 1));
+    b.ring(
+      new THREE.Vector3(0, collarY, 0),
+      new THREE.Vector3(0, 1, 0),
+      0.06 * H,
+      0.024 * H,
+      'chest',
+      t.trim,
+      18,
+      Math.PI * 2,
+      0,
+      new THREE.Vector3(1, 1.3, 1),
+    );
     const zTop = collarY - 0.02 * H;
     const zBot = p.chestY + 0.02 * H;
-    b.capsule(new THREE.Vector3(0, zTop, front(zTop) + 0.004 * H), new THREE.Vector3(0, zBot, front(zBot) + 0.006 * H), 0.006 * H, 'chest', t.zip ?? t.trim, 6);
+    b.capsule(
+      new THREE.Vector3(0, zTop, front(zTop) + 0.004 * H),
+      new THREE.Vector3(0, zBot, front(zBot) + 0.006 * H),
+      0.006 * H,
+      'chest',
+      t.zip ?? t.trim,
+      6,
+    );
     b.blob(new THREE.Vector3(0, zBot - 0.012 * H, front(zBot) + 0.012 * H), [0.01 * H, 0.016 * H, 0.006 * H], 'chest', t.zip ?? t.trim, 8);
   } else {
     // Open overshirt: the maroon shirt down the front, soft placket edges, a fold-over collar.
@@ -300,7 +372,18 @@ export function buildFigure(look: FigureLook): Figure {
       for (let i = 0; i < pts.length - 1; i++) b.capsule(pts[i], pts[i + 1], 0.011 * H, 'chest', t.trim, 6);
     }
     // Fold collar around the neck, open at the front.
-    b.ring(new THREE.Vector3(0, collarY - 0.006 * H, -0.004 * H), new THREE.Vector3(0, 1, 0), 0.066 * H, 0.02 * H, 'chest', t.trim, 22, Math.PI * 1.6, Math.PI * 1.7, new THREE.Vector3(1, 1, 0.9));
+    b.ring(
+      new THREE.Vector3(0, collarY - 0.006 * H, -0.004 * H),
+      new THREE.Vector3(0, 1, 0),
+      0.066 * H,
+      0.02 * H,
+      'chest',
+      t.trim,
+      22,
+      Math.PI * 1.6,
+      Math.PI * 1.7,
+      new THREE.Vector3(1, 1, 0.9),
+    );
   }
   if (look.chain) {
     // A thin chain hanging in a U on the shirt (on the maroon panel when there is one).
@@ -311,11 +394,25 @@ export function buildFigure(look: FigureLook): Figure {
       const k = (y - panelY) / (0.15 * H);
       return front(panelY) - 0.028 * H + 0.04 * H * Math.sqrt(Math.max(0, 1 - k * k));
     };
-    b.ring(new THREE.Vector3(0, bottom + 0.042 * H, surfaceZ(bottom) + 0.003 * H), new THREE.Vector3(0, 0.3, 1), 0.042 * H, 0.0032 * H, 'chest', look.chain, 18, Math.PI, Math.PI, new THREE.Vector3(1, 1, 1));
+    b.ring(
+      new THREE.Vector3(0, bottom + 0.042 * H, surfaceZ(bottom) + 0.003 * H),
+      new THREE.Vector3(0, 0.3, 1),
+      0.042 * H,
+      0.0032 * H,
+      'chest',
+      look.chain,
+      18,
+      Math.PI,
+      Math.PI,
+      new THREE.Vector3(1, 1, 1),
+    );
   }
 
   // --- Arms and hands (sleeves in the top color, a soft cuff).
-  for (const [side, sx] of [['l', 1], ['r', -1]] as const) {
+  for (const [side, sx] of [
+    ['l', 1],
+    ['r', -1],
+  ] as const) {
     const sh = new THREE.Vector3(sx * p.shoulder.x, p.shoulder.y, 0);
     const wr = new THREE.Vector3(sx * (p.shoulder.x + 0.03 * H), p.shoulder.y - p.armLen, 0);
     b.capsule(sh, wr, p.armR, `arm_${side}`, t.color, 9);
@@ -327,7 +424,15 @@ export function buildFigure(look: FigureLook): Figure {
       // Tiny silver watch just past the cuff, its face toward the front.
       const wc = wr.clone().addScaledVector(dir, 0.016 * H);
       b.ring(wc, dir, 0.03 * H, 0.008 * H, `hand_${side}`, '#d4d7dc', 14);
-      b.blob(wc.clone().add(new THREE.Vector3(0, 0, 0.034 * H)), [0.017 * H, 0.017 * H, 0.008 * H], `hand_${side}`, '#eef0f3', 10, undefined, 0);
+      b.blob(
+        wc.clone().add(new THREE.Vector3(0, 0, 0.034 * H)),
+        [0.017 * H, 0.017 * H, 0.008 * H],
+        `hand_${side}`,
+        '#eef0f3',
+        10,
+        undefined,
+        0,
+      );
     }
   }
 
@@ -343,7 +448,10 @@ export function buildFigure(look: FigureLook): Figure {
     // Dot eyes with a highlight (bound to the eyes bone, which blinks).
     const eye = onHead(p, sx * 0.3, 0.06, 0.005 * r);
     b.blob(eye.pos, [0.075 * r, 0.1 * r, 0.04 * r], 'eyes', '#2a1d18', 12, facing(eye.n), 0);
-    const hl = eye.pos.clone().add(new THREE.Vector3(-0.025 * r * sx + 0.015 * r, 0.035 * r, 0)).addScaledVector(eye.n, 0.035 * r);
+    const hl = eye.pos
+      .clone()
+      .add(new THREE.Vector3(-0.025 * r * sx + 0.015 * r, 0.035 * r, 0))
+      .addScaledVector(eye.n, 0.035 * r);
     b.blob(hl, [0.026 * r, 0.026 * r, 0.015 * r], 'eyes', '#ffffff', 5, facing(eye.n), 0);
     // Rosy cheeks.
     const ch = onHead(p, sx * 0.52, -0.2, -0.004 * r);
@@ -354,7 +462,17 @@ export function buildFigure(look: FigureLook): Figure {
   const hr = headRadii(p);
   const out = (k: number): [number, number, number] => [hr[0] * k, hr[1] * k, hr[2] * k];
   if (look.beard) {
-    b.cap(headC, out(1.055), new THREE.Vector3(0, -1, 0.42), (phi) => 0.6 + 0.12 * Math.cos(phi) ** 2 * (Math.cos(phi) > 0 ? 1 : 0) + 0.62 * Math.sin(phi) ** 2, 'head', look.beard, 28, 6, 0.1);
+    b.cap(
+      headC,
+      out(1.055),
+      new THREE.Vector3(0, -1, 0.42),
+      (phi) => 0.6 + 0.12 * Math.cos(phi) ** 2 * (Math.cos(phi) > 0 ? 1 : 0) + 0.62 * Math.sin(phi) ** 2,
+      'head',
+      look.beard,
+      28,
+      6,
+      0.1,
+    );
   }
   if (look.beard) {
     // A soft mustache over the smile.
@@ -367,14 +485,30 @@ export function buildFigure(look: FigureLook): Figure {
     const geoArc = new THREE.TorusGeometry(0.13 * r, 0.026 * r, 5, 12, Math.PI * 0.75);
     geoArc.rotateZ(Math.PI + Math.PI * 0.125);
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), m.n);
-    b.add(geoArc, new THREE.Matrix4().compose(m.pos.clone().add(new THREE.Vector3(0, 0.07 * r, 0)), q, new THREE.Vector3(1, 0.8, 1)), 'head', '#8a3f36', 0);
+    b.add(
+      geoArc,
+      new THREE.Matrix4().compose(m.pos.clone().add(new THREE.Vector3(0, 0.07 * r, 0)), q, new THREE.Vector3(1, 0.8, 1)),
+      'head',
+      '#8a3f36',
+      0,
+    );
   }
 
   // Hair: a cap over the top and back with a soft hairline (front higher, down to the nape at the back), then a
   // swept-up wave at the front, or small curls close to the head.
   const hairAxis = new THREE.Vector3(0, 1, -0.16);
   if (look.hair.kind === 'swept') {
-    b.cap(headC, out(1.075), hairAxis, (phi) => 1.42 - 0.47 * Math.cos(phi) + 0.05 * Math.sin(phi * 5) * Math.max(0, Math.cos(phi)), 'head', look.hair.color, 30, 7, 0.12);
+    b.cap(
+      headC,
+      out(1.075),
+      hairAxis,
+      (phi) => 1.42 - 0.47 * Math.cos(phi) + 0.05 * Math.sin(phi * 5) * Math.max(0, Math.cos(phi)),
+      'head',
+      look.hair.color,
+      30,
+      7,
+      0.12,
+    );
     // Waves: soft rolls along the front hairline, swept up and back.
     for (const [yaw, pitch, s, lean] of [
       [-0.4, 0.74, 0.25, 0.25],
@@ -398,7 +532,11 @@ export function buildFigure(look: FigureLook): Figure {
       const th = Math.acos(z);
       const phi = i * 2.39996;
       if (th > edge(phi) - 0.14) continue;
-      const d = a.clone().multiplyScalar(Math.cos(th)).add(f.clone().multiplyScalar(Math.cos(phi) * Math.sin(th))).add(sd.clone().multiplyScalar(Math.sin(phi) * Math.sin(th)));
+      const d = a
+        .clone()
+        .multiplyScalar(Math.cos(th))
+        .add(f.clone().multiplyScalar(Math.cos(phi) * Math.sin(th)))
+        .add(sd.clone().multiplyScalar(Math.sin(phi) * Math.sin(th)));
       const o = out(1.045);
       const pt = new THREE.Vector3(d.x * o[0], d.y * o[1], d.z * o[2]).add(headC);
       const s = 0.12 + 0.025 * Math.sin(k++ * 7.1);
@@ -411,8 +549,18 @@ export function buildFigure(look: FigureLook): Figure {
     const g = look.glasses;
     const eyes = [1, -1].map((sx) => onHead(p, sx * 0.3, 0.06, 0.09 * r));
     for (const e of eyes) b.ring(e.pos, e.n, 0.2 * r, 0.045 * r, 'head', g, 18);
-    b.capsule(eyes[0].pos.clone().add(new THREE.Vector3(-0.2 * r, 0.03 * r, 0)), eyes[1].pos.clone().add(new THREE.Vector3(0.2 * r, 0.03 * r, 0)), 0.035 * r, 'head', g, 6);
-    for (const [i, sx] of [[0, 1], [1, -1]] as const) {
+    b.capsule(
+      eyes[0].pos.clone().add(new THREE.Vector3(-0.2 * r, 0.03 * r, 0)),
+      eyes[1].pos.clone().add(new THREE.Vector3(0.2 * r, 0.03 * r, 0)),
+      0.035 * r,
+      'head',
+      g,
+      6,
+    );
+    for (const [i, sx] of [
+      [0, 1],
+      [1, -1],
+    ] as const) {
       const a = eyes[i].pos.clone().add(new THREE.Vector3(sx * 0.19 * r, 0.03 * r, -0.02 * r));
       const ear = onHead(p, sx * 1.35, 0.06, 0.03 * r).pos;
       b.capsule(a, ear, 0.03 * r, 'head', g, 6);
@@ -435,9 +583,16 @@ export function buildFigure(look: FigureLook): Figure {
       bones[name].position.copy(world.clone().sub(rest[parent]));
     } else bones[name].position.copy(world);
   }
-  const geo = mergeGeometries(b.parts.map((pt) => pt.geo), false)!;
+  const geo = mergeGeometries(
+    b.parts.map((pt) => pt.geo),
+    false,
+  )!;
   geo.computeBoundingSphere();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.85,
+    metalness: 0,
+  });
   const mesh = new THREE.SkinnedMesh(geo, mat);
   mesh.add(bones.root);
   mesh.updateMatrixWorld(true);

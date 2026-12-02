@@ -1,4 +1,4 @@
-// npm run verify: typecheck, build, check:contracts, bridge tests, WebKit textures, shots (both tiers), perf; exits non-zero on any failure
+// npm run verify: typecheck, build, check:contracts, people (brain and path) tests, bridge tests, WebKit textures, shots (both tiers), perf; exits non-zero on any failure
 // or budget breach.
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -17,6 +17,7 @@ const run = (cmd) => {
 run('npx tsc --noEmit');
 run('npx vite build');
 run('node scripts/check-contracts.mjs');
+run('node scripts/people-test.mjs');
 run('node scripts/test.mjs');
 run('node scripts/webkit.mjs');
 run('node scripts/shots.mjs');
