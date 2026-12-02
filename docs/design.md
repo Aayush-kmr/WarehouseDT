@@ -852,7 +852,7 @@ The warehouse is Sid's, and he and Aayush are both admins. Each has their own Ho
 
 ### 11.1 Look
 
-- **Tiny storybook people:** small and cute, about 3 heads tall, rounded soft shapes with no sharp edges, simple dot eyes with a highlight, flat warm colors with soft shading that matches the cozy model, a little bob when they walk. Charm over detail; recognizable at phone size by hair, glasses, beard and clothes. (Sims-like realistic bodies were tried on 2026-12-02 and dropped as stiff.)
+- **Toy brick figures:** our own take on a building-toy figure: blocky cylinder head with a printed face (eyes, smile, glasses and beard printed on), squared torso with printed clothes, simple claw hands, block legs that swing from the hips, glossy plastic look. Inspired by, not a copy of, any brand: own proportions, no logos or brand text. Clean and charming at phone size. (Sims-like bodies and storybook figures were tried on 2026-12-02 and dropped.)
 - **Aayush:** wavy dark hair swept up, thick dark glasses, short beard, grey quarter-zip over a white tee, dark trousers, silver watch, and his laptop covered in colourful stickers.
 - **Sid:** curly dark hair, slim, black zip jacket over a dark maroon shirt, dark jeans, thin silver chain. A work variant for car jobs: sleeves pushed up, a shop rag in the back pocket, a wrench.
 - Reference photos stay on the Mac in a gitignored folder and are never committed or shipped.
