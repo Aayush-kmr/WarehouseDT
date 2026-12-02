@@ -325,30 +325,32 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
   // Molded hair.
   const hc = V(0, HEAD_BASE + HEAD_H / 2 + 0.6, -0.15);
   if (look.hair.kind === 'swept') {
-    b.hairShell(hc, 5.75, 6.4, 5.85, 3.2, (phi) => 1.12 - 0.08 * Math.cos(phi * 5) * Math.max(0, Math.cos(phi)) + 0.95 * (1 - Math.cos(phi)) * 0.5 + 0.12 * Math.sin(phi) ** 2, 'head', sw(look.hair.color), 30, 8);
-    // A swept-up wave across the front.
+    // Short swept-up piece: the edge sits on the forehead, stops above the ears, short at the back.
+    const edge = (phi: number) => 1.1 + 0.3 * (1 - Math.cos(phi)) + 0.04 * Math.sin(phi * 6) * Math.max(0, Math.cos(phi));
+    b.hairShell(hc, 5.55, 6.3, 5.7, 3.4, edge, 'head', sw(look.hair.color), 30, 8);
+    // The swept-up wave: rolls rising from the front hairline and leaning back.
     for (const [x, y, z, s, roll] of [
-      [-2.6, 5.4, 3.0, 2.3, 0.25],
-      [0.1, 6.1, 3.3, 2.6, 0],
-      [2.8, 5.5, 2.9, 2.3, -0.25],
-      [-1.3, 6.6, 0.6, 2.2, 0.1],
-      [1.5, 6.7, 0.5, 2.2, -0.1],
+      [-2.5, 5.0, 3.1, 2.0, 0.3],
+      [0.0, 5.9, 3.2, 2.35, 0],
+      [2.5, 5.1, 3.0, 2.0, -0.3],
+      [-1.2, 6.4, 0.8, 2.0, 0.15],
+      [1.3, 6.5, 0.7, 2.0, -0.15],
     ] as const) {
-      b.sphere(hc.clone().add(V(x, y - 0.8, z)), [s * 1.15, s * 0.72, s * 1.05], 'head', sw(look.hair.color), 10, new THREE.Euler(-0.55, 0, roll));
+      b.sphere(hc.clone().add(V(x, y - 0.6, z)), [s * 1.1, s * 0.78, s * 1.1], 'head', sw(look.hair.color), 10, new THREE.Euler(-0.75, 0, roll));
     }
   } else {
-    const edge = (phi: number) => 1.22 + 0.42 * (1 - Math.cos(phi)) * 0.5 + 0.12 * Math.sin(phi) ** 2;
-    const at = b.hairShell(hc, 5.6, 6.0, 5.7, 3.0, edge, 'head', sw(look.hair.color), 28, 7);
-    // Molded curls all over: small bumps along a spiral.
-    const N = 52;
+    // Tight curly piece: a close shell covered in small packed curls.
+    const edge = (phi: number) => 1.22 + 0.38 * (1 - Math.cos(phi)) * 0.5 + 0.1 * Math.sin(phi) ** 2;
+    const at = b.hairShell(hc, 5.45, 5.75, 5.55, 3.0, edge, 'head', sw(look.hair.color), 28, 7);
+    const N = 140;
     for (let i = 0; i < N; i++) {
       const z = 1 - (2 * (i + 0.5)) / N;
       const th = Math.acos(z);
       const phi = i * 2.39996;
-      if (th > edge(phi) - 0.1) continue;
+      if (th > edge(phi) - 0.06) continue;
       const p = at(phi, th, 1.0);
-      const s = 1.15 + 0.2 * Math.sin(i * 7.3);
-      b.sphere(p, [s, s * 0.85, s], 'head', sw(look.hair.color), 7);
+      const s = 0.84 + 0.12 * Math.sin(i * 7.3);
+      b.sphere(p, [s, s * 0.8, s], 'head', sw(look.hair.color), 5);
     }
   }
 
