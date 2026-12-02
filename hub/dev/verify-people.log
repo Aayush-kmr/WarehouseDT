@@ -1,4 +1,4 @@
-HomeDT people verify  2026-12-01 23:15:32 EST
+HomeDT people verify  2026-12-01 23:20:02 EST
 Hub: http://localhost:8123  (HomeDT Dev, Home Assistant 2026.11.3)
 Contract: contracts/people.json (2 people, 10 activities)
 
@@ -7,7 +7,7 @@ PASS  two accounts                             owner and Sid's are different use
 PASS  owner account                            Aayush (king), owner
 PASS  Sid's account                            Sid (bigdawg), admin, active, password login
 PASS  homedt-test account                      still there
-FAIL  bigdawg two-factor                       authenticator app enrolled: no
+PASS  bigdawg two-factor                       authenticator app enrolled: yes
 PASS  homedt-test two-factor                   authenticator app enrolled: yes
 
 == People
@@ -48,7 +48,7 @@ PASS  people.sh ps5 off                        off
 
 == people.sh status --json (bridge protocol 1.4 people message)
 PASS  people.sh reset                          both here, automatic, ghost off, PS5 off
-{"type":"people","people":[{"id":"aayush","present":true,"ghost":false,"override":null,"since":"2026-12-02T04:15:40.995585+00:00"},{"id":"sid","present":true,"ghost":false,"override":null,"since":"2026-12-02T04:15:42.837318+00:00"}]}
+{"type":"people","people":[{"id":"aayush","present":true,"ghost":false,"override":null,"since":"2026-12-02T04:21:11.563395+00:00"},{"id":"sid","present":true,"ghost":false,"override":null,"since":"2026-12-02T04:21:17.716967+00:00"}]}
 PASS  status --json                            {id, present, ghost, override, since} per person
 
-RESULT  FAIL  (1 of 38 checks failed)
+RESULT  PASS  (38 checks)

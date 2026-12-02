@@ -166,11 +166,12 @@ setup() {
   owner=$(echo "$users" | jq -r '.[] | select(.is_owner) | .id')
   [ -n "$owner" ] || die "No owner account"
 
-  # Sid's account: admin, username sid, a random password nobody knows until Aayush sets one.
-  # Sid's account is the one person.sid links to (any username), else the one named sid.
+  # Sid's account is the one person.sid links to, whatever its username. With no linked
+  # account (a new dev hub), create one: admin, username sid, a random password nobody knows
+  # until Aayush sets one (he may rename it; nothing depends on the username).
   sid_id=$(echo "$r" | sed -n 2p | jq -r --argjson u "$users" '
-    ((.result.storage[] | select(.id == "sid") | .user_id) // null) as $linked
-    | [$u[] | select(.id == $linked)] + [$u[] | select(.username == "sid")] | first | .id // empty')
+    (.result.storage[] | select(.id == "sid") | .user_id) as $linked
+    | $u[] | select(.id == $linked) | .id')
   if [ -z "$sid_id" ]; then
     r=$(ws '[{"type":"config/auth/create","name":"Sid","group_ids":["system-admin"],"local_only":false}]')
     sid_id=$(echo "$r" | jq -r '.result.user.id // empty')
@@ -182,7 +183,7 @@ setup() {
     echo "Sid's account exists ($(echo "$users" | jq -r --arg i "$sid_id" '.[] | select(.id == $i) | .username'))"
   fi
 
-  # People: person.aayush on the owner account, person.sid on sid.
+  # People: person.aayush on the owner account, person.sid on Sid's.
   persons=$(ws '[{"type":"person/list"}]' | jq -c .result.storage)
   ensure_person() { # ID NAME USER_ID
     local cur; cur=$(echo "$persons" | jq -c --arg i "$1" '.[] | select(.id == $i)')

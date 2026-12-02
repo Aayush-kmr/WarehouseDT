@@ -1,14 +1,14 @@
 # hub-people report (Round 6)
 Date: 2026-12-01
-Branch / last commit: `hub/people` (see `git log`); status: **done except one step that needs Aayush**: Sid's password (if not set yet) and authenticator app (below)
+Branch / last commit: `hub/people` (see `git log`); status: **done**, every Done-when item passes
 
 ## Done-when checklist
-- [ ] `sid` account exists (set up by Aayush), both people with movable fake phones.
-  - Done: Sid's account (name Sid, administrator, active, password login) was created by `people.sh setup` as `sid` with a random password nobody saw (generated inside the HA container, never printed or stored). While I was working, the username changed to **`bigdawg`** (your change, I assume), so the scripts now find Sid's account through `person.sid` instead of by username. `person.sid` is linked to it; `person.aayush` to the owner account; `homedt-test` kept.
+- [x] `sid` account exists (set up by Aayush), both people with movable fake phones.
+  - Sid's login is username **`bigdawg`** (name Sid, administrator, active), linked to `person.sid`. Aayush replaced the first `sid` account that `people.sh setup` made (random password nobody saw), and set the password and the authenticator app himself. `verify-people.sh`: `PASS  Sid's account  Sid (bigdawg), admin, active, password login` and `PASS  bigdawg two-factor  authenticator app enrolled: yes`. `person.aayush` is linked to the owner account; `homedt-test` kept.
+  - Both scripts find Sid's account through `person.sid`'s `user_id`, never by username (neither `sid` nor `bigdawg` is in them). `people.sh setup` makes an account only when `person.sid` has none linked (a new dev hub), and found `bigdawg` on the rerun without creating anything.
   - Done: fake phones `device_tracker.homedt_aayush_phone` on `person.aayush` only and `device_tracker.homedt_sid_phone` on `person.sid` only; `people.sh in` / `out` moves them to the zone center or 500 m away, and the person goes `Warehouse` / `not_home`.
-  - **Waiting on Aayush:** Sid's two-factor (the brief says Aayush does it himself). `verify-people.sh` fails exactly one check until then: `bigdawg two-factor  authenticator app enrolled: no`.
 - [x] Helpers and the simulated PS5 exist and match the contracts. `input_select.homedt_activity_aayush` / `_sid` options are `automatic` plus every activity id in `people.json`, in contract order; `input_boolean.homedt_ghost_aayush` / `_sid`. `media_player.ps5` (devices.json `game_console`) is off / on / playing with `media_title`.
-- [x] `people.sh` works; verify passes; `check_config` clean. `verify-people.sh`: `RESULT  FAIL  (1 of 38 checks failed)`, the one being Sid's two-factor; every people, helper, PS5 and script check passes. `verify.sh`: `RESULT  PASS  (39 checks)` (the PS5 is the new entity). `verify-safety.sh` (as `homedt-test`, after the people changes): `RESULT  PASS  (45 checks)`. `check_config.log` exit 0, no errors.
+- [x] `people.sh` works; verify passes; `check_config` clean. `verify-people.sh`: `RESULT  PASS  (38 checks)` (`hub/dev/verify-people.log`), including `people.sh in nobody` refused with exit 1 (it used to exit 0: `die` inside `$(who ...)` only left the subshell; now every command checks `who` before looping). `verify.sh`: `RESULT  PASS  (39 checks)` (the PS5 is the new entity). `verify-safety.sh` (as `homedt-test`, after the people changes): `RESULT  PASS  (45 checks)`. `check_config.log` exit 0, no errors.
 - [x] This report.
 
 ## What changed
@@ -64,5 +64,5 @@ None. Everything matches `people.json`, `devices.json` and bridge protocol 1.4 a
 5. `verify-safety.sh` must still run as `homedt-test` (as before).
 
 ## Blockers and questions for Aayush
-1. **Sid's password and two-factor (needed to finish).** I can't see whether the password was changed from the random one. If not: signed in as you, Settings > People > Users tab > Sid > Change password. Then on the dev hub at http://localhost:8123, in a private window, sign in as `bigdawg`. Profile (bottom left) > Security > Multi-factor authentication > **Authenticator app** > Enable; scan the QR code with the authenticator and enter the code. Then rerun `HA_TOKEN=$(security find-generic-password -s homedt-ha-token -w) hub/dev/verify-people.sh` (the `bigdawg two-factor` check flips to PASS) and commit `hub/dev/verify-people.log`, or tell me and I will. Nothing about the password or the code is stored by me or in git.
-2. The brief named the account `sid`; you chose `bigdawg`. Nothing depends on the username (the app and scripts go through `person.sid`), so I left it. On the real hub, the username is free too (README step 4).
+None. Sid's account (`bigdawg`) has its password and authenticator, set by you; `verify-people.sh` passes 38 of 38.
+1. The brief named the account `sid`; it is `bigdawg`. Nothing depends on the username: the scripts find Sid's account through `person.sid`'s `user_id`, and the app goes through `person.sid`. On the real hub the username is free too (README step 4).
