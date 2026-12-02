@@ -1,13 +1,9 @@
-check.sh  2026-12-02T06:31:02Z
+check.sh  2026-12-02T13:06:08Z
 xcode:    Xcode 27.2 Build version 27B52 
 device:   iPhone 17 Pro (iOS-27-2)
 
 PASS  build: clean build-for-testing, 0 errors, 0 warnings
-FAIL  tests: exit 65, 127 passed, 1 failed, 6 skipped
-        /Volumes/Work/GitHub/WarehouseDT-ios/ios/HomeDTUITests/MotionScenarios.swift:372: error: -[HomeDTUITests.MotionScenarios test_egg_car_rev] : XCTAssertTrue failed - car 2 didn't rev
-        /Volumes/Work/GitHub/WarehouseDT-ios/ios/HomeDTUITests/MotionScenarios.swift:372: error: -[HomeDTUITests.MotionScenarios test_egg_car_rev] : XCTAssertTrue failed - car 3 didn't rev
-        /Volumes/Work/GitHub/WarehouseDT-ios/ios/HomeDTUITests/MotionScenarios.swift:372: error: -[HomeDTUITests.MotionScenarios test_egg_car_rev] : XCTAssertTrue failed - car 4 didn't rev
-        Test Case '-[HomeDTUITests.MotionScenarios test_egg_car_rev]' failed (52.974 seconds).
+PASS  tests: 128 passed, 0 failed, 6 skipped (unit, screenshots, motion scenarios, accessibility walk)
 PASS  accessibility: every tab, card and Settings walked, no control without a label
 PASS  round 3: a sheet drag sends viewport interactive true every frame, then one false
 PASS  round 3: the garage slide previews 0 to 0.15 and clears on a short release
@@ -40,4 +36,4 @@ PASS  round 6: PS5 card
 PASS  round 6: Place devices
 PASS  copy: no Swift string literal or .strings entry contains the app name or an em dash
 
-RESULT  FAIL
+RESULT  PASS

@@ -44,7 +44,7 @@ Set your team under Signing & Capabilities (or `DEVELOPMENT_TEAM` in `project.ym
 
 `NSInvalidArgumentException` in `-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]`: a recognizer that delays touches lost its delayed-touch dispatcher while a finger was down. Causes and fixes, all in `TwinBridge` and `Shell`:
 - The web view was moved between tab slots with `removeFromSuperview()`, and a tab switch took the old tab's slot (web view inside) out of the window. Now it only moves with `addSubview` within the window, and a slot about to leave hands it to the next slot or a parking view behind the root view (`TwinHostView`).
-- Committing a page (the reload after a WebContent death) makes WebKit tear down and reinstall its text interaction recognizers. The reload now waits until no finger is down (`TouchTracker`), and the web view takes no touches until the page finishes. Text interaction, selection and the long-press menu are off.
+- Committing a page (the reload after a WebContent death) makes WebKit tear down and reinstall its text interaction recognizers. The reload now waits until no finger has been down for 0.7 s (`TouchTracker`; a lifted finger's event stays open while double-tap recognizers wait for a second tap), and the web view takes no touches until the page finishes. Text interaction, selection and the long-press menu are off.
 - The sheet was three different views (tab, card, Settings), so opening a card under a finger destroyed the scroll view it was in. It is one sheet now.
 
 ## Garage safety (design.md 10)
