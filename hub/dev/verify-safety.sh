@@ -241,6 +241,12 @@ ZLON=$(attr zone.warehouse longitude)
 close_garage
 call timer/cancel '{"entity_id":["timer.homedt_garage_auto_close","timer.homedt_garage_close_warning"]}'
 set_delay 300
+# The people fake phones (people.sh) go 500 m out (outside the zone, inside the 1 km tracker
+# rule, since the test phone may be registered to the owner) so the test phone is alone there
+# (./people.sh reset brings them back).
+for p in aayush sid; do
+  [ -f "$HERE/config/homedt-$p-phone.json" ] && PHONE=$p "$HERE/fake-phone.sh" away 500
+done
 "$PHONE" center
 wait_state zone.warehouse 1 5
 check "fake phone at the zone center" "zone.warehouse counts 1 person, garage closed" $?

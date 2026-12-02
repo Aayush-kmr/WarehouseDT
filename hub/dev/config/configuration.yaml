@@ -70,6 +70,22 @@ media_player:
         data:
           value: "{{ volume_level }}"
 
+# PS5: read-only, shaped like the PlayStation Network integration's media player (device class
+# receiver, state off / on / playing, media_content_type game, the title and its ID, no controls).
+# The simulator's sensor.ps5_session carries the session; hub/dev/people.sh ps5 changes it.
+template:
+  - media_player:
+      - name: PS5
+        unique_id: homedt_sim_media_player_ps5
+        default_entity_id: media_player.ps5
+        device_class: receiver
+        icon: mdi:sony-playstation
+        availability: "{{ has_value('sensor.ps5_session') }}"
+        state: "{{ states('sensor.ps5_session') }}"
+        media_content_type: "{{ 'game' }}"
+        media_title: "{{ state_attr('sensor.ps5_session', 'title') }}"
+        media_content_id: "{{ state_attr('sensor.ps5_session', 'title_id') }}"
+
 # --- Garage safety test helpers (dev hub only) ---------------------------------------------
 # Test-only auto-close delay for script.homedt_garage_remote_open. The real hub has no such
 # helper, so it always uses 5 minutes. Resets to 300 s on restart.

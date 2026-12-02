@@ -1,0 +1,54 @@
+HomeDT people verify  2026-12-01 23:20:02 EST
+Hub: http://localhost:8123  (HomeDT Dev, Home Assistant 2026.11.3)
+Contract: contracts/people.json (2 people, 10 activities)
+
+== Accounts
+PASS  two accounts                             owner and Sid's are different users
+PASS  owner account                            Aayush (king), owner
+PASS  Sid's account                            Sid (bigdawg), admin, active, password login
+PASS  homedt-test account                      still there
+PASS  bigdawg two-factor                       authenticator app enrolled: yes
+PASS  homedt-test two-factor                   authenticator app enrolled: yes
+
+== People
+PASS  person.aayush                            linked to the owner account
+PASS  person.aayush                            tracker ["device_tracker.homedt_aayush_phone"]
+PASS  device_tracker.homedt_aayush_phone       on person.aayush only
+PASS  person.sid                               linked to Sid's account
+PASS  person.sid                               tracker ["device_tracker.homedt_sid_phone"]
+PASS  device_tracker.homedt_sid_phone          on person.sid only
+PASS  people.sh out aayush                     person.aayush not_home; zone.warehouse 2
+PASS  people.sh in aayush                      person.aayush Warehouse; zone.warehouse 3 ["person.aayush","person.homedt_test","person.sid"]
+PASS  people.sh out sid                        person.sid not_home; zone.warehouse 2
+PASS  people.sh in sid                         person.sid Warehouse; zone.warehouse 3 ["person.aayush","person.homedt_test","person.sid"]
+PASS  people.sh out both                       zone.warehouse 1
+PASS  people.sh in both                        zone.warehouse 3
+
+== Helpers
+PASS  input_select.homedt_activity_aayush      options = automatic + people.json activities
+PASS  input_boolean.homedt_ghost_aayush        exists, off
+PASS  input_select.homedt_activity_sid         options = automatic + people.json activities
+PASS  input_boolean.homedt_ghost_sid           exists, off
+PASS  people.sh activity aayush sleeping       override sleeping in status
+PASS  override clears on leaving               aayush left, activity automatic
+PASS  people.sh ghost aayush toggle            on, then off
+PASS  people.sh activity sid sleeping          override sleeping in status
+PASS  override clears on leaving               sid left, activity automatic
+PASS  people.sh ghost sid toggle               on, then off
+PASS  people.sh ghost sid on                   ghost true in status
+PASS  people.sh activity aayush nope           refused
+PASS  people.sh in nobody                      refused
+
+== PS5
+PASS  media_player.ps5                         read-only receiver (features 0), like the PlayStation Network player
+PASS  people.sh ps5 on                         on, no title
+PASS  people.sh ps5 play "Forza Horizon 6"     playing: Forza Horizon 6, game SIMU01377_00
+PASS  people.sh ps5 play                       default title Gran Turismo 7
+PASS  people.sh ps5 off                        off
+
+== people.sh status --json (bridge protocol 1.4 people message)
+PASS  people.sh reset                          both here, automatic, ghost off, PS5 off
+{"type":"people","people":[{"id":"aayush","present":true,"ghost":false,"override":null,"since":"2026-12-02T04:21:11.563395+00:00"},{"id":"sid","present":true,"ghost":false,"override":null,"since":"2026-12-02T04:21:17.716967+00:00"}]}
+PASS  status --json                            {id, present, ghost, override, since} per person
+
+RESULT  PASS  (38 checks)

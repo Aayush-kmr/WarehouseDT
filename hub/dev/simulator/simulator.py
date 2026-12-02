@@ -10,6 +10,7 @@ number per player, and hub/dev/config/configuration.yaml wraps them in universal
 Test hooks (MQTT, also reachable from HA):
   homedt/sim/kidde/co_spike     payload = ppm (default 45); also button.kidde_simulate_co_spike
   homedt/sim/motion/trigger     any payload; fires parking motion now
+  homedt/sim/ps5/set            off | on | {"state": "playing", "title": "Gran Turismo 7"}
 """
 
 import io
@@ -29,6 +30,7 @@ AVAIL = f"{BASE}/status"
 DISCOVERY = "homeassistant"
 CO_SPIKE_TOPIC = f"{BASE}/kidde/co_spike"
 MOTION_TRIGGER_TOPIC = f"{BASE}/motion/trigger"
+PS5_TOPIC = f"{BASE}/ps5/set"
 EFFECTS = ["Rainbow", "Pulse", "Chase", "None"]
 
 log = logging.getLogger("sim")
@@ -504,6 +506,52 @@ class Camera(Entity):
         self.pub("image", self.frame())
 
 
+class GameConsole(Entity):
+    """PS5 session as the PlayStation Network integration sees it: off, on (online, no game) or
+    playing a title. Published as a sensor with the title in its attributes; a template media
+    player in configuration.yaml turns it into a read-only media_player like the integration's."""
+
+    component = "sensor"
+
+    def __init__(self, sim, entity_id, device, name=None):
+        super().__init__(sim, entity_id, device, name)
+        self.state, self.title, self.title_id = "off", None, None
+
+    def config(self):
+        return {
+            "state_topic": f"{self.topic}/state",
+            "json_attributes_topic": f"{self.topic}/attributes",
+            "device_class": "enum",
+            "options": ["off", "on", "playing"],
+            "icon": "mdi:sony-playstation",
+        }
+
+    def commands(self):
+        return {PS5_TOPIC: self.on_set}
+
+    def on_set(self, payload):
+        text = payload.decode().strip()
+        data = json.loads(text) if text.startswith("{") else {"state": text.lower()}
+        state = data.get("state", "playing" if data.get("title") else "on")
+        if state not in ("off", "on", "playing"):
+            raise ValueError(f"unknown PS5 state {state!r}")
+        title = (data.get("title") or "").strip() or None
+        if state == "playing" and not title:
+            title = "Gran Turismo 7"
+        if state != "playing":
+            title = None
+        self.state, self.title = state, title
+        # Real title IDs look like PPSA01234_00; the simulator makes an obviously fake one.
+        self.title_id = data.get("title_id") or (
+            "SIMU" + f"{sum(map(ord, title)) % 100000:05d}" + "_00" if title else None)
+        log.info("PS5 %s%s", state, f" ({title})" if title else "")
+        self.publish_state()
+
+    def publish_state(self):
+        self.pub("state", self.state)
+        self.pub("attributes", json.dumps({"title": self.title, "title_id": self.title_id}))
+
+
 def build(sim, device):
     """Entities for one contract device: the main entity plus its related entities."""
     eid, kind = device["entity_id"], device["kind"]
@@ -528,6 +576,9 @@ def build(sim, device):
         out.append(Camera(sim, eid, device))
     elif kind == "motion_sensor":
         out.append(Motion(sim, eid, device))
+    elif kind == "game_console":
+        # Wrapped by a template media player with entity ID `eid` in configuration.yaml.
+        out.append(GameConsole(sim, f"sensor.{obj}_session", device, "Session"))
     else:
         log.warning("No simulator for kind %r (%s); skipping", kind, eid)
 
