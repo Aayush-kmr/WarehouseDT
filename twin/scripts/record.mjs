@@ -89,7 +89,7 @@ const CLIPS = {
   },
 };
 
-// --- Round 3 clips (design 9) ----------------------------------------------------------------------
+// --- Bridge 1.3 clips (design 9) -------------------------------------------------------------------
 const frameTimes = (t0, t1) => {
   const out = [];
   for (let f = Math.ceil(t0 * FPS - 1e-6); f <= Math.floor(t1 * FPS + 1e-6); f++) out.push(f / FPS);

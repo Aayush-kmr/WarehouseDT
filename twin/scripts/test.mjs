@@ -248,7 +248,7 @@ await receive('{not json');
 const bad = (await out()).filter((m) => m.type === 'log' && m.level === 'error');
 check('malformed JSON is logged, not thrown', bad.length === 1 && errors.length === errCount);
 
-// --- Round 3 (bridge 1.3, design 9) ---------------------------------------------------------------------
+// --- Bridge 1.3 (design 9) ------------------------------------------------------------------------------
 const touch = (phase, id, x, y) => d('touch', phase, id, x, y);
 const tap1 = async (x, y) => {
   await touch('down', 1, x, y);
@@ -618,6 +618,53 @@ check('Chrome on a Mac picks the full tier', (await d('stats')).tier === 'full')
   await p.evaluate(() => window.__twin.debug.render());
   const st = await p.evaluate(() => window.__twin.debug.stats());
   check('an iPhone picks the phone tier: lighter cars, pixel ratio 1.25, no reflection pass', st.tier === 'phone' && st.dpr === 1.25 && !st.reflections && st.triangles < 400000, `${st.tier}, dpr ${st.dpr}, ${st.triangles} tris, ${st.calls} calls`);
+
+  // No long frames. Every program is compiled (and drawn once) at load, so no flow builds one later,
+  // and adaptive quality sheds bloom and the yard's detail without a shader change.
+  const flows = await p.evaluate(() => {
+    const d = window.__twin.debug;
+    const gl = document.querySelector('canvas').getContext('webgl2');
+    const px = new Uint8Array(4);
+    const W = innerWidth;
+    const H = innerHeight;
+    const at0 = d.programs().length;
+    const steps = [
+      ['sheet drag', (i) => d.send({ type: 'viewport', insetTop: 62, insetBottom: 266 + ((Math.sin(i / 12) + 1) / 2) * 273, interactive: true })],
+      ['orbit', (i) => (i === 0 ? d.touch('down', 3, W / 2, H / 2) : i === 59 ? d.touch('up', 3, W / 2, H / 2) : d.touch('move', 3, W / 2 + i * 3, H / 2))],
+      ['select', (i) => i === 0 && d.select('man_cave_light')],
+      ['glow tab', (i) => i === 0 && (d.select(null), d.send({ type: 'tab', tab: 'glow' }))],
+      ['moods tab and a mood', (i) => i === 0 && (d.send({ type: 'tab', tab: 'moods' }), d.mood('movie', [120, 60, 255]))],
+      ['climate tab, heating', (i) => i === 0 && (d.send({ type: 'tab', tab: 'climate' }), d.setState('heating'))],
+      ['CO alert', (i) => i === 0 && (d.send({ type: 'tab', tab: 'devices' }), d.setState('co_alert'))],
+      ['garage opening', (i) => i === 0 && d.setState('garage_open')],
+      ['party', (i) => i === 0 && (d.setState('idle'), d.egg('party'))],
+      ['comfy couch', (i) => i === 0 && d.egg('comfy_couch')],
+      ['car rev', (i) => i === 0 && d.egg('car_rev')],
+      ['diorama', (i) => (i === 0 || i === 40) && d.egg('diorama')],
+      ['top view', (i) => i === 0 && d.camera('top', false)],
+      ['offline', (i) => i === 0 && d.send({ type: 'status', online: false })],
+      ['Reduce Motion cut', (i) => i === 0 && (d.send({ type: 'status', online: true }), d.send({ type: 'prefs', reduceMotion: true }), d.camera('parking', false))],
+      ['shed bloom and detail', (i) => (i === 0 ? (d.shed('bloom'), d.shed('detail')) : i === 30 && (d.shed('bloom', false), d.shed('detail', false)))],
+    ];
+    const out = [];
+    for (const [name, each] of steps) {
+      const before = d.programs().length;
+      let worst = 0;
+      for (let i = 0; i < 90; i++) {
+        const t0 = performance.now();
+        each(i);
+        d.step(1 / 60);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        worst = Math.max(worst, performance.now() - t0);
+      }
+      out.push({ name, added: d.programs().length - before, worst: Math.round(worst) });
+    }
+    return { at0, out, after: d.programs().length };
+  });
+  const added = flows.out.filter((f) => f.added > 0);
+  check('no flow compiles a shader program after load (phone tier)', added.length === 0 && flows.after === flows.at0, added.map((f) => `${f.name} +${f.added}`).join(', ') || `${flows.at0} programs throughout`);
+  const worst = flows.out.reduce((a, f) => (f.worst > a.worst ? f : a));
+  check('no frame over 50 ms in any flow (phone tier, headless, GPU-synced)', worst.worst <= 50, `worst ${worst.worst} ms (${worst.name})`);
   await ctx.close();
 }
 

@@ -115,7 +115,11 @@ export class GarageDoor {
     // Daylight wedge: a soft volume from the opening onto the floor (design 5.3).
     this.x0 = opening.from;
     this.x1 = opening.to;
-    this.wedge = new THREE.Mesh(new THREE.BufferGeometry(), wedgeMaterial());
+    // Fixed buffers, rewritten in place while the door moves (and compiled at load with a position attribute).
+    const wedgeGeo = new THREE.BufferGeometry();
+    wedgeGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(WEDGE_VERTS * 3), 3));
+    wedgeGeo.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(WEDGE_VERTS), 1));
+    this.wedge = new THREE.Mesh(wedgeGeo, wedgeMaterial());
     this.wedge.renderOrder = 7;
     this.wedge.frustumCulled = false;
     this.wedge.visible = false;
@@ -159,7 +163,10 @@ export class GarageDoor {
         return { slat, local: new THREE.Matrix4().copy(pivot.matrixWorld).invert().multiply(mesh.matrixWorld) };
       });
       this.instanced.push({ inst, offsets });
-      for (const m of Array.isArray(inst.material) ? inst.material : [inst.material]) m.userData.fades = true;
+      for (const m of Array.isArray(inst.material) ? inst.material : [inst.material]) {
+        m.userData.fades = true; // see Renderer.compile and setupWarehouse
+        m.forceSinglePass = true;
+      }
     }
   }
 
@@ -321,15 +328,13 @@ export class GarageDoor {
       [BR, 0], [FR, 1], [TR, 0], // right side
       [BL, 0], [FR, 1], [BR, 0], [BL, 0], [FL, 1], [FR, 1], // floor patch
     ];
-    const pos = new Float32Array(tris.length * 3);
-    const dep = new Float32Array(tris.length);
+    const pos = this.wedge.geometry.attributes.position as THREE.BufferAttribute;
+    const dep = this.wedge.geometry.attributes.aDepth as THREE.BufferAttribute;
     tris.forEach(([p, d], i) => {
-      p.toArray(pos, i * 3);
-      dep[i] = d;
+      pos.setXYZ(i, p.x, p.y, p.z);
+      dep.setX(i, d);
     });
-    const g = this.wedge.geometry;
-    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    g.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1));
+    pos.needsUpdate = dep.needsUpdate = true;
     this.wedge.material.uniforms.uAmount.value = k;
   }
 
@@ -391,6 +396,9 @@ class Fade01 {
     return this.from + (this.to - this.from) * smooth((now - this.t0) / 0.3);
   }
 }
+
+/** Vertices of the daylight wedge: top sheet, two sides, floor patch. */
+const WEDGE_VERTS = 18;
 
 /** Additive daylight volume, brightest at the opening and fading into the room. */
 function wedgeMaterial(): THREE.ShaderMaterial {

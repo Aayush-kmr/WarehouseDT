@@ -7,18 +7,18 @@ import type { Device, DeviceFile, Layout } from './types';
 import { StateStore } from './state';
 import { BRIDGE_VERSION, EGGS, isNative, listen, send as bridgeSend, TABS, type EggName, type Inbound, type Outbound, type Tab } from './bridge';
 import { clock, ColorFade, easeInOut, Fade, smooth } from './clock';
-import { Renderer } from './render';
+import { Renderer, type Shed } from './render';
 import { pickQuality } from './quality';
 import { startPerfHud } from './perf';
 import { BandCamera, CameraRig, FOV, type Intent } from './camera';
 import { Look } from './look';
 import { loadEnvironment, loadGLTF } from './scene/assets';
 import { setupWarehouse, type Warehouse } from './scene/warehouse';
-import { buildCars, LampHalos, RevFx, type CarRig } from './scene/cars';
+import { buildCars, LampHalos, mergeContactShadows, RevFx, type CarRig } from './scene/cars';
 import { CO_COLORS, createDeviceView, type AirLevel, type DeviceView, type Env } from './scene/devices';
 import { hazeMaterial, lightPool, moodWaveMaterial, VIEWPORT } from './scene/fx';
 import { REFLECT_LAYER, SHADOW_LAYER } from './scene/reflection';
-import { P, toLayout } from './scene/coords';
+import { freeze, P, toLayout } from './scene/coords';
 import { SCENARIOS, scenarioStates, type Scenario } from './scenarios';
 import { moodPalette, startMock } from './mock';
 import { Eggs } from './eggs';
@@ -228,8 +228,16 @@ async function load(): Promise<void> {
   surroundings = buildSurroundings(layout);
   eggs.ground.add(surroundings.root);
   renderer.addBloom(surroundings.glow);
+  renderer.detail = surroundings.detail;
+  // Per-frame CPU: the shell, furniture and the lot never move (the couch bounce is in its shader).
+  freeze(surroundings.root);
+  for (const n of ['floor', 'wall_front', 'wall_back', 'wall_left', 'wall_right', 'roof', 'bathroom', 'static_man_cave', 'static_decor', 'decor_glow']) {
+    const o = warehouse.root.getObjectByName(n);
+    if (o) freeze(o);
+  }
   // Egg shader patches go on before the Look patches and before anything compiles.
   eggs.build(warehouse.root, scene);
+  look.buildDisco(renderer.gl);
   if (quality.reflection) renderer.reflection.attach(warehouse.floor);
   for (const g of warehouse.glows) env.bloom(g);
   for (const [id, f] of warehouse.fixtures) fixtureHome.set(id, { parent: f.parent!, matrix: f.matrix.clone() });
@@ -241,12 +249,15 @@ async function load(): Promise<void> {
   cars = await carsP;
   for (const c of cars) {
     scene.add(c.root);
+    freeze(c.root, (o) => (o as THREE.Mesh).isMesh); // only the squat pivot moves
     for (const m of c.lightMeshes) renderer.addBloom(m);
     c.setLights(0, 0);
     c.reduceMotion = reduceMotion;
   }
   halos = new LampHalos(cars);
   scene.add(halos.mesh, halos.floor);
+  const shadows = mergeContactShadows(cars);
+  if (shadows) scene.add(shadows);
   revFx = new RevFx(cars);
   scene.add(revFx.smoke, revFx.flame);
   buildHaze();
@@ -255,8 +266,9 @@ async function load(): Promise<void> {
   look.patchTree(scene);
   rig.setLayout(layout);
   rig.goPreset('overview', true);
-  // Compile every program before the first frame so it is not a long stall.
+  // Compile and draw every program once before the first frame, so none of them is a long frame later.
   await renderer.compile(scene).catch(() => undefined);
+  frame(); // same task as the warm draws: this is the frame the browser presents
 }
 
 function buildDevices(next: Device[]): void {
@@ -741,7 +753,6 @@ const ANCHOR_MS = 1000 / 30;
 let lastAnchors: Record<string, [number, number, boolean]> = {};
 let shownMs: number | undefined;
 let shownSent = false;
-let warmPost = true;
 const tmpV = new THREE.Vector3();
 
 function frame(): void {
@@ -842,12 +853,7 @@ function frame(): void {
   const roof = warehouse?.roofOpacity() ?? 1;
   for (const v of views) v.setFixtureOpacity?.(v.device.id === selectedId ? 1 : roof);
   renderer.dissolve.alpha = 1 - smooth((now - dissolve.t0) / dissolve.dur);
-  if (warmPost) renderer.tiltShift.u('uAmount').value = Math.max(renderer.tiltShift.u('uAmount').value as number, 0.003);
   renderer.render(dt);
-  if (warmPost && warehouse) {
-    warmPost = false; // the blur pass compiled on the first frame, so the diorama never stalls
-    renderer.tiltShift.u('uAmount').value = 0;
-  }
   if (pendingCut) {
     // The frame just drawn is the old view: keep it and fade it out over the new one.
     renderer.dissolve.snapshot(renderer.gl);
@@ -969,12 +975,17 @@ function sendAnchors(): void {
 }
 
 let drawnWakes = -1;
+let lastLoopAt = 0;
+/** Thermal: at most 60 frames a second, also on 120 Hz screens (a callback this soon after the last is skipped). */
+const MIN_FRAME_MS = 1000 / 60 - 4;
 /**
  * One animation frame. Render on demand: nothing is drawn (and decor time stands still) while the page
  * is hidden or the app is in the background, or while nothing changes; see `clock.wake`.
  */
-function loop(): void {
+function loop(t: number): void {
   requestAnimationFrame(loop);
+  if (t - lastLoopAt < MIN_FRAME_MS) return;
+  lastLoopAt = t;
   clock.tick();
   if (document.visibilityState === 'hidden' || (!clock.awake && clock.wakes === drawnWakes)) {
     clock.sleep();
@@ -1023,7 +1034,8 @@ const ready = load().then(() => {
         awake: () => clock.awake,
         touch: (phase, id, x, y) => rig.gesture.input(phase, id, x, y),
         viewport: (top, bottom, interactive) => handle({ type: 'viewport', insetTop: top, insetBottom: bottom, interactive }),
-        party: () => eggs.shake(),
+        shownMs: () => shownMs,
+        egg: (name) => debug.egg(name),
         reset: () => {
           eggs.reset();
           rig.recenter(true);
@@ -1119,7 +1131,7 @@ const debug = {
   view: () => ({ ...rig.view, target: rig.view.target.toArray(), equivalent: rig.equivalentDistance(), limits: rig.zoomLimits() }),
   reflections: (on: boolean) => (renderer.reflection.enabled = on),
   scenarios: SCENARIOS,
-  // --- Round 3 ---
+  // --- Bridge 1.3 (design 9) ---
   /** Outbound messages (not anchors), newest last. */
   sent: () => sent.slice(),
   clearSent: () => void sent.splice(0),
@@ -1191,8 +1203,10 @@ const debug = {
   /** Where the draw calls and triangles come from: visible meshes per top-level group, lights, materials. */
   census: () => census(),
   awakeReasons: () => busyReasons(clock.now),
+  /** Adaptive quality's effect steps, by hand (tests): `bloom`, then `detail`. */
+  shed: (effect: Shed, on = true) => renderer.shed(effect, on),
   /** Debug: compiled shader programs by name. */
-  programs: () => (renderer.gl.info.programs ?? []).map((p) => p.name),
+  programs: (keys = false) => (renderer.gl.info.programs ?? []).map((p) => (keys ? `${p.name} ${p.cacheKey}` : p.name)),
   carScreen: (id: string) => {
     const c = cars.find((x) => x.bay.id === id);
     if (!c) return undefined;
@@ -1204,7 +1218,7 @@ const debug = {
 (window as unknown as { __twin: { debug: typeof debug } }).__twin = { debug };
 
 if (SHOTS) clock.pause();
-loop();
+requestAnimationFrame(loop);
 
 // --- Helpers -----------------------------------------------------------------------
 function census(): Record<string, unknown> {

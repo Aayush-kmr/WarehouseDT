@@ -1,6 +1,6 @@
 {
-  "date": "2026-11-29T23:02:36.847Z",
-  "passed": 87,
+  "date": "2026-11-30T00:41:52.608Z",
+  "passed": 89,
   "failed": 0,
   "framing": {
     "peek": {
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "1131 ms"
+      "detail": "873 ms"
     },
     {
       "name": "no anchors before init",
@@ -263,7 +263,7 @@
     {
       "name": "anchors keep up at about 30 per second during a sheet drag",
       "ok": true,
-      "detail": "29 in 1 s"
+      "detail": "30 in 1 s"
     },
     {
       "name": "pull below peek zooms in, never past 1.15x, and settles on release",
@@ -278,7 +278,7 @@
     {
       "name": "tab moods drifts slowly (12 s loop, up to 8 degrees)",
       "ok": true,
-      "detail": "-5.9 degrees in 3 s"
+      "detail": "-6.0 degrees in 3 s"
     },
     {
       "name": "cameraMoved true when an orbit leaves the tab default",
@@ -448,7 +448,7 @@
     {
       "name": "a real tilt wakes the parallax",
       "ok": true,
-      "detail": "48 frames"
+      "detail": "49 frames"
     },
     {
       "name": "nothing is drawn while the page is hidden (app in the background)",
@@ -463,7 +463,17 @@
     {
       "name": "an iPhone picks the phone tier: lighter cars, pixel ratio 1.25, no reflection pass",
       "ok": true,
-      "detail": "phone, dpr 1.25, 339846 tris, 124 calls"
+      "detail": "phone, dpr 1.25, 334242 tris, 117 calls"
+    },
+    {
+      "name": "no flow compiles a shader program after load (phone tier)",
+      "ok": true,
+      "detail": "57 programs throughout"
+    },
+    {
+      "name": "no frame over 50 ms in any flow (phone tier, headless, GPU-synced)",
+      "ok": true,
+      "detail": "worst 9 ms (garage opening)"
     },
     {
       "name": "no page errors",
