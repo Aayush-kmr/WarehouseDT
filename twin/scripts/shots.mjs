@@ -53,10 +53,11 @@ export const SHOTS = {
   // Round 6 layout (design 11.6): the cabinets and desk behind the Lamborghini, the BMWs a meter back.
   'layout-cabinets': { frame: { box: [10.4, 0, 12.8, 12, 1.4, 18], az: 250, el: 38 } },
   'layout-bmws': { frame: { box: [2.2, 0, 0, 5.2, 1.6, 13], az: 150, el: 30 } },
-  // Round 6 look test (step 2, storybook): each avatar alone in the warehouse light, idle, and both together.
+  // Round 6 look test (step 2, toy brick figures): each avatar alone in the warehouse light, idle, a head close-up,
+  // and both together.
   ...Object.fromEntries(
     ['aayush', 'sid'].flatMap((id) =>
-      [['front', 0], ['three-quarter', 35], ['back', 180], ['face', 15, true]].map(([view, az, close]) => [
+      [['front', 0], ['three-quarter', 35], ['head', 25, true]].map(([view, az, close]) => [
         `people/${id}-${view}`,
         { actions: [{ t: 0, call: 'avatarTurn', args: [id, az, !!close] }], at: 1.4 },
       ]),

@@ -1,14 +1,39 @@
-// Avatars (design.md 11.1, 11.4): the storybook figures from figure.ts, posed procedurally on the twin clock
-// (deterministic for shots and clips).
+// Avatars (design.md 11.1, 11.4): a swappable body (bodies.ts) posed procedurally on the twin clock, so shots
+// and clips are deterministic. The default body is the toy brick figure (minifig.ts); ?avatar=storybook brings
+// back the rounded figures (figure.ts).
 import * as THREE from 'three';
 import { P } from '../scene/coords';
-import { buildFigure, type BoneName, type Figure, type FigureLook } from './figure';
+import { restPose, type AvatarBody, type BodyStyle, type Pose } from './bodies';
+import { buildMinifig, type MinifigLook } from './minifig';
+import { buildFigure, type FigureLook } from './figure';
 
 export const AVATAR_IDS = ['aayush', 'sid'] as const;
 export type AvatarId = (typeof AVATAR_IDS)[number];
 
-/** Looks from contracts/people.json and the reference photos (colors are sRGB). */
-export const LOOKS: Record<AvatarId, FigureLook> = {
+/** Toy brick figures, from contracts/people.json and the reference photos (sRGB colors). */
+export const MINIFIG_LOOKS: Record<AvatarId, MinifigLook> = {
+  aayush: {
+    height: 1.42,
+    skin: '#d9a07c',
+    hair: { kind: 'swept', color: '#2b201b' },
+    face: { glasses: '#1a1411', beard: '#2f231d', brows: '#2b201b' },
+    torso: { kind: 'quarter_zip', color: '#a7a9ae', trim: '#919398', inner: '#f4f1ea', pull: '#c09160' },
+    pants: '#35373e',
+    shoes: { color: '#f2f0eb', sole: '#d9d4ca', print: true },
+  },
+  sid: {
+    height: 1.35,
+    skin: '#ad694b',
+    hair: { kind: 'curly', color: '#231a16' },
+    face: { brows: '#231a16' },
+    torso: { kind: 'overshirt', color: '#26272c', trim: '#1c1d21', inner: '#5d1f2b', chain: '#e3e6ea' },
+    pants: '#2c3039',
+    shoes: { color: '#1f2024', sole: '#d9d6cf', print: false },
+  },
+};
+
+/** The earlier storybook figures (kept selectable). */
+export const STORYBOOK_LOOKS: Record<AvatarId, FigureLook> = {
   aayush: {
     height: 1.42,
     skin: '#d9a585',
@@ -33,6 +58,44 @@ export const LOOKS: Record<AvatarId, FigureLook> = {
   },
 };
 
+/** Build a body of the given style. New styles plug in here. */
+export function createBody(style: BodyStyle, id: AvatarId): AvatarBody {
+  if (style === 'storybook') return storybookBody(STORYBOOK_LOOKS[id]);
+  return buildMinifig(MINIFIG_LOOKS[id]);
+}
+
+function storybookBody(look: FigureLook): AvatarBody {
+  const f = buildFigure(look);
+  const { bones, rest, p: pr } = f;
+  const object = new THREE.Group();
+  object.add(f.mesh);
+  return {
+    object,
+    mesh: f.mesh,
+    material: f.mesh.material as THREE.MeshStandardMaterial,
+    triangles: f.triangles,
+    height: pr.H,
+    headY: pr.headC.y,
+    hipY: pr.hipY,
+    apply(p: Pose) {
+      bones.root.position.set(0, p.lift, 0);
+      bones.root.rotation.set(0, 0, p.sway);
+      bones.chest.rotation.set(p.lean, 0, 0);
+      bones.chest.scale.set(1 + 0.012 * p.breath, 1 + 0.02 * p.breath, 1 + 0.012 * p.breath);
+      bones.head.position.copy(rest.head).sub(rest.chest);
+      bones.head.position.y += 0.006 * pr.H * p.breath;
+      bones.head.rotation.set(p.headNod, p.headYaw, 0);
+      bones.arm_l.rotation.set(-p.armL, 0, 0.04 + p.spreadL);
+      bones.arm_r.rotation.set(-p.armR, 0, -0.04 - p.spreadR);
+      bones.hand_l.rotation.set(0, p.handL, 0);
+      bones.hand_r.rotation.set(0, -p.handR, 0);
+      bones.leg_l.rotation.set(-p.legL, 0, 0);
+      bones.leg_r.rotation.set(-p.legR, 0, 0);
+      bones.eyes.scale.y = 1 - 0.9 * p.blink;
+    },
+  };
+}
+
 /** Yaw (about +y) that turns a model (facing +z) toward a layout direction [fx, fz]. */
 export const yawOf = (fx: number, fz: number): number => Math.atan2(fx, -fz);
 
@@ -44,26 +107,31 @@ const hash = (n: number): number => {
 
 export class Avatar {
   readonly root = new THREE.Group();
-  readonly figure: Figure;
-  readonly mesh: THREE.SkinnedMesh;
-  readonly materials: THREE.MeshStandardMaterial[];
+  readonly body: AvatarBody;
   clipName = 'idle';
   private readonly seed: number;
+  private readonly pose = restPose();
 
-  constructor(readonly id: AvatarId) {
+  constructor(
+    readonly id: AvatarId,
+    readonly style: BodyStyle = 'minifig',
+  ) {
     this.root.name = `person_${id}`;
-    this.figure = buildFigure(LOOKS[id]);
-    this.mesh = this.figure.mesh;
-    this.mesh.name = `avatar_${id}`;
-    this.root.add(this.mesh);
-    const mat = this.mesh.material as THREE.MeshStandardMaterial;
-    selfLight(mat);
-    this.materials = [mat];
+    this.body = createBody(style, id);
+    this.body.mesh.name = `avatar_${id}`;
+    this.root.add(this.body.object);
+    selfLight(this.body.material);
     this.seed = id === 'aayush' ? 1.3 : 4.7;
   }
 
+  get mesh(): THREE.Mesh {
+    return this.body.mesh;
+  }
+  get materials(): THREE.MeshStandardMaterial[] {
+    return [this.body.material];
+  }
   get triangles(): number {
-    return this.figure.triangles;
+    return this.body.triangles;
   }
 
   /** Switch the procedural animation (only `idle` until the Round 6 animation step). */
@@ -71,24 +139,21 @@ export class Avatar {
     this.clipName = name;
   }
 
-  /** Pose the rig for clock time `now`. */
+  /** Pose for clock time `now`. */
   update(now: number): void {
-    const { bones, rest, p } = this.figure;
     const t = now + this.seed * 10;
-    for (const name of Object.keys(bones) as BoneName[]) {
-      bones[name].rotation.set(0, 0, 0);
-      bones[name].scale.set(1, 1, 1);
-    }
-    bones.head.position.copy(rest.head).sub(rest.chest);
-    // Idle: a gentle breathing bob (about every 3.6 s), the arms swaying with it, and an occasional blink.
+    const p = this.pose;
+    Object.assign(p, restPose());
+    // Idle: a gentle breathing bob, a slow look around, arms resting, an occasional blink.
     const breath = Math.sin((t / 3.6) * Math.PI * 2);
-    bones.chest.scale.set(1 + 0.012 * breath, 1 + 0.02 * breath, 1 + 0.012 * breath);
-    bones.head.position.y += 0.006 * p.H * (breath * 0.5 + 0.5);
-    bones.head.rotation.z = 0.025 * Math.sin((t / 7.3) * Math.PI * 2);
-    bones.head.rotation.x = 0.02 * Math.sin((t / 5.1) * Math.PI * 2);
-    bones.arm_l.rotation.z = 0.04 + 0.02 * breath;
-    bones.arm_r.rotation.z = -0.04 - 0.02 * breath;
-    bones.eyes.scale.y = 1 - blink(t, this.seed) * 0.9;
+    p.breath = breath;
+    p.lift = 0.004 * (breath * 0.5 + 0.5);
+    p.headYaw = 0.12 * Math.sin((t / 9.7) * Math.PI * 2) * Math.max(0, Math.sin((t / 23) * Math.PI * 2));
+    p.headNod = 0.02 * Math.sin((t / 5.1) * Math.PI * 2);
+    p.armL = 0.04 + 0.02 * breath;
+    p.armR = 0.04 + 0.02 * breath;
+    p.blink = blink(t, this.seed);
+    this.body.apply(p);
   }
 
   /** Stand at layout [x, z] facing layout direction [fx, fz]. */
@@ -110,7 +175,7 @@ function blink(t: number, seed: number): number {
 
 /** Neutral self-light on top of the scene light: a share of the surface color is added back as emission, so
  * the figures read true to color at phone scale in the warm, dim corners. */
-export const AVATAR_SELF_LIGHT = { value: 0.22 };
+export const AVATAR_SELF_LIGHT = { value: 0.16 };
 
 function selfLight(mat: THREE.MeshStandardMaterial): void {
   const prev = mat.onBeforeCompile;

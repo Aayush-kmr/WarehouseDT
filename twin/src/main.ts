@@ -25,6 +25,7 @@ import { Eggs } from './eggs';
 import { buildSurroundings, type Surroundings } from './scene/surroundings';
 import bundledPeople from '../../contracts/people.json';
 import { Avatar, AVATAR_IDS } from './people/avatars';
+import { BODY_STYLES, type BodyStyle } from './people/bodies';
 
 const params = new URLSearchParams(location.search);
 const SHOTS = params.has('shots');
@@ -259,7 +260,8 @@ async function load(): Promise<void> {
     c.setLights(0, 0);
     c.reduceMotion = reduceMotion;
   }
-  avatars = AVATAR_IDS.map((id) => new Avatar(id));
+  const style = (BODY_STYLES.find((st) => st === params.get('avatar')) ?? 'minifig') as BodyStyle;
+  avatars = AVATAR_IDS.map((id) => new Avatar(id, style));
   for (const a of avatars) {
     const home = peopleFile.spots.find((sp) => sp.id === peopleFile.people.find((p) => p.id === a.id)?.home_spot);
     if (home) a.place(home.position[0], home.position[1], ...(home.facing ?? [0, -1]));
@@ -1238,9 +1240,9 @@ const debug = {
     });
     // Camera at azDeg around the avatar (0 = in front: it faces layout -z), a little above eye level.
     const az = (azDeg * Math.PI) / 180;
-    const H = Math.max(...shown.map((a) => a.figure.p.H));
-    const headY = H - shown[0].figure.p.headR;
-    const dist = closeup ? 0.95 : id === 'both' ? 3.5 : 2.2;
+    const H = Math.max(...shown.map((a) => a.body.height));
+    const headY = shown[0].body.headY;
+    const dist = closeup ? 1.75 : id === 'both' ? 3.5 : 2.2;
     const ty = closeup ? headY : H * 0.5;
     shotCam = { pos: P(x + Math.sin(az) * dist, ty + (closeup ? 0.08 : 0.42), z - Math.cos(az) * dist), target: P(x, ty, z), fov: closeup ? 30 : 40 };
     clock.wake();
