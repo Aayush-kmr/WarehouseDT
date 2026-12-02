@@ -4,6 +4,10 @@ Newest first. One line of why per decision.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-02 | Round 6 is People: Sims-like avatars for Aayush and Sid driven by presence, devices and time; the polish round is merged as it stands; go-live (Pi, Cloudflare, push) moves to Round 7 | Aayush wants the avatars in this build; the server work waits for hardware |
+| 2026-12-02 | The twin owns the avatar brain (activity choice from people.json, states, time); the app sends presence and overrides and shows cards | One place decides, testable in the twin's tests |
+| 2026-12-02 | Away avatars sit faded at their home spot; Ghost mode hides presence; only here or not is shared | Aayush's choice; privacy |
+| 2026-12-02 | Layout: BMWs about 1 m back; tool cabinet, parts-table desk and tool cabinet along the right wall behind the Lamborghini into the back corner; PS5 on the TV stand, connected through Home Assistant | Matches Sid's warehouse |
 | 2026-11-29 | Polish before going live: fix the touch crash, lag and long frames, tidy the code. Target phones iPhone 15 Pro to 18 Pro; perf measured on the 15 Pro | Aayush's call |
 | 2026-11-29 | Real hub set up at home first (cloud brands, Cloudflare, accounts, TestFlight), then one warehouse visit (Tapo, zone, garage tests, pin placement) | Most of the work doesn't need the warehouse network |
 | 2026-11-29 | Notifications and the logbook use the person's display name; the login username is only for the in-app greeting (`Welcome, {username}`) | Aayush's call |

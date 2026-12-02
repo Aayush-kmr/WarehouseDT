@@ -332,7 +332,8 @@ export function createDeviceView(
         fixture?.traverse((o) => {
           const m = o as THREE.Mesh;
           if (m.isMesh && o.name !== 'rim' && o.name !== 'outline' && !Array.isArray(m.material)) {
-            m.material.userData.fades = true;
+            m.material.userData.fades = true; // see Renderer.compile and setupWarehouse
+            m.material.forceSinglePass = true;
             fadeMats.push(m.material);
           }
         });

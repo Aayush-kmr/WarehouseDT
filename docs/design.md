@@ -843,3 +843,63 @@ The garage must feel instant. Location is settled before the button is ever touc
 - **Release:** Face ID, then one call to `script.homedt_garage_open` with the cached fix. The hub script checks with templates only (no waits) and opens.
 - **Budget:** release to the door command reaching Home Assistant in **1.5 s or less** on the phone, Face ID included; the hub script in **100 ms or less**.
 - Location updates stop when the app goes to the background (only the region monitor stays).
+
+---
+
+## 11. People and avatars (Round 6)
+
+The warehouse is Sid's, and he and Aayush are both admins. Each has their own Home Assistant account (Sid's username is `sid`) and an avatar that lives in the 3D model. The people, their spots and activities are in `contracts/people.json`; the app and the twin talk about them with bridge 1.4.
+
+### 11.1 Look
+
+- **Sims-like:** believable proportions (not chibi, not pixel, not voxel), stylized and soft, warm shading that matches the cozy model, expressive faces and hands at phone scale. Our own design: no Sims trademarks (no plumbob diamond).
+- **Aayush:** wavy dark hair swept up, round dark tortoise glasses, short beard, grey quarter-zip over a white tee, dark trousers, silver watch, and his laptop covered in colourful stickers.
+- **Sid:** curly dark hair, slim, black zip jacket over a dark maroon shirt, dark jeans, thin silver chain. A work variant for car jobs: sleeves pushed up, a shop rag in the back pocket, a wrench.
+- Reference photos stay on the Mac in a gitignored folder and are never committed or shipped.
+- **Marker:** a small soft disc on the floor under each avatar in their marker color (Aayush `#A259FF`, Sid `#5AC8FA`), and a name tag that appears when the avatar is selected.
+- **Emote bubble:** a small rounded bubble above the head with one SF Symbol-like glyph for the current activity (laptop, gamecontroller, wrench, tv, music.note, zzz, heart when both are together). Fades in for 3 s on every activity change, then stays as a small dot.
+
+### 11.2 Presence
+
+- **At the warehouse** (person entity state is the warehouse zone): the avatar is full color and active.
+- **Away:** the avatar sits **faded** (40% opacity, desaturated) at their home spot (Aayush the couch corner, Sid the workbench desk) with an "Away" bubble. No activities.
+- **Arriving:** the avatar fades up at the garage door, waves, and walks to their first activity. **Leaving:** waves at the door and fades to their home spot as away.
+- **Ghost mode** (per person, in Settings): the avatar shows as away to everyone, whatever the location.
+- Only "here or not" is shared, never a location.
+
+### 11.3 Activities (the brain)
+
+Each present avatar picks an activity from `people.json` about every 4 to 10 minutes, or when something changes. Inputs: who is here, their override, devices, moods, time.
+
+| Situation | Behavior |
+| --- | --- |
+| Override set (long-press) | Stays on that activity until changed or they leave |
+| PS5 on (`media_player.ps5` not off) | Whoever is here plays on the couch; the bubble shows the game title when known; both together if both are here |
+| TV on, PS5 off | Watching TV on the couch |
+| Party mood | Dancing |
+| Garage opens | Whoever is nearest walks toward the door and waves |
+| After 1 AM local time | Napping on the couch |
+| Otherwise, Aayush | Mostly coding on the couch with the sticker laptop; sometimes working at the desk; chilling |
+| Otherwise, Sid | Mostly fixing a car (a random bay, under it on a creeper or at a wheel), at the parts bench, being handy (walking to a light or the door with a tool), chilling, gaming |
+| Both here | Higher chance of doing things together: both on the couch, gaming together, one fixing a car while the other watches |
+
+Walking uses a simple path graph between spots, at a relaxed pace, around cars and furniture.
+
+### 11.4 Animations
+
+Idle (with small weight shifts), walk, sit, type on laptop, gamepad, watch (lean back), creeper under a car, wrench at a wheel, sort parts at the bench, carry a tool, wave, dance, nap, chat gesture. Smooth blends between them. Reduce Motion: no walking (fade between spots), idle loops kept subtle.
+
+### 11.5 In the app
+
+- **Here now strip** at the top of the Devices sheet (and on the peek strip when someone is here): small round avatar faces with a green dot when present, faded when away.
+- **Tap an avatar** (in 3D or in the strip): a person card with their face, name, status ("Fixing the M5 · here since 2:14 PM" or "Away"), and, on your own card, the activity picker.
+- **Long-press your own avatar:** the activity picker (Automatic, Coding, Working, Gaming, Watching TV, Fixing car, Chilling); it writes the person's `activity_entity` so both phones agree. You can't set someone else's.
+- **Settings:** Ghost mode toggle for yourself.
+- Copy: "Here now", "Away", "Automatic", "Ghost mode", "Only you can change what you're doing."
+
+### 11.6 Other updates in this round
+
+- **Layout:** both BMWs move about 1 m back from the door. A tool cabinet, the parts table turned desk and a second tool cabinet line the right wall behind the Lamborghini, the last one against the back wall. A PS5 sits on the TV stand.
+- **PS5** as a device (`ps5`, kind `game_console`): a row and a read-only card (On / Off, the game playing).
+- **App icon:** see the ios-people brief.
+- **Place devices:** Settings gets Place devices (edit mode) so pins can be moved to where devices really are.

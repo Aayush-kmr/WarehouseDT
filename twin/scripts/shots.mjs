@@ -1,4 +1,4 @@
-// Renders the Round 2 and Round 3 shots at 1206 x 2622 (402 x 874 at 3x, peek insets unless noted) into
+// Renders every shot at 1206 x 2622 (402 x 874 at 3x, peek insets unless noted) into
 // shots/<name>.png and writes shots/stats.json (draw calls, triangles, folder bytes, shownMs, framing).
 // Usage: npm run shots [-- <name> ...] (filters; default all). Needs a build in dist/ (npm run build).
 // TIER=phone renders the phone quality tier at its own pixel ratio (upscaled to 1206 x 2622 like on the device) into
@@ -42,7 +42,7 @@ export const SHOTS = {
   'mood-party-mid': { tab: 'moods', actions: [{ t: 0, call: 'mood', args: ['party', PARTY] }], at: 0.6 },
   'mood-movie-mid': { tab: 'moods', actions: [{ t: 0, call: 'mood', args: ['movie', MOVIE] }], at: 0.6 },
   'reduce-motion-climate': { tab: 'climate', state: 'heating', reduce: true, at: 0.5 },
-  // Round 3 (design 9).
+  // Bridge 1.3 (design 9).
   'tab-camera-devices': { tab: 'devices', tabCamera: true },
   'tab-camera-glow': { tab: 'glow', tabCamera: true },
   'tab-camera-moods': { tab: 'moods', tabCamera: true, actions: [{ t: 0, call: 'mood', args: ['party', PARTY] }], at: 4.5 },

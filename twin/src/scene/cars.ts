@@ -161,6 +161,8 @@ export class CarRig {
       const mat = m.material as THREE.MeshStandardMaterial;
       m.castShadow = false;
       m.receiveShadow = true;
+      // Glass: one draw, not three's back then front pass for double-sided transparent meshes.
+      if (mat.transparent) mat.forceSinglePass = true;
       if (!/^(headlight|taillight|paint)/.test(mat.name)) continue;
       const own = mat.clone();
       m.material = own;
@@ -467,6 +469,21 @@ function fillMissing(g: THREE.BufferGeometry, names: Set<string>): void {
     g.setAttribute(name, new THREE.BufferAttribute(arr, item));
   }
   for (const name of Object.keys(g.attributes)) if (!names.has(name)) g.deleteAttribute(name);
+}
+
+/** The cars' contact shadows (one texture, never overlapping, never moving) as one draw. */
+export function mergeContactShadows(rigs: CarRig[]): THREE.Mesh | undefined {
+  const parts = rigs.map((r) => r.root.getObjectByName('contact_shadow')).filter((o): o is THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> => !!o);
+  if (parts.length < 2) return undefined;
+  const geos = parts.map((m) => {
+    m.updateWorldMatrix(true, false);
+    return m.geometry.clone().applyMatrix4(m.matrixWorld);
+  });
+  const merged = new THREE.Mesh(mergeGeometries(geos)!, parts[0].material);
+  merged.name = 'contact_shadow';
+  merged.renderOrder = parts[0].renderOrder;
+  for (const p of parts) p.removeFromParent();
+  return merged;
 }
 
 /**

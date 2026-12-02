@@ -178,7 +178,10 @@
               "tv_stand",
               "u_couch",
               "table",
-              "speaker"
+              "speaker",
+              "tool_cabinet",
+              "workbench_desk",
+              "console"
             ]
           },
           "center": {

@@ -1,6 +1,6 @@
 # Bridge protocol: iOS app <-> 3D twin
 
-The twin (`twin/`) runs inside a `WKWebView` in the iOS app. It never talks to Home Assistant. The app owns the HA connection and pushes state in; the twin sends user intent out. Version: **1.3** (1.1 added `tab`, `camera`, `select`, `mood`, `layer` and `anchors`; 1.2 added `viewport`, `prefs`, `status`, the `top` camera preset and `shown`; 1.3 adds `viewport.interactive`, `preview`, `tilt`, `shake`, `haptic`, `want`, `egg` and `cameraMoved`; all additive).
+The twin (`twin/`) runs inside a `WKWebView` in the iOS app. It never talks to Home Assistant. The app owns the HA connection and pushes state in; the twin sends user intent out. Version: **1.4** (1.4 adds `people`, `personActivity`, `personTap` and `personLongPress`; 1.1 added `tab`, `camera`, `select`, `mood`, `layer` and `anchors`; 1.2 added `viewport`, `prefs`, `status`, the `top` camera preset and `shown`; 1.3 added `viewport.interactive`, `preview`, `tilt`, `shake`, `haptic`, `want`, `egg` and `cameraMoved`; all additive).
 
 ## App -> twin
 
@@ -26,6 +26,7 @@ The app calls `window.homedt.receive(<json>)` via `evaluateJavaScript`. The argu
 | `preview` | `deviceId: string`, `attributes: object` or `clear: true` | Show a state in the model before Home Assistant confirms it, while a control is being dragged (garage slider, brightness, color, warmth, thermostat). Visual only. Cleared by `clear: true` or replaced when a real `state` for that device arrives (design.md 9.5). (1.3) |
 | `tilt` | `pitch: number`, `roll: number` (radians, from Core Motion attitude, relative to when tilt started) | Sent at most 30 times a second, only while the twin has asked for it with `want`. (1.3) |
 | `shake` | none | The phone was shaken (design.md 9.6, Shake for party). (1.3) |
+| `people` | `people: [{ id, present: boolean, ghost: boolean, override: string \| null, since: string \| null }]` | Who is at the warehouse (from each `person_entity` in `contracts/people.json`), Ghost mode, the activity a person set by long-press (`override`, an activity id, or null for automatic) and when they arrived (ISO time). Sent after `init` and on every change. The twin owns the avatars and picks activities (design.md 11). (1.4) |
 
 `HAState` is Home Assistant's state object as-is: `{ entity_id, state, attributes, last_changed }`.
 
@@ -43,6 +44,9 @@ The twin calls `window.webkit.messageHandlers.homedt.postMessage(<object>)`.
 | `haptic` | `style: "light" \| "medium" \| "heavy" \| "soft" \| "rigid" \| "success" \| "warning"`, `count?: number`, `interval?: number` (ms) | Play a haptic on the phone, `count` times `interval` apart (zoom limits, easter eggs). (1.3) |
 | `want` | `tilt: boolean` | Start or stop `tilt` messages (toy diorama, parallax). (1.3) |
 | `egg` | `name: "car_rev" \| "comfy_couch" \| "party" \| "diorama"`, `active: boolean` | An easter egg started or ended. The app may announce it to VoiceOver and hides the sheet's grabber hint during `diorama`. Easter eggs never change real devices. (1.3) |
+| `personActivity` | `id`, `activity`, `spot`, `with?: string` | An avatar started an activity (ids from `people.json`); `with` names the other person when they do it together. The app shows it on the person's card and in the Here now strip. (1.4) |
+| `personTap` | `id` | The user tapped an avatar; the app opens that person's card. (1.4) |
+| `personLongPress` | `id` | The user long-pressed an avatar; the app shows the activity picker, but only for the signed-in person's own avatar. (1.4) |
 | `cameraMoved` | `moved: boolean` | The camera left (or returned to) the current tab's default framing. The app shows the Recenter button only while `moved` is true. (1.3) |
 | `shown` | `ms: number` | The first full frame with the warehouse and cars is on screen; `ms` since page load. The app fades from its native loading state to the web view on this, not on `ready`. (1.2) |
 

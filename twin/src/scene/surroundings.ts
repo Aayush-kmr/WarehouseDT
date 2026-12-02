@@ -16,6 +16,8 @@ export interface Surroundings {
   root: THREE.Group;
   /** Glowing street lamp head (for bloom). */
   glow: THREE.Mesh;
+  /** Trees, bushes, hedge and props: what adaptive quality hides before it lowers the resolution. */
+  detail: THREE.Object3D[];
   /** Counts for the report and tests. */
   stats: { trees: number; bushes: number; hedges: number; drawCalls: number };
 }
@@ -190,7 +192,7 @@ export function buildSurroundings(layout: Layout): Surroundings {
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
     inst.computeBoundingSphere();
   }
-  return { root, glow, stats: { trees: trees.length, bushes: bushes.length, hedges: spots.length, drawCalls: 7 } };
+  return { root, glow, detail: [canopies, trunks, hedge, props], stats: { trees: trees.length, bushes: bushes.length, hedges: spots.length, drawCalls: 7 } };
 }
 
 const fract = (x: number) => x - Math.floor(x);
@@ -245,6 +247,7 @@ function groundMaterial(W: number, L: number): THREE.MeshStandardMaterial {
           vec2 hi = uLotBox.zw;
           vec2 q = max(max(lo - vLotXZ, vLotXZ - hi), 0.0);
           float d = length(q);
+          if (d >= uLotFade.y) discard; // fully faded: skip the lighting (it would add nothing)
           diffuseColor.a *= 1.0 - smoothstep(uLotFade.x, uLotFade.y, d);
           diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(0.0, 1.6, d));
         }`,

@@ -98,6 +98,9 @@ export function setupWarehouse(gltf: GLTF, layout: Layout): Warehouse {
     for (const m of meshes) {
       const mat = (m.material as THREE.MeshStandardMaterial).clone();
       mat.userData.fades = true; // both variants compile at load (Renderer.compile)
+      // Faded, a double-sided transparent mesh is drawn once, not as a back then a front pass (three's default):
+      // one draw call, and no shader parameters rebuilt twice a frame.
+      mat.forceSinglePass = true;
       m.material = mat;
       materials.push(mat);
     }

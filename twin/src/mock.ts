@@ -159,7 +159,7 @@ export function startMock(store: StateStore, devices: Device[], hooks: MockHooks
   });
   button(cams, 'Clear', () => hooks.select(null));
 
-  // --- Round 3: sheet drag, previews, tilt, shake and the eggs ---------------------------------------
+  // --- Sheet drag, previews, tilt, shake and the eggs ---------------------------------------------------
   const slider = (parent: HTMLElement, label: string, min: number, max: number, value: number, step: number, input: (v: number) => void, change?: (v: number) => void) => {
     const wrap = document.createElement('label');
     wrap.className = 'slider';

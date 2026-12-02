@@ -1,26 +1,26 @@
 {
-  "date": "2026-11-29T23:03:05.046Z",
+  "date": "2026-11-30T00:42:17.382Z",
   "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)",
   "tier": "full",
   "dpr": 3,
   "resolution": "1206x2622",
   "overviewIdle": {
-    "drawCalls": 182,
-    "triangles": 949059,
-    "textures": 59,
-    "geometries": 171,
-    "programs": 68
+    "drawCalls": 169,
+    "triangles": 932213,
+    "textures": 61,
+    "geometries": 169,
+    "programs": 64
   },
-  "maxDrawCalls": 188,
-  "maxTriangles": 949563,
-  "distBytes": 14783837,
-  "distGzipBytes": 10803361,
+  "maxDrawCalls": 177,
+  "maxTriangles": 932777,
+  "distBytes": 14787913,
+  "distGzipBytes": 10804948,
   "shownMs": {
-    "median": 880,
+    "median": 681,
     "samples": [
-      774,
-      880,
-      927
+      679,
+      681,
+      895
     ]
   },
   "framing": {
@@ -39,210 +39,210 @@
   },
   "party": {
     "overview": {
-      "drawCalls": 184,
-      "triangles": 949403,
+      "drawCalls": 171,
+      "triangles": 932557,
       "running": true
     },
     "man_cave": {
-      "drawCalls": 142,
-      "triangles": 578885,
+      "drawCalls": 134,
+      "triangles": 571943,
       "running": true
     },
-    "maxDrawCalls": 184,
-    "maxTriangles": 949403
+    "maxDrawCalls": 171,
+    "maxTriangles": 932557
   },
   "shots": [
     {
       "name": "tab-devices",
-      "renderMs": 336,
-      "drawCalls": 182,
-      "triangles": 949059
+      "renderMs": 258,
+      "drawCalls": 169,
+      "triangles": 932213
     },
     {
       "name": "tab-glow",
-      "renderMs": 261,
-      "drawCalls": 185,
-      "triangles": 949299
+      "renderMs": 232,
+      "drawCalls": 172,
+      "triangles": 932453
     },
     {
       "name": "tab-moods",
-      "renderMs": 1152,
-      "drawCalls": 182,
-      "triangles": 949059
+      "renderMs": 727,
+      "drawCalls": 169,
+      "triangles": 932213
     },
     {
       "name": "tab-climate",
-      "renderMs": 390,
-      "drawCalls": 188,
-      "triangles": 949071
+      "renderMs": 296,
+      "drawCalls": 175,
+      "triangles": 932225
     },
     {
       "name": "inset-half",
-      "renderMs": 256,
-      "drawCalls": 184,
-      "triangles": 949563
+      "renderMs": 211,
+      "drawCalls": 171,
+      "triangles": 932717
     },
     {
       "name": "inset-full",
-      "renderMs": 93,
-      "drawCalls": 184,
-      "triangles": 949563
+      "renderMs": 89,
+      "drawCalls": 171,
+      "triangles": 932717
     },
     {
       "name": "preset-overview",
-      "renderMs": 256,
-      "drawCalls": 182,
-      "triangles": 949059
+      "renderMs": 238,
+      "drawCalls": 169,
+      "triangles": 932213
     },
     {
       "name": "preset-man_cave",
-      "renderMs": 382,
-      "drawCalls": 140,
-      "triangles": 578541
+      "renderMs": 366,
+      "drawCalls": 132,
+      "triangles": 571599
     },
     {
       "name": "preset-garage",
-      "renderMs": 351,
-      "drawCalls": 134,
-      "triangles": 850067
+      "renderMs": 355,
+      "drawCalls": 126,
+      "triangles": 836537
     },
     {
       "name": "preset-parking",
-      "renderMs": 339,
-      "drawCalls": 181,
-      "triangles": 946895
+      "renderMs": 322,
+      "drawCalls": 171,
+      "triangles": 932717
     },
     {
       "name": "preset-top",
-      "renderMs": 331,
-      "drawCalls": 178,
-      "triangles": 946139
+      "renderMs": 325,
+      "drawCalls": 171,
+      "triangles": 932717
     },
     {
       "name": "select-strip",
-      "renderMs": 510,
-      "drawCalls": 106,
-      "triangles": 408265
+      "renderMs": 456,
+      "drawCalls": 102,
+      "triangles": 401927
     },
     {
       "name": "select-light",
-      "renderMs": 536,
-      "drawCalls": 104,
-      "triangles": 402572
+      "renderMs": 485,
+      "drawCalls": 100,
+      "triangles": 397190
     },
     {
       "name": "select-garage",
-      "renderMs": 531,
-      "drawCalls": 157,
-      "triangles": 942125
+      "renderMs": 515,
+      "drawCalls": 149,
+      "triangles": 928595
     },
     {
       "name": "select-tv",
-      "renderMs": 637,
-      "drawCalls": 108,
-      "triangles": 408881
+      "renderMs": 547,
+      "drawCalls": 104,
+      "triangles": 402543
     },
     {
       "name": "select-thermostat",
-      "renderMs": 345,
-      "drawCalls": 67,
-      "triangles": 336642
+      "renderMs": 326,
+      "drawCalls": 66,
+      "triangles": 333884
     },
     {
       "name": "select-camera",
-      "renderMs": 429,
-      "drawCalls": 143,
-      "triangles": 748558
+      "renderMs": 384,
+      "drawCalls": 136,
+      "triangles": 739452
     },
     {
       "name": "cars-lights-off",
-      "renderMs": 334,
-      "drawCalls": 181,
-      "triangles": 946895
+      "renderMs": 307,
+      "drawCalls": 171,
+      "triangles": 932717
     },
     {
       "name": "cars-welcome-blink",
-      "renderMs": 371,
-      "drawCalls": 187,
-      "triangles": 946955
+      "renderMs": 347,
+      "drawCalls": 177,
+      "triangles": 932777
     },
     {
       "name": "co-warn",
-      "renderMs": 857,
-      "drawCalls": 188,
-      "triangles": 949115
+      "renderMs": 655,
+      "drawCalls": 175,
+      "triangles": 932269
     },
     {
       "name": "co-danger",
-      "renderMs": 781,
-      "drawCalls": 188,
-      "triangles": 949115
+      "renderMs": 646,
+      "drawCalls": 175,
+      "triangles": 932269
     },
     {
       "name": "offline",
-      "renderMs": 383,
-      "drawCalls": 182,
-      "triangles": 949059
+      "renderMs": 341,
+      "drawCalls": 169,
+      "triangles": 932213
     },
     {
       "name": "mood-party-mid",
-      "renderMs": 354,
-      "drawCalls": 183,
-      "triangles": 949061
+      "renderMs": 310,
+      "drawCalls": 170,
+      "triangles": 932215
     },
     {
       "name": "mood-movie-mid",
-      "renderMs": 367,
-      "drawCalls": 183,
-      "triangles": 949061
+      "renderMs": 314,
+      "drawCalls": 170,
+      "triangles": 932215
     },
     {
       "name": "reduce-motion-climate",
-      "renderMs": 326,
-      "drawCalls": 188,
-      "triangles": 949071
+      "renderMs": 295,
+      "drawCalls": 175,
+      "triangles": 932225
     },
     {
       "name": "tab-camera-devices",
-      "renderMs": 249,
-      "drawCalls": 182,
-      "triangles": 949059
+      "renderMs": 234,
+      "drawCalls": 169,
+      "triangles": 932213
     },
     {
       "name": "tab-camera-glow",
-      "renderMs": 357,
-      "drawCalls": 143,
-      "triangles": 597117
+      "renderMs": 335,
+      "drawCalls": 135,
+      "triangles": 590175
     },
     {
       "name": "tab-camera-moods",
-      "renderMs": 1246,
-      "drawCalls": 184,
-      "triangles": 949563
+      "renderMs": 683,
+      "drawCalls": 171,
+      "triangles": 932717
     },
     {
       "name": "tab-camera-climate",
-      "renderMs": 470,
-      "drawCalls": 145,
-      "triangles": 914553
+      "renderMs": 428,
+      "drawCalls": 132,
+      "triangles": 897707
     },
     {
       "name": "egg-party-peak",
-      "renderMs": 1333,
-      "drawCalls": 142,
-      "triangles": 578885
+      "renderMs": 848,
+      "drawCalls": 134,
+      "triangles": 571943
     },
     {
       "name": "egg-diorama-float",
-      "renderMs": 836,
-      "drawCalls": 185,
-      "triangles": 949064
+      "renderMs": 602,
+      "drawCalls": 172,
+      "triangles": 932218
     },
     {
       "name": "preview-garage-15",
-      "renderMs": 568,
-      "drawCalls": 137,
-      "triangles": 850077
+      "renderMs": 484,
+      "drawCalls": 129,
+      "triangles": 836547
     }
   ],
   "errors": []

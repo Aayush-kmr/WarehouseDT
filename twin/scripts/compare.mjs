@@ -1,17 +1,21 @@
-// npm run compare [-- <ref> <name> ...]: side-by-side before/after shots for the perf report. Left: shots/<name>.png as
-// committed at <ref> (default HEAD, the full tier the phone used to run), right: shots/phone/<name>.png (npm run shots
-// with TIER=phone). Both are halved to 603 x 1311 and written to shots/compare/<name>.png with the mean
-// per-channel difference (0..255) of the two halves.
+// npm run compare [-- <ref> [tier]]: the look before and after a change, same tier. Before: shots/<tier>/*.png as committed
+// at <ref> (default HEAD), or in <ref>/shots when it is a folder (another checkout: phone shots aren't committed); after: the working tree (npm run shots, TIER=phone for the phone tier). Prints the mean and the
+// 99.9th percentile per-channel difference (0..255) for every shot, writes shots/compare/<tier>/diff.json, and a side by
+// side (before | after | difference x8, each halved) for every shot that changed visibly.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { ROOT, SHOTS_DIR } from './lib.mjs';
 
-const [ref = 'HEAD', ...names] = process.argv.slice(2);
-const list = names.length ? names : ['tab-devices', 'preset-parking', 'preset-man_cave', 'tab-glow', 'tab-moods', 'tab-climate', 'egg-party-peak', 'select-light'];
-const out = join(SHOTS_DIR, 'compare');
+const [ref = 'HEAD', tier = 'phone'] = process.argv.slice(2);
+const dir = tier === 'phone' ? join(SHOTS_DIR, 'phone') : SHOTS_DIR;
+const gitDir = tier === 'phone' ? 'twin/shots/phone' : 'twin/shots';
+const out = join(SHOTS_DIR, 'compare', tier);
+rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
+/** Visible: mean over 0.25 levels, or 0.1% of the pixels off by more than 24 levels. */
+const VISIBLE = { mean: 0.25, p999: 24 };
 
 /** Box-filter a PNG to half size. */
 function half(png) {
@@ -29,28 +33,54 @@ function half(png) {
 }
 
 const results = {};
-for (const name of list) {
-  const after = join(SHOTS_DIR, 'phone', `${name}.png`);
-  if (!existsSync(after)) {
-    console.log(`${name}: no shots/phone/${name}.png (TIER=phone npm run shots)`);
+for (const file of readdirSync(dir).filter((f) => f.endsWith('.png')).sort()) {
+  const name = file.slice(0, -4);
+  let before;
+  try {
+    const local = join(ref, 'shots', tier === 'phone' ? 'phone' : '', file);
+    before = PNG.sync.read(existsSync(local) ? readFileSync(local) : execFileSync('git', ['show', `${ref}:${gitDir}/${file}`], { cwd: ROOT, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch {
+    console.log(`${name}: new`);
     continue;
   }
-  const before = execFileSync('git', ['show', `${ref}:twin/shots/${name}.png`], { cwd: ROOT, maxBuffer: 64 << 20 });
-  const a = half(PNG.sync.read(before));
-  const b = half(PNG.sync.read(readFileSync(after)));
+  const after = PNG.sync.read(readFileSync(join(dir, file)));
+  const hist = new Uint32Array(256);
+  let sum = 0;
+  for (let i = 0; i < before.data.length; i += 4)
+    for (let c = 0; c < 3; c++) {
+      const d = Math.abs(before.data[i + c] - after.data[i + c]);
+      hist[d]++;
+      sum += d;
+    }
+  const n = (before.data.length / 4) * 3;
+  let acc = 0;
+  let p999 = 0;
+  for (let d = 255; d >= 0; d--) {
+    acc += hist[d];
+    if (acc > n * 0.001) {
+      p999 = d;
+      break;
+    }
+  }
+  const mean = Math.round((sum / n) * 100) / 100;
+  const visible = mean > VISIBLE.mean || p999 > VISIBLE.p999;
+  results[name] = { mean, p999, visible };
+  console.log(`${name.padEnd(24)} mean ${String(mean).padStart(5)}  p99.9 ${String(p999).padStart(3)}${visible ? '  visible' : ''}`);
+  if (!visible) continue;
+  const a = half(before);
+  const b = half(after);
   const gap = 12;
-  const o = new PNG({ width: a.width * 2 + gap, height: a.height });
+  const o = new PNG({ width: a.width * 3 + gap * 2, height: a.height });
   o.data.fill(255);
-  let diff = 0;
   for (let y = 0; y < a.height; y++)
     for (let x = 0; x < a.width; x++) {
       const i = (y * a.width + x) * 4;
-      for (const [img, ox] of [[a, 0], [b, a.width + gap]]) img.data.copy(o.data, (y * o.width + x + ox) * 4, i, i + 4);
-      for (let c = 0; c < 3; c++) diff += Math.abs(a.data[i + c] - b.data[i + c]);
+      a.data.copy(o.data, (y * o.width + x) * 4, i, i + 4);
+      b.data.copy(o.data, (y * o.width + x + a.width + gap) * 4, i, i + 4);
+      const j = (y * o.width + x + (a.width + gap) * 2) * 4;
+      for (let c = 0; c < 3; c++) o.data[j + c] = Math.min(255, Math.abs(a.data[i + c] - b.data[i + c]) * 8);
+      o.data[j + 3] = 255;
     }
-  const mean = diff / (a.width * a.height * 3);
-  results[name] = Math.round(mean * 100) / 100;
-  writeFileSync(join(out, `${name}.png`), PNG.sync.write(o));
-  console.log(`${name}: mean difference ${results[name]}`);
+  writeFileSync(join(out, file), PNG.sync.write(o));
 }
-writeFileSync(join(out, 'diff.json'), JSON.stringify({ ref, left: 'full tier (before)', right: 'phone tier (after)', meanAbsDiff: results }, null, 2) + '\n');
+writeFileSync(join(out, 'diff.json'), JSON.stringify({ ref, tier, visible: VISIBLE, shots: results }, null, 2) + '\n');

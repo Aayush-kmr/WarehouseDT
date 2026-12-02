@@ -106,7 +106,7 @@ cd ~/Documents/GitHub/WarehouseDT-twin && git switch -c twin/polish main
 | ios-polish | `WarehouseDT-ios` | `Read docs/prompts/round5/README.md and docs/prompts/round5/ios-polish.md, then do the brief.` |
 | twin-polish | `WarehouseDT-twin` | `Read docs/prompts/round5/README.md and docs/prompts/round5/twin-polish.md, then do the brief.` |
 
-## Round 6
+## Round 7 (go live)
 
 ```bash
 cd ~/Documents/GitHub/WarehouseDT-hub && git switch -c hub/live main
@@ -115,5 +115,21 @@ cd ~/Documents/GitHub/WarehouseDT-ios && git switch -c ios/live main
 
 | Session | Where | Kickoff |
 | --- | --- | --- |
-| hub-live | `WarehouseDT-hub` | `Read docs/prompts/round6/README.md and docs/prompts/round6/hub-live.md, then do the brief.` |
-| ios-live | `WarehouseDT-ios` | `Read docs/prompts/round6/README.md and docs/prompts/round6/ios-live.md, then do the brief.` |
+| hub-live | `WarehouseDT-hub` | `Read docs/prompts/round7/README.md and docs/prompts/round7/hub-live.md, then do the brief.` |
+| ios-live | `WarehouseDT-ios` | `Read docs/prompts/round7/README.md and docs/prompts/round7/ios-live.md, then do the brief.` |
+
+## Round 6 (people)
+
+Polish is merged as it stands first (see STATUS). Then:
+
+```bash
+cd ~/Documents/GitHub/WarehouseDT-hub  && git switch -c hub/people main
+cd ~/Documents/GitHub/WarehouseDT-ios  && git switch -c ios/people && git merge main
+cd ~/Documents/GitHub/WarehouseDT-twin && git switch -c twin/people main
+```
+
+| Session | Where | Kickoff |
+| --- | --- | --- |
+| hub-people | `WarehouseDT-hub` | `Read docs/prompts/round6/README.md and docs/prompts/round6/hub-people.md, then do the brief.` |
+| ios-people | `WarehouseDT-ios` | `Read docs/prompts/round6/README.md and docs/prompts/round6/ios-people.md, then do the brief.` |
+| twin-people | `WarehouseDT-twin` | `Read docs/prompts/round6/README.md and docs/prompts/round6/twin-people.md, then do the brief.` |

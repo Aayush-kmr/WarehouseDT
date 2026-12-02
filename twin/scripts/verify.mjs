@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { ROOT, SHOTS_DIR } from './lib.mjs';
 import { SHOTS } from './shots.mjs';
 
-const BUDGET = { drawCalls: 200, triangles: 1_200_000, distBytes: 40 * 1024 * 1024, shotMs: 10_000, fill: 0.8 };
-/** Phone tier (perf pass): every shot, full frame including post. */
-const PHONE_BUDGET = { drawCalls: 140, triangles: 400_000, programs: 70 };
+const BUDGET = { drawCalls: 185, triangles: 1_200_000, distBytes: 40 * 1024 * 1024, shotMs: 10_000, fill: 0.8 };
+/** Phone tier: every shot, full frame including post (Round 5: 121 draw calls at most, 57 programs). */
+const PHONE_BUDGET = { drawCalls: 125, triangles: 400_000, programs: 60 };
 const run = (cmd) => {
   console.log(`\n$ ${cmd}`);
   execSync(cmd, { cwd: ROOT, stdio: 'inherit' });

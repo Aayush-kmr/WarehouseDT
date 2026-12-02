@@ -1,0 +1,170 @@
+{
+  "ref": "HEAD",
+  "tier": "full",
+  "visible": {
+    "mean": 0.25,
+    "p999": 24
+  },
+  "shots": {
+    "cars-lights-off": {
+      "mean": 0.01,
+      "p999": 1,
+      "visible": false
+    },
+    "cars-welcome-blink": {
+      "mean": 0.01,
+      "p999": 1,
+      "visible": false
+    },
+    "co-danger": {
+      "mean": 0.03,
+      "p999": 4,
+      "visible": false
+    },
+    "co-warn": {
+      "mean": 0.04,
+      "p999": 5,
+      "visible": false
+    },
+    "egg-diorama-float": {
+      "mean": 0.05,
+      "p999": 5,
+      "visible": false
+    },
+    "egg-party-peak": {
+      "mean": 0.11,
+      "p999": 4,
+      "visible": false
+    },
+    "inset-full": {
+      "mean": 0,
+      "p999": 0,
+      "visible": false
+    },
+    "inset-half": {
+      "mean": 0.03,
+      "p999": 4,
+      "visible": false
+    },
+    "mood-movie-mid": {
+      "mean": 0.03,
+      "p999": 4,
+      "visible": false
+    },
+    "mood-party-mid": {
+      "mean": 0.03,
+      "p999": 4,
+      "visible": false
+    },
+    "offline": {
+      "mean": 0.05,
+      "p999": 6,
+      "visible": false
+    },
+    "preset-garage": {
+      "mean": 0,
+      "p999": 0,
+      "visible": false
+    },
+    "preset-man_cave": {
+      "mean": 0.1,
+      "p999": 4,
+      "visible": false
+    },
+    "preset-overview": {
+      "mean": 0.05,
+      "p999": 5,
+      "visible": false
+    },
+    "preset-parking": {
+      "mean": 0.01,
+      "p999": 1,
+      "visible": false
+    },
+    "preset-top": {
+      "mean": 0,
+      "p999": 0,
+      "visible": false
+    },
+    "preview-garage-15": {
+      "mean": 0,
+      "p999": 0,
+      "visible": false
+    },
+    "reduce-motion-climate": {
+      "mean": 0.04,
+      "p999": 5,
+      "visible": false
+    },
+    "select-camera": {
+      "mean": 0,
+      "p999": 0,
+      "visible": false
+    },
+    "select-garage": {
+      "mean": 0,
+      "p999": 0,
+      "visible": false
+    },
+    "select-light": {
+      "mean": 0,
+      "p999": 1,
+      "visible": false
+    },
+    "select-strip": {
+      "mean": 0.02,
+      "p999": 5,
+      "visible": false
+    },
+    "select-thermostat": {
+      "mean": 0,
+      "p999": 0,
+      "visible": false
+    },
+    "select-tv": {
+      "mean": 0.03,
+      "p999": 6,
+      "visible": false
+    },
+    "tab-camera-climate": {
+      "mean": 0.02,
+      "p999": 1,
+      "visible": false
+    },
+    "tab-camera-devices": {
+      "mean": 0.05,
+      "p999": 5,
+      "visible": false
+    },
+    "tab-camera-glow": {
+      "mean": 0.05,
+      "p999": 3,
+      "visible": false
+    },
+    "tab-camera-moods": {
+      "mean": 0.03,
+      "p999": 4,
+      "visible": false
+    },
+    "tab-climate": {
+      "mean": 0.04,
+      "p999": 5,
+      "visible": false
+    },
+    "tab-devices": {
+      "mean": 0.05,
+      "p999": 5,
+      "visible": false
+    },
+    "tab-glow": {
+      "mean": 0.03,
+      "p999": 4,
+      "visible": false
+    },
+    "tab-moods": {
+      "mean": 0.04,
+      "p999": 6,
+      "visible": false
+    }
+  }
+}

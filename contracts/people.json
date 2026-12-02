@@ -1,0 +1,274 @@
+{
+  "$schema": "schema/people.schema.json",
+  "version": 1,
+  "note": "The two people who use the app, their avatars and where they hang out. Presence comes from each person's Home Assistant person entity (state equals the warehouse zone name when there). Positions are layout meters [x, z].",
+  "people": [
+    {
+      "id": "aayush",
+      "name": "Aayush",
+      "person_entity": "person.aayush",
+      "activity_entity": "input_select.homedt_activity_aayush",
+      "ghost_entity": "input_boolean.homedt_ghost_aayush",
+      "home_spot": "couch_corner",
+      "marker_color": "#A259FF",
+      "look": "Wavy dark hair swept up, round dark tortoise glasses, short beard, grey quarter-zip over a white tee, dark trousers, silver watch, a laptop covered in stickers"
+    },
+    {
+      "id": "sid",
+      "name": "Sid",
+      "person_entity": "person.sid",
+      "activity_entity": "input_select.homedt_activity_sid",
+      "ghost_entity": "input_boolean.homedt_ghost_sid",
+      "home_spot": "workbench_desk",
+      "marker_color": "#5AC8FA",
+      "look": "Curly dark hair, slim, black zip jacket over a dark maroon shirt, dark jeans, thin silver chain; work variant with a shop rag and a wrench"
+    }
+  ],
+  "spots": [
+    {
+      "id": "couch_corner",
+      "position": [
+        10.9,
+        3.7
+      ],
+      "facing": [
+        -1,
+        0
+      ]
+    },
+    {
+      "id": "couch_left",
+      "position": [
+        9.6,
+        3.7
+      ],
+      "facing": [
+        0,
+        -1
+      ]
+    },
+    {
+      "id": "couch_right",
+      "position": [
+        11.3,
+        2.0
+      ],
+      "facing": [
+        -1,
+        0
+      ]
+    },
+    {
+      "id": "workbench_desk",
+      "position": [
+        11.0,
+        15.5
+      ],
+      "facing": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "workbench_parts",
+      "position": [
+        11.0,
+        13.8
+      ],
+      "facing": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "garage_door",
+      "position": [
+        3.6,
+        0.6
+      ],
+      "facing": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "car_1_side",
+      "position": [
+        5.0,
+        4.2
+      ],
+      "facing": [
+        -1,
+        0
+      ]
+    },
+    {
+      "id": "car_2_side",
+      "position": [
+        5.0,
+        10.2
+      ],
+      "facing": [
+        -1,
+        0
+      ]
+    },
+    {
+      "id": "car_3_side",
+      "position": [
+        8.2,
+        8.0
+      ],
+      "facing": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "car_4_side",
+      "position": [
+        8.2,
+        13.6
+      ],
+      "facing": [
+        1,
+        0
+      ]
+    },
+    {
+      "id": "wander",
+      "position": [
+        6.0,
+        8.0
+      ],
+      "facing": [
+        0,
+        1
+      ]
+    }
+  ],
+  "activities": [
+    {
+      "id": "chilling",
+      "label": "Chilling",
+      "who": [
+        "aayush",
+        "sid"
+      ],
+      "spots": [
+        "couch_corner",
+        "couch_left",
+        "couch_right"
+      ]
+    },
+    {
+      "id": "coding",
+      "label": "Coding",
+      "who": [
+        "aayush"
+      ],
+      "spots": [
+        "couch_corner",
+        "workbench_desk"
+      ]
+    },
+    {
+      "id": "working",
+      "label": "Working",
+      "who": [
+        "aayush",
+        "sid"
+      ],
+      "spots": [
+        "workbench_desk"
+      ]
+    },
+    {
+      "id": "gaming",
+      "label": "Gaming",
+      "who": [
+        "aayush",
+        "sid"
+      ],
+      "spots": [
+        "couch_left",
+        "couch_corner",
+        "couch_right"
+      ],
+      "needs": "ps5 on"
+    },
+    {
+      "id": "watching_tv",
+      "label": "Watching TV",
+      "who": [
+        "aayush",
+        "sid"
+      ],
+      "spots": [
+        "couch_left",
+        "couch_corner",
+        "couch_right"
+      ],
+      "needs": "tv on"
+    },
+    {
+      "id": "fixing_car",
+      "label": "Fixing car",
+      "who": [
+        "sid"
+      ],
+      "spots": [
+        "car_1_side",
+        "car_2_side",
+        "car_3_side",
+        "car_4_side"
+      ]
+    },
+    {
+      "id": "parts_bench",
+      "label": "At the bench",
+      "who": [
+        "sid"
+      ],
+      "spots": [
+        "workbench_parts"
+      ]
+    },
+    {
+      "id": "being_handy",
+      "label": "Being handy",
+      "who": [
+        "sid"
+      ],
+      "spots": [
+        "wander"
+      ]
+    },
+    {
+      "id": "dancing",
+      "label": "Dancing",
+      "who": [
+        "aayush",
+        "sid"
+      ],
+      "spots": [
+        "couch_left",
+        "wander"
+      ],
+      "needs": "party mood"
+    },
+    {
+      "id": "sleeping",
+      "label": "Napping",
+      "who": [
+        "aayush",
+        "sid"
+      ],
+      "spots": [
+        "couch_left",
+        "couch_right"
+      ],
+      "needs": "late night"
+    }
+  ]
+}

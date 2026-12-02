@@ -1,4 +1,4 @@
-# hub-live (Round 6)
+# hub-live (Round 7)
 
 Branch `hub/live`, folder `WarehouseDT-hub`. Write only in `hub/` and `docs/reports/hub-live.md`.
 
@@ -6,7 +6,7 @@ Take Home Assistant from the dev hub to the real hub, with Aayush doing the hand
 
 ## Read first
 
-`CLAUDE.md`, `docs/prompts/round6/README.md`, `hub/README.md`, `docs/reports/hub-safety.md`, `docs/design.md` section 10, `contracts/devices.json`.
+`CLAUDE.md`, `docs/prompts/round7/README.md`, `hub/README.md`, `docs/reports/hub-safety.md`, `docs/design.md` section 10, `contracts/devices.json`.
 
 ## Before Aayush starts (on the Mac)
 
