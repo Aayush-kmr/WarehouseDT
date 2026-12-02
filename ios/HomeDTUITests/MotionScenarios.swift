@@ -25,6 +25,20 @@ final class MotionScenarios: XCTestCase {
         App.settle(1)
     }
 
+    /// Design 11: Sid arrives (the Here now faces appear at peek), a tap on his face opens his card.
+    func test_people_arrive_tap_card() {
+        let app = App.launch(["-scenario", "sid_arrives"], appDefault: true)
+        start(app, settle: 0.5)
+        let face = App.element(app, "herenow.face.sid")
+        XCTAssertTrue(face.waitForExistence(timeout: 15), "Sid never arrived")
+        App.settle(1.5)
+        face.tap()
+        XCTAssertTrue(App.element(app, "person.sid").waitForExistence(timeout: 5))
+        App.settle(2.5)
+        app.buttons["card.close"].tap()
+        App.settle(1.2)
+    }
+
     /// Motions 4 and 5.
     func test_tab_switch() {
         let app = App.launch()

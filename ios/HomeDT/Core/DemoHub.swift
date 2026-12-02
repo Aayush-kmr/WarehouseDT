@@ -235,6 +235,13 @@ final class DemoHub: HomeHub {
         case ("script", "turn_on"):
             runScript(id, variables: data["variables"]?.objectValue ?? [:])
 
+        case ("input_select", "select_option"):
+            guard let option = data["option"]?.stringValue,
+                  (s.attributes["options"]?.arrayValue ?? []).contains(.string(option)) else {
+                throw HAClientError.failed("Not an option of \(id).")
+            }
+            update(id, state: option)
+
         default:
             throw HAClientError.failed("The demo doesn't support \(s.domain).\(service).")
         }
@@ -449,6 +456,9 @@ final class DemoHub: HomeHub {
                 out.append(st(e, d.name, "off", ["device_class": "motion"], minutesAgo: 12))
             case "contact_sensor":
                 out.append(st(e, d.name, "off", ["device_class": "door"]))
+            case "game_console":
+                // Shaped like the PlayStation Network integration's media player.
+                out.append(st(e, d.name, "off", ["media_content_type": "game", "source_list": ["PlayStation 5"]], minutesAgo: 40))
             default:
                 out.append(st(e, d.name, "on"))
             }
@@ -462,7 +472,32 @@ final class DemoHub: HomeHub {
             out.append(st(id, name, "off", ["last_triggered": .null, "mode": "single"]))
         }
         out.append(st(GarageScripts.autoCloseTimer, "Garage auto-close", "idle", ["duration": "0:05:00"]))
+        out += peopleStates(st)
         return out
+    }
+
+    /// The demo's people (contracts/people.json): Aayush (the demo user) here since 2:14 PM, Sid since 1:05 PM,
+    /// both automatic, no Ghost mode.
+    private static func peopleStates(_ st: (String, String, String, [String: JSONValue], Double) -> HAEntityState) -> [HAEntityState] {
+        let contract = PeopleFile.bundled
+        var out: [HAEntityState] = []
+        let options: [JSONValue] = [.string(Presence.automatic)] + contract.activities.map { .string($0.id) }
+        for p in contract.people {
+            let user = p.id == "aayush" ? demoUserId : "demo-\(p.id)"
+            let minutes: Double = p.id == "aayush" ? 17 : 86
+            out.append(st(p.personEntity, p.name, "Warehouse", ["user_id": .string(user), "id": .string(p.id)], minutes))
+            out.append(st(p.activityEntity, "\(p.name) activity", Presence.automatic, ["options": .array(options)], 60))
+            out.append(st(p.ghostEntity, "\(p.name) ghost mode", "off", [:], 60))
+        }
+        return out
+    }
+
+    private func person(_ id: String) -> PeopleFile.Person? { PeopleFile.bundled.person(id) }
+
+    /// Puts a person at the warehouse or away, as their phone's tracker would.
+    func setPresent(_ id: String, _ here: Bool) {
+        guard let p = person(id) else { return }
+        update(p.personEntity, state: here ? "Warehouse" : "not_home")
     }
 
     // MARK: - Scenarios
@@ -516,6 +551,20 @@ final class DemoHub: HomeHub {
             refuseOpens = true
         case .garageNear, .garageAway, .garageRemote, .garageNoPermission, .garageChecking:
             break // the simulated phone's spot (DemoLocationSource)
+        case .peopleAway:
+            setPresent("aayush", false)
+            setPresent("sid", false)
+        case .sidAway:
+            setPresent("sid", false)
+        case .sidArrives:
+            setPresent("sid", false)
+            run(after: 9) { $0.setPresent("sid", true) }
+        case .ghost:
+            if let p = person("aayush") { update(p.ghostEntity, state: "on") }
+        case .ps5Playing:
+            if let ps5 = byKind("game_console").first {
+                update(ps5, state: "playing", attributes: ["media_title": "Gran Turismo 7", "media_content_type": "game"])
+            }
         }
     }
 

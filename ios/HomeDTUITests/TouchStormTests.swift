@@ -30,8 +30,8 @@ final class TouchStormTests: XCTestCase {
             }
             for _ in 0..<gestures { gesture(app) }
             let alive = app.state == .runningForeground
-            let hazards = alive ? hazardCount(app) : (count: -1, all: -1, last: "app not running")
-            print("HOMEDT_STORM_ROUND \(round) alive=\(alive) risky=\(hazards.count) hazards=\(hazards.all) \(hazards.last)")
+            let hazards = alive ? hazardCount(app) : (count: -1, all: -1, twin: -1, last: "app not running")
+            print("HOMEDT_STORM_ROUND \(round) alive=\(alive) risky=\(hazards.count) hazards=\(hazards.all) twin=\(hazards.twin) \(hazards.last)")
             fflush(stdout)
             XCTAssertTrue(alive, "the app died in round \(round)")
             if !alive { return }
@@ -42,11 +42,13 @@ final class TouchStormTests: XCTestCase {
         }
     }
 
-    /// Risky hazards (the recognizer delays touches, so UIKit would abort on it), all hazards, the last one.
-    private func hazardCount(_ app: XCUIApplication) -> (count: Int, all: Int, last: String) {
-        guard let v = screen(app).hazards else { return (0, 0, "no marker") }
-        let parts = v.split(separator: " ", maxSplits: 2)
-        return (Int(parts.first ?? "") ?? 0, parts.count > 1 ? Int(parts[1]) ?? 0 : 0, parts.count > 2 ? String(parts[2]) : "")
+    /// Risky hazards (the recognizer delays touches, so UIKit would abort on it), all hazards, the twin's
+    /// recognizers that left the window at all, the last hazard.
+    private func hazardCount(_ app: XCUIApplication) -> (count: Int, all: Int, twin: Int, last: String) {
+        guard let v = screen(app).hazards else { return (0, 0, 0, "no marker") }
+        let parts = v.split(separator: " ", maxSplits: 3).map(String.init)
+        func int(_ i: Int) -> Int { parts.count > i ? Int(parts[i].replacingOccurrences(of: "twin=", with: "")) ?? 0 : 0 }
+        return (int(0), int(1), int(2), parts.count > 3 ? parts[3] : "")
     }
 
     // MARK: - Gestures

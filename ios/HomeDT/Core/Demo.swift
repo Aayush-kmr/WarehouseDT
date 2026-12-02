@@ -42,6 +42,13 @@ enum DemoScenario: String, CaseIterable, Sendable {
     case garageNoPermission = "garage_no_permission"
     /// No fix arrives.
     case garageChecking = "garage_checking"
+    /// People (design.md 11): both away; Sid away; Sid away then arriving after 9 s (recording); Aayush in Ghost
+    /// mode; the PS5 playing a game.
+    case peopleAway = "people_away"
+    case sidAway = "sid_away"
+    case sidArrives = "sid_arrives"
+    case ghost
+    case ps5Playing = "ps5_playing"
 }
 
 /// A stand-in for Home Assistant's login flow in Debug builds (`-demoAuth`), so the real sign-in screens

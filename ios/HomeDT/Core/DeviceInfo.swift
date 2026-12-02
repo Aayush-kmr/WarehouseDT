@@ -148,6 +148,7 @@ struct DeviceInfo: Identifiable {
         case "garage_door": return state != "closed"
         case "thermostat": return attributes["hvac_action"]?.stringValue == "heating"
         case "motion_sensor": return state == "on"
+        case "game_console": return isConsoleOn
         case "camera": return true
         case "air_quality": return coLevel > .good
         default: return false
@@ -202,6 +203,14 @@ struct DeviceInfo: Identifiable {
         return state == "open" ? 100 : 0
     }
 
+    /// The PS5 (`game_console`, read-only): on unless off, standby or unknown.
+    var isConsoleOn: Bool { isAvailable && !["off", "standby", "unknown"].contains(state) }
+    /// The game playing, from `media_title`.
+    var gameTitle: String? {
+        guard isConsoleOn, let t = attributes["media_title"]?.stringValue, !t.isEmpty else { return nil }
+        return t
+    }
+
     var volume: Int { Int(((attributes["volume_level"]?.doubleValue ?? 0) * 100).rounded()) }
     var muted: Bool { attributes["is_volume_muted"]?.boolValue ?? false }
 
@@ -231,6 +240,7 @@ struct DeviceInfo: Identifiable {
         case "temp_sensor": "humidity.fill"
         case "camera": "video.fill"
         case "motion_sensor": "figure.walk.motion"
+        case "game_console": "gamecontroller.fill"
         default: "circle.fill"
         }
     }
@@ -239,7 +249,7 @@ struct DeviceInfo: Identifiable {
     var colorRGB: RGB {
         switch kind {
         case "light", "light_strip": return lightColor
-        case "tv", "soundbar": return RGB(hex: 0x7C8CFF)
+        case "tv", "soundbar", "game_console": return RGB(hex: 0x7C8CFF)
         case "thermostat": return heating ? RGB(hex: 0xFF8A3D) : RGB(hex: 0x6FA8FF)
         case "air_quality":
             switch coLevel {
@@ -310,6 +320,9 @@ struct DeviceInfo: Identifiable {
             return "Live"
         case "motion_sensor":
             return state == "on" ? "Motion now" : "Clear, \(minutesSinceChange) min ago"
+        case "game_console":
+            guard isConsoleOn else { return "Off" }
+            return gameTitle.map { "Playing \($0)" } ?? "On"
         default:
             return state.capitalized
         }

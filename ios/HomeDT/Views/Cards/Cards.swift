@@ -60,6 +60,7 @@ struct CardHost: View {
         case "garage_door": 440
         case "camera": 420
         case "temp_sensor", "motion_sensor": 300
+        case "game_console": 280
         default: 330
         }
     }
@@ -79,6 +80,7 @@ struct CardHost: View {
                 case "camera": CameraCard(info: info)
                 case "temp_sensor": SensorCard(info: info)
                 case "motion_sensor": MotionCard(info: info)
+                case "game_console": ConsoleCard(info: info)
                 default: EmptyView()
                 }
             }
@@ -542,6 +544,22 @@ struct MotionCard: View {
             Sparkline(title: "Last 24 hours", entityId: info.entityId, color: DS.Colors.motion) { $0 >= 0.5 ? "Motion" : "Clear" }
         }
         .padding(.horizontal, DS.Space.margin)
+    }
+}
+
+/// The PS5 (design.md 11.6): read-only, On or Off and the game playing.
+struct ConsoleCard: View {
+    let info: DeviceInfo
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 16) {
+            bigValue("Status", info.isConsoleOn ? "On" : "Off", style: .valueMedium,
+                     color: info.isConsoleOn ? DS.Colors.textPrimary : DS.Colors.textSecondary)
+            bigValue("Playing", info.gameTitle ?? (info.isConsoleOn ? "Nothing yet" : "Nothing"), style: .valueMedium,
+                     color: info.gameTitle == nil ? DS.Colors.textSecondary : DS.Colors.textPrimary)
+        }
+        .padding(.horizontal, DS.Space.margin)
+        .accessibilityIdentifier("card.console")
     }
 }
 

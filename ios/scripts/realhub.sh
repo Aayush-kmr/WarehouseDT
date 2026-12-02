@@ -4,6 +4,7 @@
 # Face ID, the simulator's location inside or outside zone.warehouse, and the hub's auto-close timer.
 # Then it checks the hub's own record of the refusal. Writes shots/realhub.log.
 #   ./scripts/realhub.sh
+#   ONLY=people ./scripts/realhub.sh   just the people pass (hub-people's people.sh; PEOPLE_SH=<path> before it is merged)
 source "${0:A:h}/sim.sh"
 cd "$IOS_DIR"
 ensure_project
@@ -29,12 +30,19 @@ xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" -der
   build-for-testing > "$log" 2>&1
 TEST_RUNNER_HOMEDT_REAL_HUB=1 xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" \
   -derivedDataPath "$DERIVED" -resultBundlePath "$result" \
-  test-without-building -only-testing:HomeDTUITests/RealHubTests >> "$log" 2>&1 &
+  test-without-building -only-testing:HomeDTUITests/RealHubTests${ONLY:+/testPeopleAgainstDevHub} >> "$log" 2>&1 &
 test_pid=$!
 run_steps "$udid" "$log" $test_pid | tee -a "$summary"
 code=0; wait $test_pid || code=$?
 
+grep -ao "HOMEDT_PEOPLE .*" "$log" | sed 's/HOMEDT_PEOPLE /  people: /' | tee -a "$summary"
+if [[ -n "${ONLY:-}" ]]; then
+  cat "$HUB_CHECKS" >> "$summary"; grep -q "^FAIL" "$HUB_CHECKS" && code=1
+  grep -E "Test Case .*(passed|failed|skipped)|error:" "$log" | grep -v "^ *export" | sed 's/^/  /' | tee -a "$summary"
+  summary_only=1
+fi
 # The hub's own record (its logbook, as homedt-test): remote open, keep open, and the outside refusal with its reason.
+[[ -n "${summary_only:-}" ]] || {
 book=$(ha_get "/api/logbook/${start}Z" | jq -r '.[] | select(.name == "Garage") | .message // empty')
 for want in "opened remotely by homedt-test" "kept open by homedt-test" "open refused for homedt-test (outside_zone)"; do
   if grep -qF "$want" <<<"$book"; then echo "PASS  hub logbook: $want" | tee -a "$summary"
@@ -55,6 +63,7 @@ grep -q "^FAIL" "$HUB_CHECKS" && code=1
   grep -ao "HOMEDT_TIMING .*" "$log" | sed 's/HOMEDT_TIMING /  timing: /'
   grep -E "Test Case .*(passed|failed|skipped)|error:" "$log" | grep -v "^ *export" | sed 's/^/  /'
 } | tee -a "$summary"
+}
 
 xcrun xcresulttool export attachments --path "$result" --output-path "$IOS_DIR/build/realhub-export" >/dev/null 2>&1 || true
 if [[ -f "$IOS_DIR/build/realhub-export/manifest.json" ]]; then

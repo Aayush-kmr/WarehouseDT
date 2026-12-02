@@ -3,6 +3,7 @@
 # each named screenshot to ios/shots/<name>.png. Status bar, appearance and text size are pinned.
 #   ./scripts/shots.sh            every screen
 #   ./scripts/shots.sh testLogin  one ScreenshotTests method
+#   SIM_DEVICE="iPhone 15 Pro" ./scripts/shots.sh testPeople   another size -> ios/shots/sizes/<device>/<name>.png
 source "${0:A:h}/sim.sh"
 cd "$IOS_DIR"
 ensure_project
@@ -21,13 +22,15 @@ set -e
 grep -E "Test Case .*(passed|failed)|error:" "$IOS_DIR/build/shots.log" | sed 's/^/  /' || true
 
 xcrun xcresulttool export attachments --path "$result" --output-path "$export_dir" >/dev/null
-mkdir -p shots
+dest=shots
+[[ -n "${SIM_DEVICE:-}" ]] && dest="shots/sizes/${${SIM_DEVICE// /-}:l}"
+mkdir -p "$dest"
 count=0
 # The manifest maps exported files to the attachment names given in the tests.
 while IFS=$'\t' read -r file name; do
   [[ $name =~ '^[a-z0-9-]+$' ]] || continue # skip Xcode's own failure attachments
-  cp "$export_dir/$file" "shots/$name.png"
-  echo "  shots/$name.png"
+  cp "$export_dir/$file" "$dest/$name.png"
+  echo "  $dest/$name.png"
   count=$((count + 1))
 done < <(jq -r '.[].attachments[] | [.exportedFileName, (.suggestedHumanReadableName | sub("_[0-9]+_[0-9A-F-]+\\.png$"; ""))] | @tsv' "$export_dir/manifest.json")
 

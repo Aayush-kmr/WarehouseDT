@@ -1,6 +1,6 @@
 # ios
 
-SwiftUI app (iOS 26+, Swift 6 strict concurrency) built to `docs/design.md`: the 3D warehouse full screen, a draggable Liquid Glass sheet over it, glass pins on every device, four tabs (Devices, Glow, Moods, Climate) and the garage in the tab bar accessory. Signs in to Home Assistant with the user's own account and keeps a live websocket. Runs with no hub in demo mode. The home screen name is "SmarterHomes"; inside the app no app name appears anywhere, only `Welcome, {username}`.
+SwiftUI app (iOS 26+, Swift 6 strict concurrency) built to `docs/design.md`: the 3D warehouse full screen, a draggable Liquid Glass sheet over it, glass pins on every device, four tabs (Devices, Glow, Moods, Climate) and the garage in the tab bar accessory. Aayush and Sid live in the model as avatars (design.md 11): the app tells the twin who is here and shows the Here now strip, person cards and your own activity picker. Signs in to Home Assistant with the user's own account and keeps a live websocket. Runs with no hub in demo mode. The home screen name is "SmarterHomes"; inside the app no app name appears anywhere, only `Welcome, {username}`.
 
 ## Build
 
@@ -20,8 +20,9 @@ Set your team under Signing & Capabilities (or `DEVELOPMENT_TEAM` in `project.ym
 | Option | Effect |
 | --- | --- |
 | `-uitest` | Ignore saved tokens, settings and positions; freeze the demo timeline and clock so shots match run to run |
-| `-scenario <name>` | DemoHub state: `co_elevated`, `co_danger`, `offline`, `reconnecting`, `garage_opening`, `garage_open`, `garage_unavailable`, `mood_movie`, `all_on`, `all_off`, and for recordings `co_rise`, `offline_reconnect`. Garage safety: `garage_near` (the default spot), `garage_away`, `garage_refused`, `garage_remote`, `garage_no_permission`, `garage_checking` |
+| `-scenario <name>` | DemoHub state: `co_elevated`, `co_danger`, `offline`, `reconnecting`, `garage_opening`, `garage_open`, `garage_unavailable`, `mood_movie`, `all_on`, `all_off`, and for recordings `co_rise`, `offline_reconnect`. People (the demo user is Aayush; both are here by default): `people_away`, `sid_away`, `sid_arrives` (9 s after launch), `ghost`, `ps5_playing`. Garage safety: `garage_near` (the default spot), `garage_away`, `garage_refused`, `garage_remote`, `garage_no_permission`, `garage_checking` |
 | `-realhub` | UI test markers with the saved session kept (`realhub.sh`) |
+| `-touchProbe`, `-touchStorm`, `-stormNoReload` (Debug) | The touch abort tooling: log recognizers removed while they hold a touch to `Documents/touch-probe.log`; change tabs, detents, cards and banners and reload the twin at random (`touch-storm.sh`) |
 | `-perf` | Sample frame rate, hitches, memory, thermal state and the twin's frame rate and renderer stats once a second to `Documents/perf.jsonl` (`PerfProbe`, `device-perf.sh`). With it `-egg` and `-eggDelay` also work in Release |
 | `-demoAuth` (Debug) | Sign-in talks to a fake hub: any address, password `wrong` fails, then a code (`000000` fails) |
 | `-resetUser` (Debug) | Forget the remembered username first |
@@ -30,6 +31,21 @@ Set your team under Signing & Capabilities (or `DEVELOPMENT_TEAM` in `project.ym
 | `-skipNearCheck` (Debug) | Turn off the app's own near check so an outside fix reaches the hub and its `outside_zone` refusal can be proven (`realhub.sh`). Face ID still runs |
 | `-reduceMotion`, `-reduceTransparency` (Debug) | Force those fallbacks (the simulator has no command line switch) |
 | `-focus <device>` (Debug) | Fly the twin camera to a device once it loads |
+
+## People (design.md 11)
+
+- **Contract.** `contracts/people.json` (bundled with `layout.json` for car names). Presence is each `person_entity` being in `zone.warehouse` (state equals the zone's name); only here or not is used. The signed-in user is the person whose entity's `user_id` is theirs.
+- **Bridge 1.4.** `people` (`id`, `present`, `ghost`, `override`, `since`) after `init` and on every change of a person, activity or ghost entity. The twin owns the avatars and picks activities; `personActivity` fills the cards ("Fixing the M5 · here since 2:14 PM"), `personTap` opens a card, `personLongPress` opens yours with the picker.
+- **Writes, your own only.** The picker sets your `activity_entity` (`input_select.select_option`, `automatic` or an activity id); Settings > Ghost mode sets your `ghost_entity`. Anyone else's is refused in the app (`PeopleError.notYours`).
+- **PS5.** `ps5` (`game_console`): a read-only row and card, On or Off and the game from `media_title`.
+- **Place devices.** Settings > Place devices: `mode: edit`, pick a device in the list or its pin, `place`, then a floor tap in the model; `placed` saves the position on the phone (Application Support, positions only, over the contract). Reset device positions sends the contract defaults back in a new `init`.
+
+## Touch abort (Rounds 5 and 6)
+
+`NSInvalidArgumentException` in `-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]`: a recognizer that delays touches lost its delayed-touch dispatcher while a finger was down. Causes and fixes, all in `TwinBridge` and `Shell`:
+- The web view was moved between tab slots with `removeFromSuperview()`, and a tab switch took the old tab's slot (web view inside) out of the window. Now it only moves with `addSubview` within the window, and a slot about to leave hands it to the next slot or a parking view behind the root view (`TwinHostView`).
+- Committing a page (the reload after a WebContent death) makes WebKit tear down and reinstall its text interaction recognizers. The reload now waits until no finger is down (`TouchTracker`), and the web view takes no touches until the page finishes. Text interaction, selection and the long-press menu are off.
+- The sheet was three different views (tab, card, Settings), so opening a card under a finger destroyed the scroll view it was in. It is one sheet now.
 
 ## Garage safety (design.md 10)
 
@@ -53,6 +69,9 @@ All use an "iPhone 17 Pro" simulator on the newest installed iOS 26+ runtime, cr
 ./scripts/record.sh sheet-drag  # one clip
 ./scripts/build.sh              # clean build summary -> shots/build.log
 ./scripts/realhub.sh            # against the dev hub; sign in on the simulator first (below)
+SIM=1 ./scripts/touch-storm.sh sim 30      # the touch abort repro on the simulator -> shots/touch-storm-sim.log
+DEVELOPMENT_TEAM=<team> ./scripts/touch-storm.sh phone 200   # the same on a connected iPhone -> shots/device/
+python3 scripts/icon.py         # icon variants -> shots/icon-variants.png; --install door writes AppIcon (light, dark, tinted)
 ./scripts/record.sh garage-near-open     # dev hub, simulator inside zone.warehouse
 ./scripts/record.sh garage-away-remote   # dev hub, outside, the full remote flow
 DEVELOPMENT_TEAM=<team> ./scripts/device-perf.sh [label]   # on a connected iPhone: Release, idle/orbit/sheet/party with Instruments -> shots/device/perf-<label>.log
@@ -71,8 +90,10 @@ Clips start when the scenario prints `HOMEDT_RECORD_START`, after the model is o
 - `DesignSystem/`: tokens (colors, spacing, radii, frame), type styles mapped to Dynamic Type, the six glass variants with the Reduce Transparency fallback, named springs from the motion table, haptics, the dynamic accent (OKLCH), shared buttons, chips and tiles.
 - `Views/Shell/`: `TabView` with the garage accessory, per-tab stage (twin, pins, floating buttons, banner, sheet), the custom sheet, banners, garage accessory and slide.
 - `Views/Twin/`: `TwinBridge` (bridge protocol 1.2, the one shared `WKWebView`, loading state), `TwinSchemeHandler` (`homedt://twin/`), `PinsLayer`.
+- `Core/People.swift`: the people contract, presence mapping, `PeopleModel` (bridge `people`, your own override and Ghost mode). `Views/People`: Here now, person card, activity picker, Ghost mode, Place devices.
+- `Views/Twin/TouchTracker.swift`: fingers down, app-wide, so the twin reload waits for them.
 - `Views/Devices`, `Glow`, `Moods`, `Climate`, `Cards`, `Settings`, `Login`: one folder per screen.
 - `App/AppDelegate.swift`: APNs token, notification categories and background actions (`PushCenter`).
-- `HomeDTTests/`: `SafetyTests` (Round 4), DemoHub, scheme handler, dynamic accent, moods against DemoHub, greeting from the stored username, device copy.
-- `HomeDTUITests/`: `ScreenshotTests`, `AccessibilityTests` (empty labels), `MotionScenarios` (recordings), `RealHubTests`.
+- `HomeDTTests/`: `PeopleTests` (Round 6: presence, own-only writes, Ghost mode, PS5, Place devices), `SafetyTests` (Round 4), DemoHub, scheme handler, dynamic accent, moods against DemoHub, greeting from the stored username, device copy.
+- `HomeDTUITests/`: `TouchStormTests` (the touch abort repro), `ScreenshotTests`, `AccessibilityTests` (empty labels), `MotionScenarios` (recordings), `RealHubTests`.
 - `shots/`: committed evidence.

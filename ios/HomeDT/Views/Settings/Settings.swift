@@ -13,16 +13,23 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: DS.Space.s4) {
             account
+            if let me = model.people.me { GhostModeTile(person: me) }
             hub
             #if DEBUG
             devHub
             #endif
             VStack(spacing: 12) {
+                WideButton(title: "Place devices", symbol: "mappin.and.ellipse", role: .neutral) {
+                    withAnimation(Motion.cardOpen) { model.startPlacing() }
+                }
+                .accessibilityHint("Move pins to where the devices really are.")
+                .accessibilityIdentifier("placeDevices")
                 WideButton(title: "Reset device positions", symbol: "arrow.counterclockwise", role: .neutral) { confirmReset = true }
                     .confirmationDialog("Reset all pins to their default spots?", isPresented: $confirmReset, titleVisibility: .visible) {
-                        Button("Reset", role: .destructive) { session.resetDevicePositions() }
+                        Button("Reset", role: .destructive) { model.resetDevicePositions() }
                         Button("Cancel", role: .cancel) {}
                     }
+                    .accessibilityIdentifier("resetPositions")
                 WideButton(title: "Sign out", symbol: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmSignOut = true }
                     .confirmationDialog("Sign out of \(username)?", isPresented: $confirmSignOut, titleVisibility: .visible) {
                         Button("Sign out", role: .destructive) {

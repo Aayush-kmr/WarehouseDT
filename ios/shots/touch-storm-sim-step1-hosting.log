@@ -1,0 +1,10 @@
+touch-storm  sim-try  2026-12-02T03:59:35Z  2 min  simulator app args: -touchStorm
+rounds clean (alive, no risky hazard): 0 of 6
+last round: 
+test: Test Case '-[HomeDTUITests.TouchStormTests testTouchStorm]' failed (77.472 seconds).
+  error: -[HomeDTUITests.TouchStormTests testTouchStorm] : Failed to get matching snapshot: Application com.aayushkumar.homedt is not running
+  error: -[HomeDTUITests.TouchStormTests testTouchStorm] : com.aayushkumar.homedt crashed
+new HomeDT crash reports: HomeDT-2026-12-01-225906.ips
+twin hosting moves: 31, twin recognizers that left the window: 42
+hazards (recognizers removed while holding a touch):
+  uncaught NSInvalidArgumentException: *** -[__NSArrayM insertObject:atIndex:]: object cannot be nil

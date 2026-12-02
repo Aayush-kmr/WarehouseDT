@@ -9,7 +9,7 @@ import UIKit
 /// happens while the recognizer still holds an active touch, the next delay for that touch inserts nil and the app
 /// aborts. `-touchProbe` reports every recognizer removed while it holds a touch (a "hazard"): its class, view,
 /// delay flags and the call stack, to `Documents/touch-probe.log` and the UI test marker `touch.hazards`.
-/// `-touchStorm` changes tabs, detents, cards, 2D and banners and reloads the twin at random while a UI test
+/// `-touchStorm` changes tabs, detents, device and person cards, 2D and banners and reloads the twin at random while a UI test
 /// keeps fingers on the screen (`TouchStormTests`).
 @MainActor
 @Observable
@@ -24,6 +24,11 @@ final class TouchProbe {
     /// Hazards whose recognizer delays touches: the ones that can abort.
     private(set) var risky = 0
     private(set) var lastHazard = ""
+    /// Recognizers of the twin's web view that left the gesture environment at all, touch or not. With the web
+    /// view kept in the window this stays 0 after launch.
+    private(set) var twinRemovals = 0
+    /// The twin's web view, to tell its recognizers apart.
+    @ObservationIgnored weak var twin: UIView?
     @ObservationIgnored private var installed = false
     @ObservationIgnored private weak var removingFrom: UIView?
     @ObservationIgnored private let logURL = URL.documentsDirectory.appending(path: "touch-probe.log")
@@ -57,6 +62,17 @@ final class TouchProbe {
                 MainActor.assumeIsolated { TouchProbe.shared.removingFrom = nil }
             }
             method_setImplementation(viewMethod, imp_implementationWithBlock(viewBlock))
+        }
+        // Recognizers added to the twin's views, and whether a finger is down at the time.
+        let addSel = NSSelectorFromString("addGestureRecognizer:")
+        if let addMethod = class_getInstanceMethod(UIView.self, addSel) {
+            typealias Add = @convention(c) (UIView, Selector, UIGestureRecognizer) -> Void
+            let originalAdd = unsafeBitCast(method_getImplementation(addMethod), to: Add.self)
+            let addBlock: @convention(block) (UIView, UIGestureRecognizer) -> Void = { view, recognizer in
+                originalAdd(view, addSel, recognizer)
+                MainActor.assumeIsolated { TouchProbe.shared.added(recognizer, to: view) }
+            }
+            method_setImplementation(addMethod, imp_implementationWithBlock(addBlock))
         }
         NSSetUncaughtExceptionHandler { exception in
             // The abort happens on the main thread, inside UIKit's event handling.
@@ -101,6 +117,10 @@ final class TouchProbe {
 
     /// A recognizer is leaving the gesture environment. A hazard if it still holds a touch.
     private func removing(_ recognizer: UIGestureRecognizer) {
+        if let twin, let v = recognizer.view ?? removingFrom, v === twin || v.isDescendant(of: twin) {
+            twinRemovals += 1
+            append("twin recognizer left: \(type(of: recognizer)) from \(type(of: v)) inWindow=\(v.window != nil)")
+        }
         let active = Self.activeEventCount(recognizer)
         let touches = recognizer.numberOfTouches
         guard active > 0 || touches > 0 else { return }
@@ -150,6 +170,22 @@ final class TouchProbe {
         return object_getIvar(object, iv)
     }
 
+    private func added(_ recognizer: UIGestureRecognizer, to view: UIView) {
+        guard let twin, view === twin || view.isDescendant(of: twin) else { return }
+        let app = UIApplication.shared
+        let touchesSel = NSSelectorFromString("_touchesEvent")
+        let down = (app.responds(to: touchesSel) ? (app.perform(touchesSel)?.takeUnretainedValue() as? UIEvent) : nil)?
+            .allTouches?.filter { $0.phase != .ended && $0.phase != .cancelled }.count ?? 0
+        append("twin recognizer added: \(type(of: recognizer)) name=\(recognizer.name ?? "-") to \(type(of: view)) "
+            + "delaysBegan=\(recognizer.delaysTouchesBegan) delaysEnded=\(recognizer.delaysTouchesEnded) touchesDown=\(down)")
+    }
+
+    /// A line in the probe log (only with `-touchProbe`).
+    func note(_ line: String) {
+        guard Self.enabled else { return }
+        append(line)
+    }
+
     private func append(_ line: String) {
         print("[touch-probe]", line)
         guard let h = try? FileHandle(forWritingTo: logURL) else { return }
@@ -177,7 +213,7 @@ final class TouchProbe {
                     model.bridge.webContentDied()
                     continue
                 }
-                switch Int.random(in: 0..<9, using: &rng) {
+                switch Int.random(in: 0..<10, using: &rng) {
                 case 0, 1: model.requestTab(AppTab.allCases.randomElement(using: &rng)!)
                 case 2, 3:
                     withAnimation(Motion.sheetSnap) { model.detent = [.peek, .half, .full].randomElement(using: &rng)! }
@@ -185,6 +221,7 @@ final class TouchProbe {
                 case 5: withAnimation(Motion.cardDismiss) { model.closeCard() }
                 case 6: withAnimation(Motion.cardOpen) { model.select(pinIds.randomElement(using: &rng)) }
                 case 7: model.toggle2D()
+                case 8: withAnimation(Motion.cardOpen) { model.openPerson(model.people.people.randomElement(using: &rng)?.id ?? "") }
                 default: model.hubStatusChanged(Bool.random(using: &rng) ? .connected : .connecting)
                 }
             }
@@ -197,7 +234,7 @@ struct TouchProbeMarker: View {
     var body: some View {
         if TouchProbe.enabled {
             Text("Touch hazards").accessibilityIdentifier("touch.hazards")
-                .accessibilityValue("\(TouchProbe.shared.risky) \(TouchProbe.shared.hazards) \(TouchProbe.shared.lastHazard)")
+                .accessibilityValue("\(TouchProbe.shared.risky) \(TouchProbe.shared.hazards) twin=\(TouchProbe.shared.twinRemovals) \(TouchProbe.shared.lastHazard)")
                 .font(.system(size: 1)).foregroundStyle(.clear).allowsHitTesting(false)
         }
     }

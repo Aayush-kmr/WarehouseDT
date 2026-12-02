@@ -117,6 +117,7 @@ struct DevicesList: View {
                     .padding(.top, 8)
                     .transition(.opacity.combined(with: .scale(scale: 1, anchor: .top)).combined(with: .move(edge: .top)))
             }
+            if query.isEmpty { HereNowSection() }
             if all.isEmpty {
                 Text("No devices match \"\(query)\"")
                     .ds(.subhead).secondaryText()
@@ -259,6 +260,8 @@ struct DeviceRow: View {
             StateChip(text: info.coLevel.word, color: info.coLevel.color)
         case "temp_sensor":
             Text(degrees(info.temperature)).ds(.valueSmall).foregroundStyle(DS.Colors.textPrimary).numberRoll()
+        case "game_console":
+            StateChip(text: info.isConsoleOn ? "On" : "Off", color: info.isConsoleOn ? info.color : DS.Colors.textSecondary)
         case "camera":
             CameraThumb(entityId: info.entityId)
         case "motion_sensor":

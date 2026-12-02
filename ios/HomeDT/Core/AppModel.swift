@@ -114,6 +114,12 @@ final class AppModel {
     var detent: SheetDetent
     /// The device whose card is open.
     private(set) var selection: String?
+    /// The person whose card is open (design.md 11.5).
+    private(set) var personSelection: String?
+    /// Settings > Place devices: the twin is in edit mode (design.md 11.6).
+    private(set) var placing = false
+    /// The device the next floor tap moves, while placing.
+    private(set) var placingDevice: String?
     private(set) var detentBeforeCard: SheetDetent = .half
     private(set) var showSettings = false
     var searchText = ""
@@ -136,6 +142,7 @@ final class AppModel {
     let moods = MoodEngine()
     let garage = GarageController()
     let bridge = TwinBridge()
+    let people = PeopleModel()
 
     @ObservationIgnored private weak var session: Session?
     @ObservationIgnored private var listener: UUID?
@@ -149,7 +156,18 @@ final class AppModel {
         tab = LaunchOptions.tab ?? .devices
         // The model sits in the band above the sheet: launch at peek (design.md 9.1).
         detent = LaunchOptions.detent ?? .peek
-        bridge.onTap = { [weak self] id in self?.select(id) }
+        bridge.onTap = { [weak self] id in
+            guard let self else { return }
+            // Placing: a device tap picks the device to move, it doesn't open its card.
+            if self.placing { self.pickForPlacing(id) } else { self.select(id) }
+        }
+        bridge.onPersonTap = { [weak self] id in self?.openPerson(id) }
+        bridge.onPersonLongPress = { [weak self] id in self?.openPerson(id) }
+        bridge.onPersonActivity = { [weak self] id, activity, spot, with in
+            self?.people.avatarStarted(id: id, activity: activity, spot: spot, with: with)
+        }
+        bridge.onPlaced = { [weak self] id, position in self?.placed(id, position) }
+        people.onChange = { [weak bridge] statuses in bridge?.sendPeople(statuses) }
         garage.bridge = bridge
     }
 
@@ -159,6 +177,7 @@ final class AppModel {
     func bind(_ session: Session) {
         self.session = session
         bridge.bind(session)
+        people.bind(session)
         garage.bind(session)
         garage.onRegionEvent = { [weak self, weak session] entered, fix in
             guard let session, let zone = self?.garage.zone else { return }
@@ -260,7 +279,7 @@ final class AppModel {
         guard next != tab else { return }
         tabTask?.cancel()
         HapticCenter.shared.play(.light)
-        if selection != nil { closeCard(animated: false) }
+        if selection != nil || personSelection != nil { closeCard(animated: false) }
         showSettings = false
         searchActive = false
         if reduceMotion {
@@ -297,21 +316,83 @@ final class AppModel {
         }
         HapticCenter.shared.play(.light)
         showSettings = false
-        if selection == nil { detentBeforeCard = detent }
+        if selection == nil, personSelection == nil { detentBeforeCard = detent }
+        personSelection = nil
         selection = id
         bridge.sendSelect(id)
     }
 
     func closeCard(animated: Bool = true) {
-        guard selection != nil else { return }
+        guard selection != nil || personSelection != nil else { return }
+        let device = selection != nil
         selection = nil
+        personSelection = nil
         detent = detentBeforeCard
+        guard device else { return }
         bridge.sendSelect(nil)
         bridge.sendCamera(is2D ? "top" : "overview")
     }
 
+    /// A person's card, from their avatar or the Here now strip. Yours has the activity picker.
+    func openPerson(_ id: String) {
+        guard people.person(id) != nil, !placing else { return }
+        HapticCenter.shared.play(.light)
+        if selection != nil {
+            selection = nil
+            bridge.sendSelect(nil)
+        } else if personSelection == nil, !showSettings {
+            detentBeforeCard = detent
+        }
+        showSettings = false
+        personSelection = id
+    }
+
+    // MARK: - Place devices (design.md 11.6)
+
+    /// Settings > Place devices: Settings closes to the device list, the twin goes into edit mode.
+    func startPlacing() {
+        showSettings = false
+        placing = true
+        placingDevice = nil
+        detent = .half
+        bridge.sendMode(edit: true)
+    }
+
+    /// The device the next floor tap moves.
+    func pickForPlacing(_ id: String) {
+        guard placing else { return }
+        HapticCenter.shared.play(.light)
+        placingDevice = id
+        bridge.sendSelect(id)
+        bridge.sendPlace(id)
+    }
+
+    func stopPlacing() {
+        guard placing else { return }
+        placing = false
+        placingDevice = nil
+        bridge.sendSelect(nil)
+        bridge.sendMode(edit: false)
+        detent = detentBeforeCard
+    }
+
+    /// The twin moved a device (`placed`): saved on the phone. Placing goes on with nothing picked.
+    func placed(_ id: String, _ position: [Double]) {
+        session?.updatePosition(deviceId: id, position: position)
+        HapticCenter.shared.play(.success)
+        if placingDevice == id {
+            placingDevice = nil
+            bridge.sendSelect(nil)
+        }
+    }
+
+    func resetDevicePositions() {
+        session?.resetDevicePositions()
+        bridge.devicesChanged()
+    }
+
     func openSettings() {
-        if selection != nil { closeCard(animated: false) }
+        if selection != nil || personSelection != nil { closeCard(animated: false) }
         detentBeforeCard = detent
         showSettings = true
         detent = .full
