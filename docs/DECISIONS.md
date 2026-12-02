@@ -4,6 +4,7 @@ Newest first. One line of why per decision.
 
 | Date | Decision | Why |
 | --- | --- | --- |
+| 2026-12-02 | Avatars are tiny storybook people (about 3 heads tall, rounded, dot eyes, flat warm colors), not Sims-like bodies; the rest of the app keeps its style | Aayush found the realistic look stiff; cute and warm fits the app |
 | 2026-12-02 | Round 6 is People: Sims-like avatars for Aayush and Sid driven by presence, devices and time; the polish round is merged as it stands; go-live (Pi, Cloudflare, push) moves to Round 7 | Aayush wants the avatars in this build; the server work waits for hardware |
 | 2026-12-02 | The twin owns the avatar brain (activity choice from people.json, states, time); the app sends presence and overrides and shows cards | One place decides, testable in the twin's tests |
 | 2026-12-02 | Away avatars sit faded at their home spot; Ghost mode hides presence; only here or not is shared | Aayush's choice; privacy |
