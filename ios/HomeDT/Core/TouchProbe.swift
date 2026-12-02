@@ -2,6 +2,7 @@
 import ObjectiveC
 import SwiftUI
 import UIKit
+import WebKit
 
 /// Debug tooling for the touch abort (`-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]` inserting nil).
 ///
@@ -24,8 +25,8 @@ final class TouchProbe {
     /// Hazards whose recognizer delays touches: the ones that can abort.
     private(set) var risky = 0
     private(set) var lastHazard = ""
-    /// Recognizers of the twin's web view that left the gesture environment at all, touch or not. With the web
-    /// view kept in the window this stays 0 after launch.
+    /// Recognizers of the twin's web view that left the gesture environment at all, touch or not. WebKit
+    /// reinstalls its text interaction ones on every page commit (each twin reload); none of them may hold a touch.
     private(set) var twinRemovals = 0
     /// The twin's web view, to tell its recognizers apart.
     @ObservationIgnored weak var twin: UIView?
@@ -136,6 +137,8 @@ final class TouchProbe {
             + "delaysEnded=\(recognizer.delaysTouchesEnded) view=\(recognizer.view.map { String(describing: type(of: $0)) } ?? "nil") "
             + "container=\(container) delayed=\(Self.count(Self.ivar(recognizer, "_delayedTouches")))"
         lastHazard = summary
+        let webTouchable = (twin as? WKWebView)?.isUserInteractionEnabled.description ?? "?"
+        append("  fingers down (tracker): \(TouchTracker.shared.down), web view takes touches: \(webTouchable)")
         var where_ = ""
         if let v = removingFrom {
             let chain = sequence(first: v, next: \.superview).prefix(5).map { String(describing: type(of: $0)) }.joined(separator: " < ")

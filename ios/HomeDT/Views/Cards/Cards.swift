@@ -559,6 +559,7 @@ struct ConsoleCard: View {
                      color: info.gameTitle == nil ? DS.Colors.textSecondary : DS.Colors.textPrimary)
         }
         .padding(.horizontal, DS.Space.margin)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("card.console")
     }
 }

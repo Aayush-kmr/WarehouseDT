@@ -106,7 +106,12 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         web.scrollView.maximumZoomScale = 1
         config.userContentController.add(WeakHandler(self), name: "homedt")
         navigation = TwinNavigation(onTerminate: { [weak self] in self?.webContentDied() },
-                                    onLoadEnded: { [weak self] in self?.webView.isUserInteractionEnabled = true })
+                                    onLoadEnded: { [weak self] in
+                                        self?.webView.isUserInteractionEnabled = true
+                                        #if DEBUG
+                                        TouchProbe.shared.note("twin reload: load ended, touches on")
+                                        #endif
+                                    })
         web.navigationDelegate = navigation
         web.uiDelegate = navigation
         // Touches reach the model once the page has committed and finished (see `webContentDied`).
@@ -132,6 +137,9 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
             // view takes no touches until the new page has finished loading.
             self.webView.isUserInteractionEnabled = false
             self.webView.load(URLRequest(url: TwinSchemeHandler.indexURL))
+            #if DEBUG
+            TouchProbe.shared.note("twin reload: load (fingers down \(TouchTracker.shared.down))")
+            #endif
         }
     }
 
@@ -541,6 +549,12 @@ final class TwinHostView: UIView {
         // Still in the old window here: hand the web view to a slot (or the parking view) that stays in it.
         // Active or not: an old tab's slot can still hold it when its tab leaves before the new one appears.
         if newWindow == nil, let bridge, bridge.webView.superview === self { bridge.relocate(leaving: self) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The web view may arrive while this slot is still zero-sized.
+        if let web = bridge?.webView, web.superview === self, web.frame != bounds { web.frame = bounds }
     }
 
     override func didMoveToWindow() {

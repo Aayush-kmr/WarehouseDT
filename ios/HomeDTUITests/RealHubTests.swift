@@ -150,7 +150,7 @@ final class RealHubTests: XCTestCase {
         step("people out sid")
         XCTAssertTrue(App.waitFor(timeout: 30) { line(sid) == "Away" }, "Sid never showed away: \(line(sid))")
         step("people ghost aayush on")
-        let mine = App.element(app, "activity.picker")
+        let mine = App.element(app, "activity.automatic")
         XCTAssertTrue(App.waitFor(timeout: 20) { line(aayush) == "Away" || line(aayush).hasPrefix("Ghost mode") }, "Ghost mode didn't reach the app: \(line(aayush))")
         App.settle(1)
         snap("realhub-people-away")

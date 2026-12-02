@@ -90,7 +90,7 @@ fi
   echo "rounds clean (alive, no risky hazard): $(grep -c 'HOMEDT_STORM_ROUND .* alive=true risky=0 ' "$log" || true) of $rounds"
   echo "last round: $(grep -o 'HOMEDT_STORM_ROUND [0-9]* alive=[a-z]* risky=[-0-9]* hazards=[-0-9]* twin=[-0-9]*' "$log" | tail -1)"
   echo "test: $(grep -Eo "Test Case .*(passed|failed).*" "$log" | tail -1)"
-  grep -E "error: -\[" "$log" | sed 's/^.*error: /  error: /' | cut -c1-400 | head -5
+  grep -E "error: -\[" "$log" | sed 's/^.*error: /  error: /' | cut -c1-400 | head -5 || true
   echo "new HomeDT crash reports: ${new:-none}"
   echo "twin hosting moves: $(grep -c '^twin hosted' "$probe" 2>/dev/null || echo 0), twin recognizers that left the window: $(grep -c '^twin recognizer left' "$probe" 2>/dev/null || echo 0)"
   echo "hazards (recognizers removed while holding a touch):"

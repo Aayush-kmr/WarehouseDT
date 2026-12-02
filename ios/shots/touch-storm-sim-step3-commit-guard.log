@@ -1,0 +1,13 @@
+touch-storm  sim-diag  2026-12-02T04:49:29Z  9 min  simulator app args: -touchStorm
+rounds clean (alive, no risky hazard): 6 of 9
+last round: HOMEDT_STORM_ROUND 7 alive=true risky=1 hazards=3 twin=91
+test: Test Case '-[HomeDTUITests.TouchStormTests testTouchStorm]' failed (503.080 seconds).
+  error: -[HomeDTUITests.TouchStormTests testTouchStorm] : XCTAssertEqual failed: ("1") is not equal to ("0") - a recognizer that delays touches was removed while holding one: DANGER UITapAndAHalfRecognizer name=UITextInteractionNameTapAndAHalf state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=true view=nil container=nil delayed=0
+new HomeDT crash reports: none
+twin hosting moves: 95, twin recognizers that left the window: 101
+hazards (recognizers removed while holding a touch):
+  hazard 1: UIVariableDelayLoupeGesture name=UITextInteractionNameInteractiveRefinement state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 2: UITextTapRecognizer name=UITextInteractionNameDoubleTap state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 3: DANGER UITapAndAHalfRecognizer name=UITextInteractionNameTapAndAHalf state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=true view=nil container=nil delayed=0
+at each hazard (from build/touch-probe-sim-diag.log):
+   3   fingers down (tracker): 0, web view takes touches: false

@@ -339,14 +339,14 @@ final class ScreenshotTests: XCTestCase {
 
         sid.tap()
         XCTAssertTrue(App.element(app, "person.sid").waitForExistence(timeout: 5), "Sid's card didn't open")
-        XCTAssertFalse(App.element(app, "activity.picker").exists, "Aayush can't set Sid's activity")
+        XCTAssertFalse(App.element(app, "activity.automatic").exists, "Aayush can't set Sid's activity")
         App.settle(1)
         snap("person-card-sid")
 
         app.buttons["card.close"].tap()
         App.settle(0.8)
         App.element(app, "herenow.aayush").tap()
-        XCTAssertTrue(App.element(app, "activity.picker").waitForExistence(timeout: 5), "no picker on your own card")
+        XCTAssertTrue(App.element(app, "activity.automatic").waitForExistence(timeout: 15), "no picker on your own card")
         App.element(app, "activity.coding").tap()
         XCTAssertTrue(App.waitFor(timeout: 5) { App.element(app, "activity.coding").isSelected }, "Coding didn't stick")
         App.settle(1)

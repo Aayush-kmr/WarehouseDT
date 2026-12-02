@@ -13,6 +13,13 @@ final class TouchTracker: UIGestureRecognizer {
     /// Fingers down right now, in any view of the window.
     private(set) var down = 0
     private var waiting: [() -> Void] = []
+    /// Bumps on every new finger, so a settle timer started before it doesn't fire.
+    private var generation = 0
+
+    /// How long the screen stays free before waiting work runs. A lifted finger's event stays open in UIKit while
+    /// double-tap and tap-and-a-half recognizers wait for a second tap (they delay "ended"); WebKit's text
+    /// interaction ones still hold it then.
+    static let settle: Duration = .milliseconds(700)
 
     private init() {
         super.init(target: nil, action: nil)
@@ -33,13 +40,15 @@ final class TouchTracker: UIGestureRecognizer {
 
     var isIdle: Bool { down == 0 }
 
-    /// Runs `work` now if no finger is down, else as soon as the last one lifts.
+    /// Runs `work` once no finger has been down for `settle`.
     func whenIdle(_ work: @escaping () -> Void) {
-        if down == 0 { work() } else { waiting.append(work) }
+        waiting.append(work)
+        if down == 0 { scheduleFlush() }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
         down += touches.count
+        generation += 1
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { lifted(touches.count) }
@@ -49,7 +58,7 @@ final class TouchTracker: UIGestureRecognizer {
     override func reset() {
         super.reset()
         down = 0
-        flush()
+        if !waiting.isEmpty { scheduleFlush() }
     }
 
     override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
@@ -57,13 +66,16 @@ final class TouchTracker: UIGestureRecognizer {
 
     private func lifted(_ n: Int) {
         down = max(0, down - n)
-        if down == 0 {
-            // Don't change state here (that would end the sequence for us early); just run what waited, after
-            // UIKit finishes delivering this event.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.down == 0 else { return }
-                self.flush()
-            }
+        // Don't change state here (that would end the sequence for us early); the work waits for the settle.
+        if down == 0, !waiting.isEmpty { scheduleFlush() }
+    }
+
+    private func scheduleFlush() {
+        let gen = generation
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.settle)
+            guard let self, self.down == 0, self.generation == gen else { return }
+            self.flush()
         }
     }
 

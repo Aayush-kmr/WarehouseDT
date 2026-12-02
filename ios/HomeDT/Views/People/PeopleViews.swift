@@ -75,6 +75,7 @@ struct HereNowSection: View {
                 }
                 .padding(.horizontal, DS.Space.margin)
             }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("herenow")
         }
     }
@@ -92,7 +93,8 @@ struct HereNowSection: View {
                 PersonFace(person: p, here: here, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(p.name).ds(.headline).foregroundStyle(here ? DS.Colors.textPrimary : DS.Colors.textSecondary)
-                    Text(line).ds(.footnote).secondaryText().lineLimit(1).truncationMode(.tail)
+                    Text(line).ds(.footnote).secondaryText().lineLimit(2).truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -149,7 +151,7 @@ struct PersonCard: View {
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
 
-    static func height(mine: Bool) -> CGFloat { mine ? 400 : 200 }
+    static func height(mine: Bool) -> CGFloat { mine ? 360 : 200 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.s5) {
@@ -197,6 +199,7 @@ struct ActivityPicker: View {
             }
         }
         .padding(.horizontal, DS.Space.margin)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("activity.picker")
     }
 
@@ -352,6 +355,7 @@ struct PlaceDevicesList: View {
         .onChange(of: session.devices) { old, new in
             for d in new where old.first(where: { $0.id == d.id })?.position != d.position { moved.insert(d.id) }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("placing")
     }
 

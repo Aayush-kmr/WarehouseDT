@@ -1,0 +1,40 @@
+touch-storm  sim  2026-12-02T05:27:38Z  36 min  simulator app args: -touchStorm
+rounds clean (alive, no risky hazard): 30 of 30
+last round: HOMEDT_STORM_ROUND 30 alive=true risky=0 hazards=3 twin=110
+test: Test Case '-[HomeDTUITests.TouchStormTests testTouchStorm]' passed (2197.690 seconds).
+new HomeDT crash reports: none
+twin hosting moves: 184, twin recognizers that left the window: 120 (last launch; WebKit's reinstall on each reload, none under a finger)
+hazards in the last launch (recognizers removed while holding a touch; none delays touches):
+  hazard 1: UIKitResponderGestureRecognizer name=- state=4 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 2: UIKitResponderGestureRecognizer name=- state=3 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 3: UIKitResponderGestureRecognizer name=- state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  HOMEDT_STORM_ROUND 1 alive=true risky=0
+  HOMEDT_STORM_ROUND 2 alive=true risky=0
+  HOMEDT_STORM_ROUND 3 alive=true risky=0
+  HOMEDT_STORM_ROUND 4 alive=true risky=0
+  HOMEDT_STORM_ROUND 5 alive=true risky=0
+  HOMEDT_STORM_ROUND 6 alive=true risky=0
+  HOMEDT_STORM_ROUND 7 alive=true risky=0
+  HOMEDT_STORM_ROUND 8 alive=true risky=0
+  HOMEDT_STORM_ROUND 9 alive=true risky=0
+  HOMEDT_STORM_ROUND 10 alive=true risky=0
+  HOMEDT_STORM_ROUND 11 alive=true risky=0
+  HOMEDT_STORM_ROUND 12 alive=true risky=0
+  HOMEDT_STORM_ROUND 13 alive=true risky=0
+  HOMEDT_STORM_ROUND 14 alive=true risky=0
+  HOMEDT_STORM_ROUND 15 alive=true risky=0
+  HOMEDT_STORM_ROUND 16 alive=true risky=0
+  HOMEDT_STORM_ROUND 17 alive=true risky=0
+  HOMEDT_STORM_ROUND 18 alive=true risky=0
+  HOMEDT_STORM_ROUND 19 alive=true risky=0
+  HOMEDT_STORM_ROUND 20 alive=true risky=0
+  HOMEDT_STORM_ROUND 21 alive=true risky=0
+  HOMEDT_STORM_ROUND 22 alive=true risky=0
+  HOMEDT_STORM_ROUND 23 alive=true risky=0
+  HOMEDT_STORM_ROUND 24 alive=true risky=0
+  HOMEDT_STORM_ROUND 25 alive=true risky=0
+  HOMEDT_STORM_ROUND 26 alive=true risky=0
+  HOMEDT_STORM_ROUND 27 alive=true risky=0
+  HOMEDT_STORM_ROUND 28 alive=true risky=0
+  HOMEDT_STORM_ROUND 29 alive=true risky=0
+  HOMEDT_STORM_ROUND 30 alive=true risky=0

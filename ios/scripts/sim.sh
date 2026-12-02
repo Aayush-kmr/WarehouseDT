@@ -4,7 +4,7 @@
 set -euo pipefail
 
 IOS_DIR="${0:A:h:h}"
-DERIVED="$IOS_DIR/build/DerivedData"
+DERIVED="${DERIVED_DATA:-$IOS_DIR/build/DerivedData}"
 SIM_NAME="${SIM_DEVICE:-iPhone 17 Pro}"
 BUNDLE_ID="com.aayushkumar.homedt"
 

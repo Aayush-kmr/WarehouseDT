@@ -4,7 +4,9 @@ import Testing
 
 // Round 6: people (design.md 11, contracts/people.json, bridge 1.4), the PS5 and Place devices.
 
+/// Serialized: two tests write the saved positions file.
 @MainActor
+@Suite(.serialized)
 struct PeopleTests {
     let contract = PeopleFile.bundled
     let devices = Contracts.loadDevices(includeSaved: false)
@@ -107,7 +109,8 @@ struct PeopleTests {
     }
 
     @Test func peopleIsSentOnEveryChange() async throws {
-        let (model, _, hub, sent) = makeApp()
+        let (model, session, hub, sent) = makeApp()
+        defer { withExtendedLifetime(session) {} }
         #expect(model.people.me?.id == "aayush")
         var people = try lastPeople(sent())
         #expect(people.map { $0["id"] as? String } == ["aayush", "sid"])
@@ -132,7 +135,8 @@ struct PeopleTests {
     }
 
     @Test func youCanOnlySetYourOwnActivityAndGhostMode() async throws {
-        let (model, _, hub, _) = makeApp()
+        let (model, session, hub, _) = makeApp()
+        defer { withExtendedLifetime(session) {} }
         try await model.people.setOverride("gaming", for: "aayush")
         #expect(hub.calls.last == "input_select.select_option input_select.homedt_activity_aayush")
         #expect(hub.payloads.last?["option"] == "gaming")
@@ -149,7 +153,8 @@ struct PeopleTests {
     }
 
     @Test func avatarTapsOpenCardsAndOnlyYourOwnHasThePicker() {
-        let (model, _, _, _) = makeApp()
+        let (model, session, _, _) = makeApp()
+        defer { withExtendedLifetime(session) {} }
         model.bridge.handle(["type": "personTap", "id": "sid"])
         #expect(model.personSelection == "sid")
         #expect(!model.people.isMe("sid"), "Sid's card has no picker for Aayush")
