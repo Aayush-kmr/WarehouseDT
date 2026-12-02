@@ -17,8 +17,7 @@
     "compare": "node scripts/compare.mjs",
     "record": "node scripts/record.mjs",
     "test": "node scripts/test.mjs",
-    "verify": "node scripts/verify.mjs",
-    "avatars": "cd .. && blender -b -P twin/people/build_avatars.py && blender -b -P twin/people/build_moves.py"
+    "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
     "postprocessing": "^6.39.6",

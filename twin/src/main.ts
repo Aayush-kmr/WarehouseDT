@@ -24,7 +24,7 @@ import { moodPalette, startMock } from './mock';
 import { Eggs } from './eggs';
 import { buildSurroundings, type Surroundings } from './scene/surroundings';
 import bundledPeople from '../../contracts/people.json';
-import { Avatar, AVATAR_IDS, movesOf } from './people/avatars';
+import { Avatar, AVATAR_IDS } from './people/avatars';
 
 const params = new URLSearchParams(location.search);
 const SHOTS = params.has('shots');
@@ -224,7 +224,6 @@ async function load(): Promise<void> {
     // Proxies only draw into shadow maps and the floor reflection.
     proxies: quality.shadows || quality.reflection,
   });
-  const peopleP = Promise.all([...AVATAR_IDS.map((id) => loadGLTF(renderer.gl, `./models/people/${id}.glb`)), loadGLTF(renderer.gl, './models/people/moves.glb')]);
   const [envMap, gltf] = await Promise.all([loadEnvironment(renderer.gl), gltfP]);
   scene.environment = envMap;
   warehouse = setupWarehouse(gltf, layout);
@@ -260,18 +259,14 @@ async function load(): Promise<void> {
     c.setLights(0, 0);
     c.reduceMotion = reduceMotion;
   }
-  const people = await peopleP;
-  const clips = movesOf(people[people.length - 1]);
-  avatars = AVATAR_IDS.map((id, i) => new Avatar(id, people[i], clips));
+  avatars = AVATAR_IDS.map((id) => new Avatar(id));
   for (const a of avatars) {
     const home = peopleFile.spots.find((sp) => sp.id === peopleFile.people.find((p) => p.id === a.id)?.home_spot);
     if (home) a.place(home.position[0], home.position[1], ...(home.facing ?? [0, -1]));
-    a.play('idle', 0);
-    for (const m of a.meshes) {
-      m.castShadow = quality.shadows;
-      if (m.castShadow) m.layers.enable(SHADOW_LAYER);
-      m.layers.enable(REFLECT_LAYER);
-    }
+    a.play('idle');
+    a.mesh.castShadow = quality.shadows;
+    if (a.mesh.castShadow) a.mesh.layers.enable(SHADOW_LAYER);
+    a.mesh.layers.enable(REFLECT_LAYER);
     scene.add(a.root);
   }
   halos = new LampHalos(cars);
@@ -1238,17 +1233,16 @@ const debug = {
     const shown = avatars.filter((a) => a.root.visible);
     if (!shown.length) return;
     shown.forEach((a, i) => {
-      a.place(x + (shown.length > 1 ? (i - 0.5) * 0.7 : 0), z, 0, -1);
-      a.play('idle', 0);
+      a.place(x + (shown.length > 1 ? (i - 0.5) * 0.62 : 0), z, 0, -1);
+      a.play('idle');
     });
-    // Camera at azDeg around the avatar (0 = in front: it faces layout -z), slightly above eye level.
+    // Camera at azDeg around the avatar (0 = in front: it faces layout -z), a little above eye level.
     const az = (azDeg * Math.PI) / 180;
-    const dist = closeup ? 1.25 : id === 'both' ? 2.7 : 2.05;
-    // Close-ups aim at the head (the avatars' heights differ).
-    shown[0].model.updateMatrixWorld(true);
-    const headY = shown[0].model.getObjectByName('Head')?.getWorldPosition(new THREE.Vector3()).y ?? 1.55;
-    const ty = closeup ? headY + 0.06 : 0.9;
-    shotCam = { pos: P(x + Math.sin(az) * dist, ty + (closeup ? 0.06 : 0.25), z - Math.cos(az) * dist), target: P(x, ty, z), fov: closeup ? 26 : 54 };
+    const H = Math.max(...shown.map((a) => a.figure.p.H));
+    const headY = H - shown[0].figure.p.headR;
+    const dist = closeup ? 0.95 : id === 'both' ? 3.5 : 2.2;
+    const ty = closeup ? headY : H * 0.5;
+    shotCam = { pos: P(x + Math.sin(az) * dist, ty + (closeup ? 0.08 : 0.42), z - Math.cos(az) * dist), target: P(x, ty, z), fov: closeup ? 30 : 40 };
     clock.wake();
   },
   /** Back to the rig's camera after a look test shot. */
@@ -1256,7 +1250,7 @@ const debug = {
     shotCam = undefined;
     for (const a of avatars) a.root.visible = true;
   },
-  avatars: () => avatars.map((a) => ({ id: a.id, clip: a.clipName, clips: a.clips, position: toLayout(a.root.position), visible: a.root.visible })),
+  avatars: () => avatars.map((a) => ({ id: a.id, clip: a.clipName, triangles: a.triangles, position: toLayout(a.root.position), visible: a.root.visible })),
   /** Tap a layout point `count` times through the gesture layer (2 = a double tap). */
   tapLayout: (x: number, y: number, z: number, count = 1) => {
     camera.updateMatrixWorld();
