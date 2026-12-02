@@ -791,9 +791,6 @@ def build_man_cave(static):
             for i in range(nsl):
                 y = cy - 1.55 + i * 3.1 / max(1, nsl - 1)
                 static.box((px - 0.02, y - 0.02, 0.02), (px + 0.015, y + 0.02, 2.48), "walnut", bevel=0.006, segs=1)
-            # Game console standing on the stand.
-            static.box((cx - 0.04, cy + sy / 2 - 0.42, hgt), (cx + 0.2, cy + sy / 2 - 0.06, hgt + 0.085),
-                       "console_white", bevel=0.02, segs=3)
         elif t == "table":
             cx, cy = f["center"]
             sx, sy = f["size"]
@@ -801,6 +798,8 @@ def build_man_cave(static):
             rounded_rect_slab(static, cx - sx / 2, cy - sy / 2, cx + sx / 2, cy + sy / 2, hgt - 0.05, hgt, 0.18, "stone")
             rounded_rect_slab(static, cx - sx / 2 + 0.12, cy - sy / 2 + 0.18, cx + sx / 2 - 0.12, cy + sy / 2 - 0.18,
                               0.0, hgt - 0.05, 0.1, "stone")
+        elif t in ("tool_cabinet", "workbench_desk", "console"):
+            pass  # built with the decor (one vertex-colored material, no extra draw call): build_decor
         elif t == "speaker":
             cx, cy = f["center"]
             hgt = f.get("height", 1.5)
@@ -811,6 +810,169 @@ def build_man_cave(static):
             static.box((cx - 0.135, cy - 0.155, hgt - 0.42), (cx + 0.135, cy + 0.155, hgt - 0.4), "black_metal",
                        bevel=0.005, segs=1)
 
+
+
+def shop_frame(f):
+    """Local frame for a piece against a wall: u from the wall toward the room (0 at the back face), v along
+    the wall (centered). Returns (to_world(u, v, z), depth, width) with the back face clipped to the wall."""
+    cx, cy = f["center"]
+    sx, sy = f["size"]
+    along_z = sx <= sy
+    if along_z:
+        right = cx > W / 2
+        wall_in = W - WALL_T / 2 if right else WALL_T / 2
+        back = min(cx + sx / 2, wall_in - 0.01) if right else max(cx - sx / 2, wall_in + 0.01)
+        depth = abs((cx - sx / 2 if right else cx + sx / 2) - back)
+        sgn = -1 if right else 1
+
+        def to_world(u, v, z):
+            return (back + sgn * u, cy + v, z)
+        return to_world, depth, sy
+    far = cy > L / 2
+    wall_in = L - WALL_T / 2 if far else WALL_T / 2
+    back = min(cy + sy / 2, wall_in - 0.01) if far else max(cy - sy / 2, wall_in + 0.01)
+    depth = abs((cy - sy / 2 if far else cy + sy / 2) - back)
+    sgn = -1 if far else 1
+
+    def to_world(u, v, z):
+        return (cx + v, back + sgn * u, z)
+    return to_world, depth, sx
+
+
+def shop_box(p, tw, u0, v0, z0, u1, v1, z1, mat, color=None, bevel=0.0, segs=2):
+    a, b = tw(u0, v0, z0), tw(u1, v1, z1)
+    p.color = color
+    p.box(tuple(min(a[i], b[i]) for i in range(3)), tuple(max(a[i], b[i]) for i in range(3)), mat, bevel=bevel, segs=segs)
+    p.color = None
+
+
+def shop_cyl(p, tw, u, v, z, r, depth, mat, color=None, segs=16, bevel=0.0, radius2=None):
+    p.color = color
+    p.cyl(tw(u, v, z), r, depth, "z", mat, segs=segs, bevel=bevel, radius2=radius2)
+    p.color = None
+
+
+WOOD, WOOD_DARK, WOOD_EDGE, BRASS, CHROME, RUBBER = "#a8754a", "#7d5233", "#c08a5a", "#c9a25e", "#c8ccd2", "#1c1d20"
+
+
+def build_console_body(f, p):
+    """The PS5 lying on the stand: white shells around a black core (static decor). Its light bar is the
+    `ps5` device fixture, so it glows when the console is on."""
+    cx, cy = f["center"]
+    dd, ll = f["size"]
+    hh = f.get("height", 0.1)
+    z0 = STAND_TOP
+    cz = hh * 0.34
+    p.color = "#eceef2"
+    p.box((cx - dd / 2, cy - ll / 2, z0 + 0.006), (cx + dd / 2, cy + ll / 2, z0 + cz), "decor", bevel=0.012, segs=3)
+    p.box((cx - dd / 2 - 0.004, cy - ll / 2 - 0.012, z0 + hh - cz), (cx + dd / 2 + 0.004, cy + ll / 2 + 0.012, z0 + hh), "decor",
+          bevel=0.014, segs=3)
+    p.color = "#15161a"
+    p.box((cx - dd / 2 + 0.012, cy - ll / 2 + 0.01, z0 + cz), (cx + dd / 2 - 0.012, cy + ll / 2 - 0.01, z0 + hh - cz), "decor",
+          bevel=0.006, segs=1)
+    for yy in (-ll / 3, ll / 3):
+        p.box((cx - 0.04, cy + yy - 0.02, z0), (cx + 0.04, cy + yy + 0.02, z0 + 0.006), "decor")
+    p.color = None
+
+
+def build_shop_piece(f, p):
+    """Tall warm-wood tool cabinets (drawers under a work ledge, doors above) and the heavy steel parts table
+    used as a standing desk, with black storage drawers under the top edge to edge. Vertex colors on the
+    shared decor material keep it to one extra draw call."""
+    tw, d, w = shop_frame(f)
+    h = f.get("height", 1.8)
+    hw = w / 2
+    if f["type"] == "tool_cabinet":
+        plinth, ledge = 0.08, min(0.95, h * 0.53)
+        upper_d = min(d, 0.38)
+        # Plinth, lower carcass and its overhanging top (the work ledge).
+        shop_box(p, tw, 0.0, -hw + 0.03, 0.0, d - 0.05, hw - 0.03, plinth, "decor", WOOD_DARK, bevel=0.006, segs=1)
+        shop_box(p, tw, 0.0, -hw, plinth, d - 0.02, hw, ledge - 0.035, "decor", WOOD, bevel=0.01, segs=2)
+        shop_box(p, tw, 0.0, -hw - 0.01, ledge - 0.035, d + 0.015, hw + 0.01, ledge, "decor", WOOD_EDGE, bevel=0.008, segs=2)
+        # Three columns of drawers, deeper at the bottom, each with a small brass pull.
+        rows = [0.3, 0.24, 0.2, 0.16]
+        gap = 0.01
+        z0, z1 = plinth + 0.015, ledge - 0.05
+        heights = [r * (z1 - z0) / sum(rows) for r in rows]
+        cols = 3
+        cw = (w - 0.05) / cols
+        for c in range(cols):
+            v0 = -hw + 0.025 + c * cw
+            zz = z0
+            for dh in heights:
+                shop_box(p, tw, d - 0.02, v0 + gap / 2, zz + gap / 2, d + 0.004, v0 + cw - gap / 2, zz + dh - gap / 2,
+                         "decor", WOOD_EDGE, bevel=0.005, segs=1)
+                vm = v0 + cw / 2
+                hz = zz + dh * 0.62
+                shop_box(p, tw, d + 0.004, vm - 0.05, hz - 0.006, d + 0.018, vm + 0.05, hz + 0.006, "decor", BRASS,
+                         bevel=0.004, segs=1)
+                zz += dh
+        # Upper section: shallower, two doors with tall pulls, a crown on top.
+        top = h - 0.04
+        shop_box(p, tw, 0.0, -hw + 0.01, ledge, upper_d - 0.02, hw - 0.01, top, "decor", WOOD, bevel=0.01, segs=2)
+        for k, (v0, v1) in enumerate(((-hw + 0.025, -0.006), (0.006, hw - 0.025))):
+            shop_box(p, tw, upper_d - 0.02, v0, ledge + 0.05, upper_d + 0.004, v1, top - 0.03, "decor", WOOD_EDGE,
+                     bevel=0.006, segs=1)
+            # Recessed panel look: a slightly darker inset.
+            shop_box(p, tw, upper_d + 0.004, v0 + 0.06, ledge + 0.12, upper_d + 0.008, v1 - 0.06, top - 0.1, "decor",
+                     WOOD, bevel=0.004, segs=1)
+            vx = v1 - 0.05 if k == 0 else v0 + 0.05
+            shop_box(p, tw, upper_d + 0.004, vx - 0.008, ledge + 0.25, upper_d + 0.02, vx + 0.008, ledge + 0.45, "decor",
+                     BRASS, bevel=0.005, segs=1)
+        shop_box(p, tw, 0.0, -hw - 0.015, top, upper_d + 0.02, hw + 0.015, h, "decor", WOOD_DARK, bevel=0.01, segs=2)
+        if f["id"].endswith("front"):
+            # Parts organizer on the ledge: small colored bins and a parts tray (the parts bench, people.json).
+            for i in range(7):
+                col = ("#2f6db5", "#e0a12a", "#3c8f5a")[i % 3]
+                v0 = -hw + 0.08 + i * 0.12
+                shop_box(p, tw, upper_d + 0.02, v0, ledge, upper_d + 0.13, v0 + 0.1, ledge + 0.07, "decor", col,
+                         bevel=0.008, segs=1)
+            shop_box(p, tw, upper_d + 0.03, 0.35, ledge, d - 0.02, hw - 0.08, ledge + 0.025, "decor", "#8d939c",
+                     bevel=0.006, segs=1)
+            for k in range(5):
+                shop_cyl(p, tw, upper_d + 0.08 + 0.03 * (k % 2), 0.42 + 0.06 * k, ledge + 0.035, 0.016, 0.02, "decor",
+                         CHROME, segs=10)
+        else:
+            # A small toolbox and a drill on the ledge.
+            shop_box(p, tw, upper_d + 0.0, -hw + 0.12, ledge, d - 0.02, -hw + 0.62, ledge + 0.18, "decor", "#20242b",
+                     bevel=0.02, segs=2)
+            shop_box(p, tw, upper_d + 0.06, -hw + 0.27, ledge + 0.18, upper_d + 0.12, -hw + 0.47, ledge + 0.22, "decor",
+                     CHROME, bevel=0.008, segs=1)
+            shop_box(p, tw, upper_d + 0.02, 0.25, ledge, upper_d + 0.16, 0.32, ledge + 0.17, "decor", "#e0a12a",
+                     bevel=0.02, segs=2)
+            shop_box(p, tw, upper_d + 0.02, 0.32, ledge + 0.11, upper_d + 0.16, 0.48, ledge + 0.17, "decor", "#2a2b2e",
+                     bevel=0.02, segs=2)
+        return
+    # Workbench desk: thick steel top over black storage drawers edge to edge (no leg room: it's a standing desk).
+    top_t = 0.05
+    steel, black, black_edge = "#7b8088", "#18191c", "#232428"
+    shop_box(p, tw, -0.01, -hw, h - top_t, d, hw, h, "decor", steel, bevel=0.008, segs=2)
+    shop_box(p, tw, 0.0, -hw + 0.01, 0.0, d - 0.03, hw - 0.01, h - top_t, "decor", black, bevel=0.008, segs=2)
+    cols = 3
+    cw = (w - 0.04) / cols
+    rows = [0.36, 0.26, 0.2, 0.18]
+    z0, z1 = 0.09, h - top_t - 0.02
+    heights = [r * (z1 - z0) / sum(rows) for r in rows]
+    for c in range(cols):
+        v0 = -hw + 0.02 + c * cw
+        zz = z0
+        for dh in heights:
+            shop_box(p, tw, d - 0.03, v0 + 0.006, zz + 0.006, d - 0.008, v0 + cw - 0.006, zz + dh - 0.006, "decor",
+                     black_edge, bevel=0.005, segs=1)
+            hz = zz + dh - 0.035
+            shop_box(p, tw, d - 0.008, v0 + 0.06, hz - 0.006, d + 0.008, v0 + cw - 0.06, hz + 0.006, "decor", CHROME,
+                     bevel=0.003, segs=1)
+            zz += dh
+    # Monitor facing the room.
+    shop_box(p, tw, 0.06, -0.12, h, 0.22, 0.12, h + 0.015, "decor", RUBBER, bevel=0.006, segs=1)
+    shop_box(p, tw, 0.11, -0.025, h, 0.14, 0.025, h + 0.2, "decor", RUBBER)
+    shop_box(p, tw, 0.14, -0.31, h + 0.12, 0.165, 0.31, h + 0.48, "decor", RUBBER, bevel=0.008, segs=1)
+    shop_box(p, tw, 0.165, -0.295, h + 0.135, 0.167, 0.295, h + 0.465, "decor", "#2b3a52")
+    shop_box(p, tw, d - 0.32, -0.22, h, d - 0.17, 0.22, h + 0.018, "decor", "#2a2b2e", bevel=0.006, segs=1)
+    shop_box(p, tw, d - 0.28, 0.32, h, d - 0.2, 0.37, h + 0.02, "decor", "#2a2b2e", bevel=0.01, segs=1)
+    shop_cyl(p, tw, d - 0.25, -0.55, h + 0.05, 0.042, 0.1, "decor", "#e9dcc4", segs=20, bevel=0.006)
+    # Shop rag.
+    shop_box(p, tw, 0.25, 0.55, h, 0.45, 0.8, h + 0.015, "decor", "#c0392b", bevel=0.007, segs=2)
 
 CUSHION = {"mustard": "#d9a03a", "sage": "#8aa483", "cream": "#ece1cc", "rust": "#c4673f", "blush": "#e3a99a"}
 
@@ -883,6 +1045,12 @@ def build_decor():
     """Warm, lived-in props for the man cave: cushions, a throw, plants, string lights, a lamp, books."""
     deco = Part("static_decor")
     glow = Part("decor_glow")
+    # Shop pieces and the PS5 body share the decor material (vertex colors).
+    for f in LAYOUT.get("furniture", []):
+        if f["type"] in ("tool_cabinet", "workbench_desk"):
+            build_shop_piece(f, deco)
+        elif f["type"] == "console":
+            build_console_body(f, deco)
     rect = couch_frame()
     zone = next((z for z in LAYOUT.get("zones", []) if z["id"] == "man_cave"), None)
     if not rect or not zone:
@@ -1123,6 +1291,18 @@ def build_fixture(d, parent):
             p.box((-0.065, -0.02, -0.065), (0.065, 0.02, 0.065), "fixture_white_dyn", bevel=0.02, segs=3)
         p.cyl((0.03, -0.024, -0.03), 0.006, 0.004, "y", "status_led", segs=12)
         rot = fixture_frame(normal if on_wall else (0, -1))
+    elif kind == "game_console":
+        # The light bar along the front edge of the console (lying flat on the stand).
+        f = next((f for f in LAYOUT.get("furniture", []) if f["type"] == "console"), None)
+        dd, ll = (f["size"] if f else (0.2, 0.3))
+        hh = f.get("height", 0.1) if f else 0.1
+        z0 = STAND_TOP - d["position"][1]
+        cz = hh * 0.34
+        # Only the light bar is the fixture (the body is static decor, build_console_body): one draw call.
+        for zz in (z0 + cz + 0.002, z0 + hh - cz - 0.004):
+            p.box((dd / 2 - 0.012, -ll / 2 + 0.012, zz), (dd / 2 - 0.004, ll / 2 - 0.012, zz + 0.0025), "status_led")
+        facing = d.get("facing", [1, 0])
+        rot = Matrix.Rotation(math.atan2(facing[1], facing[0]), 4, "Z")
     elif kind == "temp_sensor":
         p.box((-0.03, -0.03, -0.035), (0.03, 0.03, 0.035), "fixture_white_dyn", bevel=0.01, segs=2)
         p.box((-0.022, -0.031, -0.01), (0.022, -0.029, 0.02), "thermostat_display")

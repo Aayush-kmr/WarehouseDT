@@ -116,6 +116,9 @@ export function scenarioStates(name: Scenario, devices: Device[]): HAState[] {
       case 'tv':
         out.push(st(e, k.tv ? 'on' : 'off'));
         break;
+      case 'game_console':
+        out.push(st(e, 'off'));
+        break;
       case 'soundbar':
         out.push(k.soundbar !== null ? st(e, 'on', { volume_level: k.soundbar }) : st(e, 'off', { volume_level: 0.3 }));
         break;

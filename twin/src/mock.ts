@@ -15,6 +15,10 @@ const st = (entity_id: string, state: string, attributes: Record<string, unknown
 
 export interface MockHooks {
   scenario(name: Scenario): void;
+  /** People (design 11): the activity ids from people.json, the time of day for the brain. */
+  people: { id: string; name: string }[];
+  activities: { id: string; label: string }[];
+  setHour(h: number | null): void;
   send(msg: Inbound): void;
   select(deviceId: string | null): void;
   /** Run an easter egg directly (car_rev takes a bay id). */
@@ -246,6 +250,46 @@ export function startMock(store: StateStore, devices: Device[], hooks: MockHooks
   button(eggRow, 'Couch', () => hooks.egg('comfy_couch'));
   button(eggRow, 'Diorama', () => hooks.egg('diorama'));
 
+  // --- People: presence, ghost mode, override per person; the PS5; the time of day ------------------------
+  const presence = new Map(hooks.people.map((p) => [p.id, { id: p.id, present: false, ghost: false, override: null as string | null, since: null as string | null }]));
+  const sendPeople = () => hooks.send({ type: 'people', people: [...presence.values()] });
+  for (const p of hooks.people) {
+    const r = row(p.name);
+    const st = presence.get(p.id)!;
+    button(r, 'Away', (b) => {
+      st.present = !st.present;
+      st.since = st.present ? new Date().toISOString() : null;
+      b.textContent = st.present ? 'Here' : 'Away';
+      sendPeople();
+    });
+    button(r, 'Ghost: off', (b) => {
+      st.ghost = !st.ghost;
+      b.textContent = `Ghost: ${st.ghost ? 'on' : 'off'}`;
+      sendPeople();
+    });
+    const sel = document.createElement('select');
+    for (const [v, label] of [['', 'Automatic'], ...hooks.activities.map((a) => [a.id, a.label])]) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = label;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => {
+      st.override = sel.value || null;
+      sendPeople();
+    };
+    r.appendChild(sel);
+  }
+  const house = row('House');
+  button(house, 'PS5', () =>
+    byKind('game_console').forEach((d) => {
+      const on = store.get(d.entity_id)?.state === 'playing';
+      patch(d.entity_id, on ? 'off' : 'playing', on ? { media_title: undefined } : { media_title: 'Gran Turismo 7' });
+    }),
+  );
+  slider(house, 'time of day', 0, 24, new Date().getHours(), 0.25, (v) => hooks.setHour(v));
+  button(house, 'Local time', () => hooks.setHour(null));
+
   const moods = row('Mood');
   for (const [name, [hex]] of Object.entries(MOODS)) {
     const c = new THREE.Color(hex);
@@ -260,7 +304,9 @@ export function startMock(store: StateStore, devices: Device[], hooks: MockHooks
   // Tapping a device in the browser toggles it, standing in for the app's control card.
   window.addEventListener('homedt:out', (e) => {
     const msg = (e as CustomEvent<Outbound>).detail;
-    if (msg.type === 'tap') {
+    if (msg.type === 'personTap' || msg.type === 'personLongPress' || msg.type === 'personActivity') {
+      console.debug('[twin -> app]', msg);
+    } else if (msg.type === 'tap') {
       const d = devices.find((x) => x.id === msg.deviceId);
       if (d) toggle(d);
     } else if (msg.type === 'haptic') {

@@ -4,7 +4,7 @@
 // TIER=phone renders the phone quality tier at its own pixel ratio (upscaled to 1206 x 2622 like on the device) into
 // shots/phone/, with its own stats.json.
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DIST, INSETS, PHONE, SHOTS_DIR, folderBytes, launch, openTwin, serveDist, stage } from './lib.mjs';
 
 const state = (entity_id, s, attributes = {}) => ({ call: 'send', args: [{ type: 'state', state: { entity_id, state: s, attributes } }] });
@@ -13,6 +13,16 @@ const co = (ppm) => state('sensor.kidde_co_level', String(ppm), { unit_of_measur
 const select = (id) => msg({ type: 'select', deviceId: id });
 const PARTY = [255, 61, 166];
 const MOVIE = [74, 91, 255];
+
+/** People (design 11): presence and overrides, then everyone settled at their plan. */
+const people = (list, extra = []) => [
+  ...extra,
+  { t: 0, call: 'presence', args: [list] },
+  { t: 0.05, call: 'settlePeople' },
+];
+const here = (id, override = null) => ({ id, present: true, override });
+const frame = (id, az, el, size) => ({ t: 0.1, call: 'framePerson', args: [id, az, el, size] });
+const ps5 = (s) => state('media_player.ps5', s, s === 'off' ? {} : { media_title: 'Gran Turismo 7' });
 
 /** Every shot the brief asks for. */
 export const SHOTS = {
@@ -50,6 +60,35 @@ export const SHOTS = {
   'egg-party-peak': { preset: 'man_cave', actions: [{ t: 0, call: 'egg', args: ['party'] }], at: 3.2 },
   'egg-diorama-float': { actions: [{ t: 0, call: 'egg', args: ['diorama'] }, { t: 0, call: 'tilt', args: [0.22, -0.28] }], at: 2.6 },
   'preview-garage-15': { preset: 'garage', actions: [{ t: 0, ...msg({ type: 'preview', deviceId: 'garage_door', attributes: { current_position: 15 } }) }], at: 1 },
+  // Round 6 layout (design 11.6): the cabinets and desk behind the Lamborghini, the BMWs a meter back.
+  'layout-cabinets': { frame: { box: [10.4, 0, 12.8, 12, 1.4, 18], az: 250, el: 38 } },
+  'layout-bmws': { frame: { box: [2.2, 0, 0, 5.2, 1.6, 13], az: 150, el: 30 } },
+  // Round 6 people (design 11): activities, together, away, party.
+  'people-aayush-coding': { actions: [...people([here('aayush', 'coding')]), frame('aayush', 245, 28, 2.6)], at: 2 },
+  'people-sid-under-car': {
+    actions: [{ t: 0, call: 'pinVariant', args: ['sid', 'creeper'] }, ...people([here('sid', 'fixing_car')]), frame('sid', 270, 26, 2.2)],
+    at: 2,
+  },
+  'people-both-couch': { actions: [...people([here('aayush', 'chilling'), here('sid', 'chilling')]), frame('both', 245, 30, 1.6)], at: 2 },
+  'people-both-gaming': { actions: [{ t: 0, ...ps5('playing') }, ...people([here('aayush'), here('sid')]), frame('both', 245, 30, 1.6)], at: 2 },
+  'people-away-faded': { actions: [{ t: 0.1, call: 'framePerson', args: ['both', 235, 42, 1.2] }], at: 0.5 },
+  'people-party-dance': {
+    tab: 'moods',
+    actions: [{ t: 0, call: 'mood', args: ['party', PARTY] }, ...people([here('aayush'), here('sid')]), frame('both', 235, 34, 1.4)],
+    at: 2.2,
+  },
+  // Round 6 look test (step 2, toy brick figures): each avatar alone in the warehouse light, idle, a head close-up,
+  // and both together.
+  ...Object.fromEntries(
+    ['aayush', 'sid'].flatMap((id) =>
+      [['front', 0], ['three-quarter', 35], ['head', 25, true]].map(([view, az, close]) => [
+        `people/${id}-${view}`,
+        { actions: [{ t: 0, call: 'avatarTurn', args: [id, az, !!close] }], at: 1.4 },
+      ]),
+    ),
+  ),
+  'people/both-front': { actions: [{ t: 0, call: 'avatarTurn', args: ['both', 0, false] }], at: 1.4 },
+  'people/both-three-quarter': { actions: [{ t: 0, call: 'avatarTurn', args: ['both', 30, false] }], at: 1.4 },
 };
 
 /** Shots whose stats are the party egg's budget frame (stats.json > party). */
@@ -82,6 +121,7 @@ if (isMain) {
   for (const name of names) {
     const t0 = Date.now();
     await stage(page, SHOTS[name]);
+    mkdirSync(dirname(join(OUT_DIR, `${name}.png`)), { recursive: true });
     await page.screenshot({ path: join(OUT_DIR, `${name}.png`) });
     const ms = Date.now() - t0;
     const s = await page.evaluate(() => window.__twin.debug.stats());

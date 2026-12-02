@@ -1,6 +1,6 @@
 {
-  "date": "2026-11-30T00:41:52.608Z",
-  "passed": 89,
+  "date": "2026-12-02T06:20:50.712Z",
+  "passed": 95,
   "failed": 0,
   "framing": {
     "peek": {
@@ -43,7 +43,7 @@
     {
       "name": "shown is sent once with ms since load",
       "ok": true,
-      "detail": "873 ms"
+      "detail": "1123 ms"
     },
     {
       "name": "no anchors before init",
@@ -83,7 +83,7 @@
     {
       "name": "anchors are hidden inside the inset bands",
       "ok": true,
-      "detail": "11 hidden at full"
+      "detail": "12 hidden at full"
     },
     {
       "name": "viewport peek: building inside the band with a 4% margin",
@@ -431,6 +431,36 @@
       "detail": ""
     },
     {
+      "name": "people: everyone starts away, faded at home (Sid at his desk)",
+      "ok": true,
+      "detail": "{\"id\":\"sid\",\"here\":false,\"move\":\"idle\",\"acting\":false,\"position\":[11,15.5],\"opacity\":0.4}"
+    },
+    {
+      "name": "people: Aayush arrives (door, wave, walk), codes on the couch corner and personActivity says so",
+      "ok": true,
+      "detail": "{\"id\":\"aayush\",\"here\":true,\"activity\":\"coding\",\"spot\":\"couch_corner\",\"variant\":\"laptop_sit\",\"move\":\"laptop_sit\",\"acting\":true,\"position\":[10.9,3.7],\"opacity\":1}"
+    },
+    {
+      "name": "tap on an avatar sends personTap (not a device tap)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "long press on an avatar sends personLongPress (and no comfy couch)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "avatars are never anchors-pinned devices",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "ghost mode: shown as away (leaves by the door, rests faded at home)",
+      "ok": true,
+      "detail": "{\"id\":\"aayush\",\"here\":false,\"move\":\"sit\",\"acting\":false,\"position\":[10.9,3.7],\"opacity\":0.4}"
+    },
+    {
       "name": "render on demand: no frames while nothing changes",
       "ok": true,
       "detail": "0 frames in 1.5 s"
@@ -448,7 +478,7 @@
     {
       "name": "a real tilt wakes the parallax",
       "ok": true,
-      "detail": "49 frames"
+      "detail": "48 frames"
     },
     {
       "name": "nothing is drawn while the page is hidden (app in the background)",
@@ -463,17 +493,17 @@
     {
       "name": "an iPhone picks the phone tier: lighter cars, pixel ratio 1.25, no reflection pass",
       "ok": true,
-      "detail": "phone, dpr 1.25, 334242 tris, 117 calls"
+      "detail": "phone, dpr 1.25, 349956 tris, 120 calls"
     },
     {
       "name": "no flow compiles a shader program after load (phone tier)",
       "ok": true,
-      "detail": "57 programs throughout"
+      "detail": "60 programs throughout"
     },
     {
       "name": "no frame over 50 ms in any flow (phone tier, headless, GPU-synced)",
       "ok": true,
-      "detail": "worst 9 ms (garage opening)"
+      "detail": "worst 8 ms (select)"
     },
     {
       "name": "no page errors",

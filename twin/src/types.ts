@@ -14,7 +14,7 @@ export interface Layout {
   parking: { id: string; center: Vec2; size: Vec2; model?: 'bmw_m5' | 'bmw_x5' | 'porsche_taycan' | 'lamborghini_revuelto'; color?: string }[];
   furniture: {
     id: string;
-    type: 'tv_stand' | 'u_couch' | 'table' | 'speaker';
+    type: 'tv_stand' | 'u_couch' | 'table' | 'speaker' | 'tool_cabinet' | 'workbench_desk' | 'console';
     center?: Vec2;
     size?: Vec2;
     rect?: Rect;
@@ -29,6 +29,7 @@ export type DeviceKind =
   | 'garage_door'
   | 'tv'
   | 'soundbar'
+  | 'game_console'
   | 'thermostat'
   | 'air_quality'
   | 'temp_sensor'

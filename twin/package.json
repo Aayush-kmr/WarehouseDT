@@ -17,6 +17,7 @@
     "compare": "node scripts/compare.mjs",
     "record": "node scripts/record.mjs",
     "test": "node scripts/test.mjs",
+    "test:people": "node scripts/people-test.mjs",
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
