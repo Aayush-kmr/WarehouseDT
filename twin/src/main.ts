@@ -1189,6 +1189,14 @@ const debug = {
     rig.update();
     warehouse?.updateFades(camera, instant);
   },
+  /** Frame a layout box [x0, y0, z0, x1, y1, z1] from azimuth and elevation in degrees (shots and clips). */
+  frameLayout: (b: number[], azDeg: number, elDeg: number, instant = true) => {
+    if (selectedId) select(null, false);
+    const box = new THREE.Box3().setFromPoints([P(b[0], b[1], b[2]), P(b[3], b[4], b[5])]);
+    rig.frameBoxFrom(box, (azDeg * Math.PI) / 180, (elDeg * Math.PI) / 180, instant);
+    rig.update();
+    warehouse?.updateFades(camera, instant);
+  },
   /** Tap a layout point `count` times through the gesture layer (2 = a double tap). */
   tapLayout: (x: number, y: number, z: number, count = 1) => {
     camera.updateMatrixWorld();

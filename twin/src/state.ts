@@ -37,3 +37,6 @@ export const num = (v: unknown, fallback = 0): number => {
 
 export const isOn = (s: HAState | undefined): boolean =>
   !!s && ['on', 'open', 'opening', 'playing', 'paused', 'idle', 'heat', 'heating'].includes(s.state);
+
+/** A game console counts as on unless it is off, in standby or unavailable (design 11.3: "not off"). */
+export const consoleOn = (s: HAState | undefined): boolean => !!s && !['off', 'standby', 'unavailable', 'unknown'].includes(s.state);

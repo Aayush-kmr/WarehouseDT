@@ -29,6 +29,7 @@ export type DeviceKind =
   | 'garage_door'
   | 'tv'
   | 'soundbar'
+  | 'game_console'
   | 'thermostat'
   | 'air_quality'
   | 'temp_sensor'

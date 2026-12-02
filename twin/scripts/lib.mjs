@@ -62,7 +62,7 @@ export async function openTwin(browser, url, viewport = PHONE, { query = 'shots'
 
 /**
  * Stage a shot with the clock frozen. `spec`: state, tab, insets (name), preset (or `tabCamera` for
- * the tab's own camera, `login` for the login pose), reduce, online, actions [{ t, call, args }] run on
+ * the tab's own camera, `login` for the login pose, `frame: { box, az, el }` for a layout box), reduce, online, actions [{ t, call, args }] run on
  * the twin clock from t = 0 (the scene settles first), and `at`, the capture time.
  */
 export async function stage(page, spec) {
@@ -88,6 +88,7 @@ export async function stage(page, spec) {
       d.tab(spec.tab ?? 'devices', true);
       if (spec.login) d.login();
       else if (spec.tabCamera) d.tabCamera(spec.tab ?? 'devices', true);
+      else if (spec.frame) d.frameLayout(spec.frame.box, spec.frame.az, spec.frame.el, true);
       else d.camera(spec.preset ?? 'overview', true);
       d.settle();
       d.render();

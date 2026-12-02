@@ -50,6 +50,9 @@ export const SHOTS = {
   'egg-party-peak': { preset: 'man_cave', actions: [{ t: 0, call: 'egg', args: ['party'] }], at: 3.2 },
   'egg-diorama-float': { actions: [{ t: 0, call: 'egg', args: ['diorama'] }, { t: 0, call: 'tilt', args: [0.22, -0.28] }], at: 2.6 },
   'preview-garage-15': { preset: 'garage', actions: [{ t: 0, ...msg({ type: 'preview', deviceId: 'garage_door', attributes: { current_position: 15 } }) }], at: 1 },
+  // Round 6 layout (design 11.6): the cabinets and desk behind the Lamborghini, the BMWs a meter back.
+  'layout-cabinets': { frame: { box: [10.4, 0, 12.8, 12, 1.4, 18], az: 250, el: 38 } },
+  'layout-bmws': { frame: { box: [2.2, 0, 0, 5.2, 1.6, 13], az: 150, el: 30 } },
 };
 
 /** Shots whose stats are the party egg's budget frame (stats.json > party). */

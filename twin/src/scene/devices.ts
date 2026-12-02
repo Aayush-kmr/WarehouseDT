@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/examples/jsm/renderers/CSS2DRenderer.js';
 import type { Device, HAState, Layout } from '../types';
-import { isOn, num, type StateStore } from '../state';
+import { consoleOn, isOn, num, type StateStore } from '../state';
 import { clock, ColorFade, easeIn, easeInOut, easeOut, Fade, linear } from '../clock';
 import { P } from './coords';
 import { REFLECT_LAYER } from './reflection';
@@ -696,6 +696,26 @@ export function createDeviceView(
           const beat = env.reduceMotion() ? 1 : 0.8 + 0.2 * Math.sin(now * 10);
           const level = THREE.MathUtils.lerp(1.6 * on.value(now), (0.5 + 2.6 * vol.value(now)) * beat * (1 + 0.8 * pop), p);
           if (led) led.emissive.setRGB(0.62, 0.7, 1).multiplyScalar(level);
+          tickSelect(now);
+        },
+      };
+      break;
+    }
+    case 'game_console': {
+      // PS5 on the TV stand: the light bar glows soft white when on (any state but off/standby/unavailable).
+      const led = ownMaterial(meshesWith(fixture, 'status_led'));
+      meshesWith(fixture, 'status_led').forEach((m) => env.bloom(m));
+      root.add(hitbox(0.3));
+      const on = new Fade(0);
+      colorOf = () => C.media;
+      view = {
+        ...base,
+        update(store) {
+          const o = consoleOn(primary(store));
+          on.set(o ? 1 : 0, o ? 0.5 : 0.3, clock.now, o ? easeOut : easeIn);
+        },
+        tick(now) {
+          if (led) led.emissive.setRGB(0.75, 0.85, 1).multiplyScalar(0.15 + 2.4 * on.value(now));
           tickSelect(now);
         },
       };
