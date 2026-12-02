@@ -854,71 +854,97 @@ def shop_cyl(p, tw, u, v, z, r, depth, mat, color=None, segs=16, bevel=0.0, radi
     p.color = None
 
 
-TOOL_RED, CHROME, RUBBER = "#b3261e", "#c8ccd2", "#1c1d20"
+WOOD, WOOD_DARK, WOOD_EDGE, BRASS, CHROME, RUBBER = "#a8754a", "#7d5233", "#c08a5a", "#c9a25e", "#c8ccd2", "#1c1d20"
 
 
 def build_shop_piece(f, p):
-    """Red mechanic tool cabinets with drawers, and the heavy steel parts table used as a desk (monitor,
-    keyboard, a shop stool). Vertex colors on the shared decor material keep it to one extra draw call."""
+    """Tall warm-wood tool cabinets (drawers under a work ledge, doors above) and the heavy steel parts table
+    used as a standing desk, with black storage drawers under the top edge to edge. Vertex colors on the
+    shared decor material keep it to one extra draw call."""
     tw, d, w = shop_frame(f)
-    h = f.get("height", 1.0)
+    h = f.get("height", 1.8)
     hw = w / 2
     if f["type"] == "tool_cabinet":
-        cast = 0.09
-        for u in (0.08, d - 0.08):
-            for v in (-hw + 0.08, hw - 0.08):
-                shop_cyl(p, tw, u, v, 0.035, 0.035, 0.07, "black_metal", segs=12)
-                shop_box(p, tw, u - 0.02, v - 0.02, 0.07, u + 0.02, v + 0.02, cast, "black_metal")
-        shop_box(p, tw, 0.0, -hw, cast, d - 0.015, hw, h - 0.03, "decor", TOOL_RED, bevel=0.012, segs=2)
-        shop_box(p, tw, -0.005, -hw - 0.01, h - 0.03, d + 0.01, hw + 0.01, h, "decor", RUBBER, bevel=0.008, segs=2)
-        # Two banks of drawers, deeper at the bottom, each with a full-width chrome pull.
-        rows = [0.24, 0.17, 0.12, 0.1, 0.09, 0.08]
-        gap = 0.012
-        top = h - 0.05
-        z = cast + 0.03
-        heights = [r * (top - z) / sum(rows) for r in rows]
-        for k, bank in enumerate(((-hw + 0.025, -0.006), (0.006, hw - 0.025))):
-            zz = z
-            for i, dh in enumerate(reversed(heights) if k else heights):
-                shop_box(p, tw, d - 0.02, bank[0], zz + gap / 2, d + 0.004, bank[1], zz + dh - gap / 2, "decor",
-                         "#c42c22", bevel=0.005, segs=1)
-                hz = zz + dh - gap / 2 - 0.022
-                shop_box(p, tw, d + 0.004, bank[0] + 0.03, hz - 0.008, d + 0.02, bank[1] - 0.03, hz + 0.006, "decor",
-                         CHROME, bevel=0.003, segs=1)
+        plinth, ledge = 0.08, min(0.95, h * 0.53)
+        upper_d = min(d, 0.38)
+        # Plinth, lower carcass and its overhanging top (the work ledge).
+        shop_box(p, tw, 0.0, -hw + 0.03, 0.0, d - 0.05, hw - 0.03, plinth, "decor", WOOD_DARK, bevel=0.006, segs=1)
+        shop_box(p, tw, 0.0, -hw, plinth, d - 0.02, hw, ledge - 0.035, "decor", WOOD, bevel=0.01, segs=2)
+        shop_box(p, tw, 0.0, -hw - 0.01, ledge - 0.035, d + 0.015, hw + 0.01, ledge, "decor", WOOD_EDGE, bevel=0.008, segs=2)
+        # Three columns of drawers, deeper at the bottom, each with a small brass pull.
+        rows = [0.3, 0.24, 0.2, 0.16]
+        gap = 0.01
+        z0, z1 = plinth + 0.015, ledge - 0.05
+        heights = [r * (z1 - z0) / sum(rows) for r in rows]
+        cols = 3
+        cw = (w - 0.05) / cols
+        for c in range(cols):
+            v0 = -hw + 0.025 + c * cw
+            zz = z0
+            for dh in heights:
+                shop_box(p, tw, d - 0.02, v0 + gap / 2, zz + gap / 2, d + 0.004, v0 + cw - gap / 2, zz + dh - gap / 2,
+                         "decor", WOOD_EDGE, bevel=0.005, segs=1)
+                vm = v0 + cw / 2
+                hz = zz + dh * 0.62
+                shop_box(p, tw, d + 0.004, vm - 0.05, hz - 0.006, d + 0.018, vm + 0.05, hz + 0.006, "decor", BRASS,
+                         bevel=0.004, segs=1)
                 zz += dh
-        # Side push handle.
-        for v in (-hw - 0.05,):
-            shop_box(p, tw, 0.12, v, h - 0.2, d - 0.12, v + 0.02, h - 0.18, "decor", CHROME, bevel=0.006, segs=2)
-            for u in (0.12, d - 0.14):
-                shop_box(p, tw, u, v, h - 0.2, u + 0.02, -hw, h - 0.18, "decor", CHROME)
+        # Upper section: shallower, two doors with tall pulls, a crown on top.
+        top = h - 0.04
+        shop_box(p, tw, 0.0, -hw + 0.01, ledge, upper_d - 0.02, hw - 0.01, top, "decor", WOOD, bevel=0.01, segs=2)
+        for k, (v0, v1) in enumerate(((-hw + 0.025, -0.006), (0.006, hw - 0.025))):
+            shop_box(p, tw, upper_d - 0.02, v0, ledge + 0.05, upper_d + 0.004, v1, top - 0.03, "decor", WOOD_EDGE,
+                     bevel=0.006, segs=1)
+            # Recessed panel look: a slightly darker inset.
+            shop_box(p, tw, upper_d + 0.004, v0 + 0.06, ledge + 0.12, upper_d + 0.008, v1 - 0.06, top - 0.1, "decor",
+                     WOOD, bevel=0.004, segs=1)
+            vx = v1 - 0.05 if k == 0 else v0 + 0.05
+            shop_box(p, tw, upper_d + 0.004, vx - 0.008, ledge + 0.25, upper_d + 0.02, vx + 0.008, ledge + 0.45, "decor",
+                     BRASS, bevel=0.005, segs=1)
+        shop_box(p, tw, 0.0, -hw - 0.015, top, upper_d + 0.02, hw + 0.015, h, "decor", WOOD_DARK, bevel=0.01, segs=2)
         if f["id"].endswith("front"):
-            # Parts organizer: rows of small colored bins and a parts tray.
-            for i in range(6):
-                for j in range(2):
-                    col = ("#2f6db5", "#e0a12a", "#3c8f5a")[(i + j) % 3]
-                    v0 = -hw + 0.12 + i * 0.13
-                    shop_box(p, tw, 0.06 + j * 0.15, v0, h, 0.19 + j * 0.15, v0 + 0.11, h + 0.07 + 0.03 * j, "decor",
-                             col, bevel=0.008, segs=1)
-            shop_box(p, tw, 0.1, 0.25, h, d - 0.08, hw - 0.1, h + 0.03, "decor", "#8d939c", bevel=0.006, segs=1)
+            # Parts organizer on the ledge: small colored bins and a parts tray (the parts bench, people.json).
+            for i in range(7):
+                col = ("#2f6db5", "#e0a12a", "#3c8f5a")[i % 3]
+                v0 = -hw + 0.08 + i * 0.12
+                shop_box(p, tw, upper_d + 0.02, v0, ledge, upper_d + 0.13, v0 + 0.1, ledge + 0.07, "decor", col,
+                         bevel=0.008, segs=1)
+            shop_box(p, tw, upper_d + 0.03, 0.35, ledge, d - 0.02, hw - 0.08, ledge + 0.025, "decor", "#8d939c",
+                     bevel=0.006, segs=1)
             for k in range(5):
-                shop_cyl(p, tw, 0.2 + 0.05 * (k % 3), 0.35 + 0.08 * k, h + 0.04, 0.018, 0.02, "decor", CHROME, segs=10)
+                shop_cyl(p, tw, upper_d + 0.08 + 0.03 * (k % 2), 0.42 + 0.06 * k, ledge + 0.035, 0.016, 0.02, "decor",
+                         CHROME, segs=10)
         else:
-            # A small toolbox and a drill on top.
-            shop_box(p, tw, 0.08, -hw + 0.15, h, 0.38, -hw + 0.7, h + 0.2, "decor", "#20242b", bevel=0.02, segs=2)
-            shop_box(p, tw, 0.2, -hw + 0.3, h + 0.2, 0.26, -hw + 0.55, h + 0.24, "decor", CHROME, bevel=0.008, segs=1)
-            shop_box(p, tw, 0.15, 0.2, h, 0.3, 0.27, h + 0.18, "decor", "#e0a12a", bevel=0.02, segs=2)
-            shop_box(p, tw, 0.15, 0.27, h + 0.12, 0.3, 0.45, h + 0.18, "decor", "#2a2b2e", bevel=0.02, segs=2)
+            # A small toolbox and a drill on the ledge.
+            shop_box(p, tw, upper_d + 0.0, -hw + 0.12, ledge, d - 0.02, -hw + 0.62, ledge + 0.18, "decor", "#20242b",
+                     bevel=0.02, segs=2)
+            shop_box(p, tw, upper_d + 0.06, -hw + 0.27, ledge + 0.18, upper_d + 0.12, -hw + 0.47, ledge + 0.22, "decor",
+                     CHROME, bevel=0.008, segs=1)
+            shop_box(p, tw, upper_d + 0.02, 0.25, ledge, upper_d + 0.16, 0.32, ledge + 0.17, "decor", "#e0a12a",
+                     bevel=0.02, segs=2)
+            shop_box(p, tw, upper_d + 0.02, 0.32, ledge + 0.11, upper_d + 0.16, 0.48, ledge + 0.17, "decor", "#2a2b2e",
+                     bevel=0.02, segs=2)
         return
-    # Workbench desk: thick steel top, square legs, a lower shelf, monitor, keyboard, mug, stool.
+    # Workbench desk: thick steel top over black storage drawers edge to edge (no leg room: it's a standing desk).
     top_t = 0.05
-    steel, steel_dark = "#7b8088", "#4a4e55"
+    steel, black, black_edge = "#7b8088", "#18191c", "#232428"
     shop_box(p, tw, -0.01, -hw, h - top_t, d, hw, h, "decor", steel, bevel=0.008, segs=2)
-    for u in (0.05, d - 0.07):
-        for v in (-hw + 0.05, hw - 0.1):
-            shop_box(p, tw, u, v, 0.0, u + 0.05, v + 0.05, h - top_t, "decor", steel_dark, bevel=0.006, segs=1)
-    shop_box(p, tw, 0.05, -hw + 0.05, 0.18, d - 0.05, hw - 0.05, 0.21, "decor", steel_dark, bevel=0.005, segs=1)
-    shop_box(p, tw, 0.1, -hw + 0.15, 0.21, 0.5, -hw + 0.6, 0.45, "decor", "#c99b62", bevel=0.01, segs=1)  # parts box
-    shop_box(p, tw, 0.15, 0.3, 0.21, 0.5, 0.75, 0.36, "decor", "#2f6db5", bevel=0.01, segs=1)
+    shop_box(p, tw, 0.0, -hw + 0.01, 0.0, d - 0.03, hw - 0.01, h - top_t, "decor", black, bevel=0.008, segs=2)
+    cols = 3
+    cw = (w - 0.04) / cols
+    rows = [0.36, 0.26, 0.2, 0.18]
+    z0, z1 = 0.09, h - top_t - 0.02
+    heights = [r * (z1 - z0) / sum(rows) for r in rows]
+    for c in range(cols):
+        v0 = -hw + 0.02 + c * cw
+        zz = z0
+        for dh in heights:
+            shop_box(p, tw, d - 0.03, v0 + 0.006, zz + 0.006, d - 0.008, v0 + cw - 0.006, zz + dh - 0.006, "decor",
+                     black_edge, bevel=0.005, segs=1)
+            hz = zz + dh - 0.035
+            shop_box(p, tw, d - 0.008, v0 + 0.06, hz - 0.006, d + 0.008, v0 + cw - 0.06, hz + 0.006, "decor", CHROME,
+                     bevel=0.003, segs=1)
+            zz += dh
     # Monitor facing the room.
     shop_box(p, tw, 0.06, -0.12, h, 0.22, 0.12, h + 0.015, "decor", RUBBER, bevel=0.006, segs=1)
     shop_box(p, tw, 0.11, -0.025, h, 0.14, 0.025, h + 0.2, "decor", RUBBER)
@@ -929,20 +955,6 @@ def build_shop_piece(f, p):
     shop_cyl(p, tw, d - 0.25, -0.55, h + 0.05, 0.042, 0.1, "decor", "#e9dcc4", segs=20, bevel=0.006)
     # Shop rag.
     shop_box(p, tw, 0.25, 0.55, h, 0.45, 0.8, h + 0.015, "decor", "#c0392b", bevel=0.007, segs=2)
-    # Shop stool at the desk (seat height matches the twin's sit pose, people.ts STOOL_SEAT).
-    su = d + 0.37
-    shop_cyl(p, tw, su, 0.0, 0.64, 0.19, 0.06, "decor", "#2a2b2e", segs=28, bevel=0.025)
-    shop_cyl(p, tw, su, 0.0, 0.32, 0.03, 0.6, "decor", CHROME, segs=12)
-    shop_cyl(p, tw, su, 0.0, 0.26, 0.16, 0.025, "decor", CHROME, segs=24, radius2=0.16)
-    for k in range(5):
-        a = k * 2 * math.pi / 5
-        shop_box(p, tw, su + 0.22 * math.cos(a) - 0.02, 0.22 * math.sin(a) - 0.02, 0.0,
-                 su + 0.22 * math.cos(a) + 0.02, 0.22 * math.sin(a) + 0.02, 0.04, "decor", RUBBER, bevel=0.01, segs=1)
-    for k in range(5):
-        a = k * 2 * math.pi / 5
-        shop_box(p, tw, su + 0.11 * math.cos(a) - 0.012, 0.11 * math.sin(a) - 0.012, 0.03,
-                 su + 0.11 * math.cos(a) + 0.012, 0.11 * math.sin(a) + 0.012, 0.06, "decor", CHROME)
-
 
 CUSHION = {"mustard": "#d9a03a", "sage": "#8aa483", "cream": "#ece1cc", "rust": "#c4673f", "blush": "#e3a99a"}
 
