@@ -78,60 +78,74 @@ struct TabStage: View {
         .onAppear { if isCurrent { model.bridge.sendTab(tab) } }
     }
 
-    @ViewBuilder
+    /// One sheet for the tab, a card and Settings. It is the same view (and the same scroll view) whichever it
+    /// shows: swapping in a new one while a finger was on the old one's scroll view pulled that scroll view's
+    /// recognizers out mid-touch (the touch abort).
     private func sheet(_ metrics: SheetMetrics) -> some View {
         @Bindable var model = model
-        if let id = model.selection, let info = session.info(id: id) {
-            SheetOverlay(
-                detent: $model.detent,
-                mode: .fixed(CardHost.height(for: info)),
-                metrics: metrics,
-                onDismiss: { withAnimation(Motion.cardDismiss) { model.closeCard() } },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
-                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
-                grabberHidden: model.bridge.dioramaActive
-            ) {
-                CardHeader(info: info, morph: morph)
-            } content: {
-                CardHost(info: info)
-                    .transition(.opacity.animation(.easeOut(duration: 0.2).delay(0.1)))
-            }
-            .id("card")
-        } else if model.showSettings {
-            SheetOverlay(
-                detent: $model.detent,
-                mode: .fixed(metrics.fullHeight),
-                metrics: metrics,
-                onDismiss: { withAnimation(Motion.cardDismiss) { model.closeSettings() } },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
-                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
-                grabberHidden: model.bridge.dioramaActive
-            ) {
+        let card = model.selection.flatMap { session.info(id: $0) }
+        let person = card == nil ? model.personSelection.flatMap { model.people.person($0) } : nil
+        let settings = card == nil && person == nil && model.showSettings
+        let placing = card == nil && person == nil && !settings && model.placing
+        let mode: SheetMode = if let card { .fixed(CardHost.height(for: card)) }
+            else if let person { .fixed(PersonCard.height(mine: model.people.isMe(person.id))) }
+            else if settings { .fixed(metrics.fullHeight) }
+            else if placing { .fixed(metrics.halfHeight) }
+            else { .detents }
+        let key = card != nil ? "card" : person != nil ? "person" : settings ? "settings" : placing ? "placing" : "tab"
+        return SheetOverlay(
+            detent: $model.detent,
+            mode: mode,
+            metrics: metrics,
+            contentKey: key,
+            scrollRequest: key == "tab" && tab == .climate ? ("air", model.airScrollRequest) : nil,
+            onDismiss: {
+                withAnimation(Motion.cardDismiss) {
+                    if model.selection != nil || model.personSelection != nil { model.closeCard() }
+                    else if model.placing { model.stopPlacing() }
+                    else { model.closeSettings() }
+                }
+            },
+            onTopBlock: { if key == "tab" { topBlock = $0 } },
+            onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
+            onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
+            grabberHidden: model.bridge.dioramaActive
+        ) {
+            if let card {
+                CardHeader(info: card, morph: morph)
+            } else if let person {
+                PersonCardHeader(person: person)
+            } else if placing {
+                SheetHeader(title: "Place devices") {
+                    Button("Done") { withAnimation(Motion.cardDismiss) { model.stopPlacing() } }
+                        .ds(.headline)
+                        .foregroundStyle(model.accent.textColor)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .accessibilityIdentifier("placing.done")
+                }
+            } else if settings {
                 SheetHeader(title: "Settings") {
                     IconButton(symbol: "xmark", label: "Close", size: 36) {
                         withAnimation(Motion.cardDismiss) { model.closeSettings() }
                     }
                     .accessibilityAction(.escape) { model.closeSettings() }
                 }
-            } content: {
-                SettingsView()
-            }
-            .id("settings")
-        } else {
-            SheetOverlay(
-                detent: $model.detent,
-                metrics: metrics,
-                scrollRequest: tab == .climate ? ("air", model.airScrollRequest) : nil,
-                onTopBlock: { topBlock = $0 },
-                onTopChange: { model.sheetMoved(top: $0, screenHeight: metrics.size.height) },
-                onDrag: { model.sheetDragged(top: $0, screenHeight: metrics.size.height, interactive: $1) },
-                grabberHidden: model.bridge.dioramaActive
-            ) {
+            } else {
                 TabSheetTop(tab: tab).tabContentPhase(model.contentPhase, reduceMotion: reduceMotion)
-            } content: {
+            }
+        } content: {
+            if let card {
+                CardHost(info: card)
+                    .transition(.opacity.animation(.easeOut(duration: 0.2).delay(0.1)))
+            } else if let person {
+                PersonCard(person: person)
+            } else if placing {
+                PlaceDevicesList()
+            } else if settings {
+                SettingsView()
+            } else {
                 TabSheetBody(tab: tab).tabContentPhase(model.contentPhase, reduceMotion: reduceMotion)
             }
-            .id("tab")
         }
     }
 }
@@ -145,9 +159,13 @@ struct TabSheetTop: View {
     var body: some View {
         VStack(spacing: 2) {
             SheetHeader(title: tab.title) {
-                ProfileButton(username: session.displayUsername) {
-                    withAnimation(Motion.cardOpen) { model.openSettings() }
+                HStack(spacing: 10) {
+                    if tab == .devices { HereNowFaces() }
+                    ProfileButton(username: session.displayUsername) {
+                        withAnimation(Motion.cardOpen) { model.openSettings() }
+                    }
                 }
+                .animation(Motion.crossfade, value: model.people.anyoneHere)
             }
             switch tab {
             case .devices: DevicesStrip()
@@ -216,6 +234,7 @@ struct TwinLoadingCover: View {
                     if let timing = model.garage.lastTiming {
                         Text("Garage timing").accessibilityIdentifier("garage.timing").accessibilityValue(timing.line)
                     }
+                    TouchProbeMarker()
                     #endif
                 }
                 .font(.system(size: 1)).foregroundStyle(.clear).allowsHitTesting(false)

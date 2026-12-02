@@ -38,6 +38,9 @@ struct SheetOverlay<Top: View, Content: View>: View {
     @Binding var detent: SheetDetent
     var mode: SheetMode = .detents
     var metrics: SheetMetrics
+    /// What the sheet shows ("tab", "card", "settings"). A change resets the drag and scrolls to the top; the sheet
+    /// and its scroll view stay the same views.
+    var contentKey = ""
     /// Scroll to this ID inside the content when `tick` changes.
     var scrollRequest: (id: String, tick: Int)?
     var onDismiss: (() -> Void)?
@@ -65,6 +68,7 @@ struct SheetOverlay<Top: View, Content: View>: View {
     }
 
     private var currentTop: CGFloat { dragTop ?? targetTop }
+    private static var topAnchor: String { "sheet.top" }
     private var scrollEnabled: Bool { mode != .detents || detent == .full }
 
     var body: some View {
@@ -87,15 +91,23 @@ struct SheetOverlay<Top: View, Content: View>: View {
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    content
-                        .frame(maxWidth: .infinity, alignment: .top)
-                        .padding(.bottom, 24)
+                    VStack(spacing: 0) {
+                        Color.clear.frame(height: 0).id(Self.topAnchor)
+                        content
+                            .frame(maxWidth: .infinity, alignment: .top)
+                            .padding(.bottom, 24)
+                    }
                 }
                 .scrollDisabled(!scrollEnabled || contentDragActive)
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.hidden)
                 .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
                     scrollOffset = y
+                }
+                .onChange(of: contentKey) {
+                    dragTop = nil
+                    reset()
+                    proxy.scrollTo(Self.topAnchor, anchor: .top)
                 }
                 .onChange(of: scrollRequest?.tick) {
                     guard let id = scrollRequest?.id else { return }

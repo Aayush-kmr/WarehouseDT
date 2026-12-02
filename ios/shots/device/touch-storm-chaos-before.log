@@ -1,0 +1,26 @@
+touch-storm  chaos-before  2026-11-30T01:17:07Z  9 min  app args: -touchStorm
+rounds clean: 0 of 60
+test: Test Case '-[HomeDTUITests.TouchStormTests testTouchStorm]' failed (474.977 seconds).
+  error: -[HomeDTUITests.TouchStormTests testTouchStorm] : Failed to get matching snapshot: Not authorized for performing UI testing actions.
+new HomeDT crash reports: none
+hazards (recognizers removed while holding a touch):
+  hazard 1: UIVariableDelayLoupeGesture name=UITextInteractionNameInteractiveRefinement state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 2: UITextTapRecognizer name=UITextInteractionNameDoubleTap state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 3: UITapAndAHalfRecognizer name=UITextInteractionNameTapAndAHalf state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=true view=nil container=nil delayed=0
+  hazard 4: UIVariableDelayLoupeGesture name=UITextInteractionNameInteractiveRefinement state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 5: UITextTapRecognizer name=UITextInteractionNameDoubleTap state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 6: UITapAndAHalfRecognizer name=UITextInteractionNameTapAndAHalf state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=true view=nil container=nil delayed=0
+  hazard 7: UIScrollViewDelayedTouchesBeganGestureRecognizer name=- state=5 touches=0 activeEvents=1 delaysBegan=true delaysEnded=true view=nil container=nil delayed=0
+  hazard 8: UIScrollViewPanGestureRecognizer name=- state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 9: UIKitResponderGestureRecognizer name=- state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 10: UIVariableDelayLoupeGesture name=UITextInteractionNameInteractiveRefinement state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 11: UITextTapRecognizer name=UITextInteractionNameSingleTap state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 12: UITextTapRecognizer name=UITextInteractionNameDoubleTap state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 13: UITapAndAHalfRecognizer name=UITextInteractionNameTapAndAHalf state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=true view=nil container=nil delayed=0
+  hazard 14: UIScrollViewDelayedTouchesBeganGestureRecognizer name=- state=5 touches=0 activeEvents=1 delaysBegan=true delaysEnded=true view=nil container=nil delayed=0
+  hazard 15: UIScrollViewPanGestureRecognizer name=- state=4 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 16: UIKitResponderGestureRecognizer name=- state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 17: UIVariableDelayLoupeGesture name=UITextInteractionNameInteractiveRefinement state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 18: UITextTapRecognizer name=UITextInteractionNameSingleTap state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 19: UITextTapRecognizer name=UITextInteractionNameDoubleTap state=5 touches=1 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 20: UITapAndAHalfRecognizer name=UITextInteractionNameTapAndAHalf state=5 touches=0 activeEvents=1 delaysBegan=false delaysEnded=true view=nil container=nil delayed=0

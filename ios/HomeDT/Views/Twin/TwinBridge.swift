@@ -30,6 +30,13 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
 
     /// A device was tapped in the model.
     @ObservationIgnored var onTap: ((String) -> Void)?
+    /// An avatar was tapped or long-pressed (`personTap`, `personLongPress`, 1.4).
+    @ObservationIgnored var onPersonTap: ((String) -> Void)?
+    @ObservationIgnored var onPersonLongPress: ((String) -> Void)?
+    /// An avatar started an activity (`personActivity`, 1.4): id, activity, spot, with.
+    @ObservationIgnored var onPersonActivity: ((String, String, String?, String?) -> Void)?
+    /// Edit mode moved a device (`placed`): id, position.
+    @ObservationIgnored var onPlaced: ((String, [Double]) -> Void)?
     /// Every message the app hands to the twin, as JSON, whether or not the twin is ready yet. Tests read it.
     @ObservationIgnored var onOutgoing: ((String) -> Void)?
     /// Plays the twin's `haptic` messages.
@@ -51,11 +58,16 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
     /// Times the web content process died and the twin was reloaded (iOS ends it under memory pressure, often
     /// while the app is in the background; the model would otherwise stay blank).
     @ObservationIgnored private(set) var reloads = 0
+    @ObservationIgnored private var reloadPending = false
 
     init(motion: any MotionSource = CoreMotionSource()) {
         tilt = TiltFeed(source: motion)
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(TwinSchemeHandler(), forURLScheme: TwinSchemeHandler.scheme)
+        // No text interaction on the model: its loupe, tap-and-a-half and selection recognizers delay touches, and
+        // WebKit adds and removes them while a finger is down (part of the touch abort). Nothing in the twin is text
+        // to select.
+        config.preferences.isTextInteractionEnabled = false
         let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 402, height: 874), configuration: config)
         web.isOpaque = false
         web.backgroundColor = UIColor(red: 0x0B / 255, green: 0x0F / 255, blue: 0x1A / 255, alpha: 1)
@@ -67,6 +79,7 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         web.accessibilityElementsHidden = true
         #if DEBUG
         web.isInspectable = true
+        TouchProbe.shared.twin = web
         #endif
         webView = web
         super.init()
@@ -80,7 +93,7 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         // The bridge has no message for this; if the twin renames the layer, the labels come back.
         config.userContentController.addUserScript(WKUserScript(source: """
         (function(){var s=document.createElement('style');s.id='homedt-app';\
-        s.textContent='html,body,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent}.labels{display:none!important}';\
+        s.textContent='*{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}html,body,canvas{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-tap-highlight-color:transparent}.labels{display:none!important}';\
         (document.head||document.documentElement).appendChild(s);})()
         """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         if LaunchOptions.perf {
@@ -92,29 +105,97 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         web.scrollView.minimumZoomScale = 1
         web.scrollView.maximumZoomScale = 1
         config.userContentController.add(WeakHandler(self), name: "homedt")
-        navigation = TwinNavigation { [weak self] in self?.webContentDied() }
+        navigation = TwinNavigation(onTerminate: { [weak self] in self?.webContentDied() },
+                                    onLoadEnded: { [weak self] in
+                                        self?.webView.isUserInteractionEnabled = true
+                                        #if DEBUG
+                                        TouchProbe.shared.note("twin reload: load ended, touches on")
+                                        #endif
+                                    })
         web.navigationDelegate = navigation
+        web.uiDelegate = navigation
+        // Touches reach the model once the page has committed and finished (see `webContentDied`).
+        web.isUserInteractionEnabled = false
         web.load(URLRequest(url: TwinSchemeHandler.indexURL))
         // Hard fallback: never hold the loading state longer than 8 s.
         after(8) { $0.markShown("timeout") }
     }
 
     /// The web content process ended: load the twin again. `ready` then replays init, tab, viewport and the rest.
+    /// Never while a finger is down: committing the new page makes WebKit tear down and reinstall its text
+    /// interaction recognizers, and one that was delaying that finger's touch would abort the app.
     func webContentDied() {
         reloads += 1
         isReady = false
         anchors = [:]
-        webView.load(URLRequest(url: TwinSchemeHandler.indexURL))
+        guard !reloadPending else { return }
+        reloadPending = true
+        TouchTracker.shared.whenIdle { [weak self] in
+            guard let self else { return }
+            self.reloadPending = false
+            // A finger that lands between `load` and the commit would still be under WebKit's reinstall: the web
+            // view takes no touches until the new page has finished loading.
+            self.webView.isUserInteractionEnabled = false
+            self.webView.load(URLRequest(url: TwinSchemeHandler.indexURL))
+            #if DEBUG
+            TouchProbe.shared.note("twin reload: load (fingers down \(TouchTracker.shared.down))")
+            #endif
+        }
     }
 
     // MARK: - Hosting
 
-    /// Moves the shared web view into `container`.
-    func host(in container: UIView) {
+    // The touch abort (`-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]` inserting nil) came from the web
+    // view's own recognizers (its scroll view's pan and delayed-touches, its text interaction) being pulled out of
+    // the window's gesture environment while they held a touch: a tab switch took the old tab's slot, web view and
+    // all, out of the window, and `removeFromSuperview()` did the same on every re-host.
+    //
+    // So the web view never leaves the window once it is in one. It moves between slots with `addSubview` only
+    // (same window: UIKit keeps its recognizers registered), and a slot that is about to leave the window hands it
+    // to another active slot, or to the parking view behind the root view until one appears.
+
+    /// Slots that want the web view, oldest first. The newest one in a window gets it.
+    @ObservationIgnored private var slots: [WeakSlot] = []
+    /// Where the web view waits, inside the window and behind everything, while no slot can hold it.
+    @ObservationIgnored private var parking: UIView?
+
+    func register(_ slot: TwinHostView) {
+        slots.removeAll { $0.view == nil || $0.view === slot }
+        slots.append(WeakSlot(view: slot))
+        relocate()
+    }
+
+    func unregister(_ slot: TwinHostView) {
+        slots.removeAll { $0.view == nil || $0.view === slot }
+        relocate(leaving: slot)
+    }
+
+    /// Puts the web view in the newest active slot that is in a window (and isn't `leaving` it), else parks it.
+    func relocate(leaving: TwinHostView? = nil) {
+        let target = slots.reversed().compactMap(\.view).first { $0 !== leaving && $0.window != nil }
+        if let target {
+            move(to: target)
+            parking?.removeFromSuperview()
+            parking = nil
+        } else if webView.superview === leaving, let window = leaving?.window {
+            // Nowhere to go yet: stay in this window, behind the root view.
+            let park = parking ?? UIView()
+            park.isUserInteractionEnabled = false
+            park.frame = window.bounds
+            if park.superview !== window { window.insertSubview(park, at: 0) }
+            parking = park
+            move(to: park)
+        }
+    }
+
+    private func move(to container: UIView) {
         guard webView.superview !== container else { return }
-        webView.removeFromSuperview()
+        // `addSubview` alone: `removeFromSuperview()` first would take the web view out of the window.
         webView.frame = container.bounds
         container.addSubview(webView)
+        #if DEBUG
+        TouchProbe.shared.note("twin hosted in \(type(of: container)) inWindow=\(container.window != nil)")
+        #endif
     }
 
     // MARK: - Hub
@@ -198,6 +279,22 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         lastViewport = (t, b, interactive ?? false)
         emit(msg, replay: "viewport")
     }
+    /// Who is at the warehouse, Ghost mode, overrides and arrival times (`people`, 1.4). Replayed after `ready`.
+    func sendPeople(_ statuses: [PersonStatus]) {
+        let list: [[String: Any]] = statuses.map { s in
+            ["id": s.id, "present": s.present, "ghost": s.ghost,
+             "override": s.override.map { $0 as Any } ?? NSNull(), "since": s.since.map { $0 as Any } ?? NSNull()]
+        }
+        sendOnce("people", ["type": "people", "people": list])
+    }
+
+    /// Edit mode for Place devices (`mode`): the next floor tap after `place` moves that device.
+    func sendMode(edit: Bool) { sendOnce("mode", ["type": "mode", "mode": edit ? "edit" : "view"]) }
+    func sendPlace(_ deviceId: String) { send(["type": "place", "deviceId": deviceId]) }
+
+    /// The device map changed in the app (Place devices, Reset): the twin gets it with a fresh `init`.
+    func devicesChanged() { if isReady { sendInit() } }
+
     func sendPrefs(reduceMotion: Bool) { sendOnce("prefs", ["type": "prefs", "reduceMotion": reduceMotion]) }
     func sendStatus(online: Bool) { sendOnce("status", ["type": "status", "online": online]) }
 
@@ -278,7 +375,7 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
             previewing = []
             loadedURL = webView.url?.absoluteString
             sendInit()
-            evaluate(#"{"type":"mode","mode":"view"}"#)
+            if last["mode"] == nil { evaluate(#"{"type":"mode","mode":"view"}"#) }
             for json in last.sorted(by: { $0.key < $1.key }).map(\.value) { evaluate(json) }
             if pendingLaunchCamera {
                 pendingLaunchCamera = false
@@ -294,9 +391,17 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
         case "tap":
             if let id = body["deviceId"] as? String { onTap?(id) }
         case "placed":
-            if let id = body["deviceId"] as? String, let pos = body["position"] as? [Double], pos.count == 3 {
-                session?.updatePosition(deviceId: id, position: pos)
-            }
+            guard let id = body["deviceId"] as? String, let raw = body["position"] as? [Any], raw.count == 3 else { return }
+            let pos = raw.compactMap { ($0 as? NSNumber)?.doubleValue }
+            guard pos.count == 3 else { return }
+            if let onPlaced { onPlaced(id, pos) } else { session?.updatePosition(deviceId: id, position: pos) }
+        case "personTap":
+            if let id = body["id"] as? String { onPersonTap?(id) }
+        case "personLongPress":
+            if let id = body["id"] as? String { onPersonLongPress?(id) }
+        case "personActivity":
+            guard let id = body["id"] as? String, let activity = body["activity"] as? String else { return }
+            onPersonActivity?(id, activity, body["spot"] as? String, body["with"] as? String)
         case "anchors":
             PerfProbe.count("anchors")
             guard let raw = body["anchors"] as? [String: [Any]] else { return }
@@ -399,21 +504,69 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Hosts the shared twin web view while `active`. Only one slot is active at a time.
+/// Hosts the shared twin web view while `active` (the newest active slot in a window wins).
 struct TwinSlot: UIViewRepresentable {
     let bridge: TwinBridge
     var active = true
 
-    func makeUIView(context: Context) -> UIView {
-        let v = UIView()
-        v.backgroundColor = UIColor(red: 0x0B / 255, green: 0x0F / 255, blue: 0x1A / 255, alpha: 1)
-        if active { bridge.host(in: v) }
+    func makeUIView(context: Context) -> TwinHostView {
+        let v = TwinHostView(bridge: bridge)
+        v.active = active
         return v
     }
 
-    func updateUIView(_ v: UIView, context: Context) {
-        if active { bridge.host(in: v) }
+    func updateUIView(_ v: TwinHostView, context: Context) {
+        v.active = active
     }
+
+    static func dismantleUIView(_ v: TwinHostView, coordinator: ()) {
+        v.active = false
+    }
+}
+
+/// A slot's view. It hands the web view on before it leaves the window, never after.
+final class TwinHostView: UIView {
+    private weak var bridge: TwinBridge?
+
+    var active = false {
+        didSet {
+            guard active != oldValue, let bridge else { return }
+            if active { bridge.register(self) } else { bridge.unregister(self) }
+        }
+    }
+
+    init(bridge: TwinBridge) {
+        self.bridge = bridge
+        super.init(frame: .zero)
+        backgroundColor = UIColor(red: 0x0B / 255, green: 0x0F / 255, blue: 0x1A / 255, alpha: 1)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        // Still in the old window here: hand the web view to a slot (or the parking view) that stays in it.
+        // Active or not: an old tab's slot can still hold it when its tab leaves before the new one appears.
+        if newWindow == nil, let bridge, bridge.webView.superview === self { bridge.relocate(leaving: self) }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        // The web view may arrive while this slot is still zero-sized.
+        if let web = bridge?.webView, web.superview === self, web.frame != bounds { web.frame = bounds }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard let window else { return }
+        TouchTracker.install(on: window)
+        if active { bridge?.relocate() }
+    }
+}
+
+private struct WeakSlot {
+    weak var view: TwinHostView?
 }
 
 private struct InitMessage: Encodable {
@@ -428,12 +581,25 @@ private struct StateMessage: Encodable {
     let state: HAEntityState
 }
 
-/// The web view's navigation delegate: only to hear that the web content process ended.
+/// The web view's navigation and UI delegate: hears that the web content process ended, and refuses the
+/// long-press menu (the twin's long press is its own gesture).
 @MainActor
-private final class TwinNavigation: NSObject, WKNavigationDelegate {
+private final class TwinNavigation: NSObject, WKNavigationDelegate, WKUIDelegate {
     let onTerminate: () -> Void
-    init(_ onTerminate: @escaping () -> Void) { self.onTerminate = onTerminate }
+    /// The page finished (or failed) loading: past the commit.
+    let onLoadEnded: () -> Void
+    init(onTerminate: @escaping () -> Void, onLoadEnded: @escaping () -> Void) {
+        self.onTerminate = onTerminate
+        self.onLoadEnded = onLoadEnded
+    }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { onTerminate() }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { onLoadEnded() }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) { onLoadEnded() }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) { onLoadEnded() }
+    func webView(_ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+                 completionHandler: @escaping @MainActor (UIContextMenuConfiguration?) -> Void) {
+        completionHandler(nil)
+    }
 }
 
 /// WKUserContentController retains its handlers; this breaks the cycle.

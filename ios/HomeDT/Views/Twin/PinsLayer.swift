@@ -72,7 +72,7 @@ struct PinsLayer: View {
     private func slot(_ info: DeviceInfo, _ place: Placement?, index: Int, count: Int) -> some View {
         let waiting = unpopped?.contains(info.id) == true
         let members = place?.members ?? [info]
-        return PinFace(info: info, members: members, selected: model.selection == info.id, reduceMotion: reduceMotion, morph: morph) {
+        return PinFace(info: info, members: members, selected: (model.selection ?? model.placingDevice) == info.id, reduceMotion: reduceMotion, morph: morph) {
             if members.count > 1 { model.zoom(into: members.map(\.id)) } else { open(info.id) }
         }
         .equatable()
@@ -86,6 +86,8 @@ struct PinsLayer: View {
     }
 
     private func open(_ id: String) {
+        // Place devices: a pin picks the device to move.
+        if model.placing { model.pickForPlacing(id); return }
         withAnimation(reduceMotion ? Motion.reducedCard : Motion.cardOpen) { model.select(id) }
     }
 
@@ -105,7 +107,7 @@ struct PinsLayer: View {
         PerfProbe.count("pins.layout")
         let top = DS.Frame.safeTop + 16
         // Read here, not passed in: it changes every frame of a sheet drag, and only the pins need it.
-        return Self.place(infos, anchors: model.bridge.anchors, band: top...max(top, model.sheetTop - 34), selection: model.selection)
+        return Self.place(infos, anchors: model.bridge.anchors, band: top...max(top, model.sheetTop - 34), selection: model.selection ?? model.placingDevice)
     }
 
     static func place(_ infos: [DeviceInfo], anchors: [String: PinAnchor], band: ClosedRange<Double>, selection: String?) -> [String: Placement] {

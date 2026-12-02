@@ -127,6 +127,73 @@ final class RealHubTests: XCTestCase {
         XCTAssertTrue(showsUsername, "Settings should show the login username: sign out and sign in again on this build")
     }
 
+    /// Round 6 (design.md 11) against hub-people's dev hub: presence, Ghost mode and the PS5 from the hub reach the
+    /// strip, cards and rows; only your own card has the picker, and its choice lands in your activity helper.
+    /// scripts/realhub.sh runs hub/dev/people.sh for each `people` step.
+    func testPeopleAgainstDevHub() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HOMEDT_REAL_HUB"] == "1", "run via scripts/realhub.sh")
+        continueAfterFailure = false
+        step("people reset")
+        let app = launch()
+        XCTAssertTrue(app.tabBars.buttons["Devices"].waitForExistence(timeout: 15), "not signed in: sign in on the simulator first")
+        App.waitForTwin(app, settle: 2)
+        let aayush = App.element(app, "herenow.aayush"), sid = App.element(app, "herenow.sid")
+        let line = { (e: XCUIElement) in e.value as? String ?? "" }
+        XCTAssertTrue(sid.waitForExistence(timeout: 10), "no Here now strip")
+        XCTAssertTrue(App.waitFor(timeout: 20) { line(sid).lowercased().contains("here") && line(aayush).lowercased().contains("here") },
+                      "both should be here: \(line(aayush)) / \(line(sid))")
+        XCTAssertTrue(App.element(app, "herenow.face.sid").exists)
+        App.settle(1)
+        snap("realhub-people-strip")
+
+        // Sid leaves: Away. Aayush in Ghost mode: Away to anyone else.
+        step("people out sid")
+        XCTAssertTrue(App.waitFor(timeout: 30) { line(sid) == "Away" }, "Sid never showed away: \(line(sid))")
+        step("people ghost aayush on")
+        let mine = App.element(app, "activity.automatic")
+        XCTAssertTrue(App.waitFor(timeout: 20) { line(aayush) == "Away" || line(aayush).hasPrefix("Ghost mode") }, "Ghost mode didn't reach the app: \(line(aayush))")
+        App.settle(1)
+        snap("realhub-people-away")
+        step("people ghost aayush off")
+        step("people in sid")
+        XCTAssertTrue(App.waitFor(timeout: 30) { line(sid).lowercased().contains("here") }, "Sid never came back: \(line(sid))")
+
+        // The PS5 from the hub: a read-only row and card with the game.
+        step("people ps5 play") // Gran Turismo 7, people.sh's default
+        let ps5 = App.element(app, "row.ps5")
+        XCTAssertTrue(App.waitFor(timeout: 30) { (ps5.value as? String ?? "").contains("Gran Turismo 7") }, "PS5 row: \(ps5.value as? String ?? "")")
+        App.dragSheet(app, toY: 106)
+        ps5.tap()
+        XCTAssertTrue(App.element(app, "card.console").waitForExistence(timeout: 5))
+        App.settle(1)
+        snap("realhub-ps5-card")
+        app.buttons["card.close"].tap()
+        App.settle(1)
+        App.dragSheet(app, toY: 335)
+
+        // Cards: the picker only on your own (the signed-in user's person, by user_id); its choice reaches the hub.
+        var owners: [String] = []
+        for (id, tile) in [("sid", sid), ("aayush", aayush)] {
+            tile.tap()
+            XCTAssertTrue(App.element(app, "person.\(id)").waitForExistence(timeout: 5))
+            App.settle(1)
+            if id == "sid" { snap("realhub-person-card-sid") }
+            if mine.waitForExistence(timeout: 1.5) {
+                owners.append(id)
+                App.element(app, "activity.working").tap()
+                step("state input_select.homedt_activity_\(id) working")
+                App.element(app, "activity.automatic").tap()
+                step("state input_select.homedt_activity_\(id) automatic")
+            }
+            app.buttons["card.close"].tap()
+            App.settle(1)
+        }
+        XCTAssertLessThanOrEqual(owners.count, 1, "a picker showed on more than one card: \(owners)")
+        print("HOMEDT_PEOPLE picker on: \(owners.first.map { "\($0)'s card only (signed in as \($0)), writes checked on the hub" } ?? "no card (signed in as someone without a person, homedt-test)")")
+        step("people ps5 off")
+        step("people reset")
+    }
+
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-realhub"] + extra

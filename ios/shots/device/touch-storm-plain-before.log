@@ -1,0 +1,8 @@
+touch-storm  plain-before  2026-11-30T00:41:10Z  8 min  app args: 
+rounds clean: 10 of 30
+test: Test Case '-[HomeDTUITests.TouchStormTests testTouchStorm]' failed (483.174 seconds).
+  error: -[HomeDTUITests.TouchStormTests testTouchStorm] : XCTAssertEqual failed: ("2") is not equal to ("0") - a recognizer was removed while holding a touch: _UIFlexInteractionPanGestureRecognizer name=com.apple.UIKit._UIFlexInteraction.Pan state=4 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+new HomeDT crash reports: none
+hazards (recognizers removed while holding a touch):
+  hazard 1: _UIFlexInteractionPanGestureRecognizer name=com.apple.UIKit._UIFlexInteraction.Pan state=4 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0
+  hazard 2: _UIFlexInteractionPanGestureRecognizer name=com.apple.UIKit._UIFlexInteraction.Pan state=4 touches=0 activeEvents=1 delaysBegan=false delaysEnded=false view=nil container=nil delayed=0

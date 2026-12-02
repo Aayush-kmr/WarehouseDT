@@ -7,6 +7,9 @@ struct HomeDTApp: App {
     @State private var model: AppModel
 
     init() {
+        #if DEBUG
+        TouchProbe.shared.install()
+        #endif
         let session = Session()
         let model = AppModel()
         // Bound here too, not only when the UI appears: a region event can launch the app in the background.
@@ -122,6 +125,7 @@ struct AppRoot: View {
             try? await Task.sleep(for: .milliseconds(200))
             withAnimation(Motion.cardOpen) { model.select(id) }
         }
+        TouchProbe.shared.runStorm(model: model, session: session)
         #endif
         if let egg = LaunchOptions.egg {
             // Once the model is on screen, give the twin the same input the real trigger would.

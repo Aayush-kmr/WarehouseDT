@@ -1,0 +1,4 @@
+touch-storm  sim-try3  2026-12-02T04:18:49Z  11 min  simulator app args: -touchStorm
+rounds clean (alive, no risky hazard): 9 of 20
+last round: HOMEDT_STORM_ROUND 10 alive=true risky=1 hazards=6 twin=202
+test: 

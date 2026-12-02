@@ -325,4 +325,69 @@ final class ScreenshotTests: XCTestCase {
         App.settle(1.5)
         snap("recenter-visible")
     }
+
+    // MARK: Round 6 (design.md 11)
+
+    /// The Here now strip, Sid's card (no picker for Aayush) and Aayush's own card with the picker.
+    func testPeople() {
+        let app = App.launch()
+        App.waitForTwin(app)
+        let sid = App.element(app, "herenow.sid")
+        XCTAssertTrue(sid.waitForExistence(timeout: 5), "no Here now strip")
+        XCTAssertTrue(App.element(app, "herenow.face.sid").exists, "no faces next to the title while people are here")
+        snap("people-strip")
+
+        sid.tap()
+        XCTAssertTrue(App.element(app, "person.sid").waitForExistence(timeout: 5), "Sid's card didn't open")
+        XCTAssertFalse(App.element(app, "activity.automatic").exists, "Aayush can't set Sid's activity")
+        App.settle(1)
+        snap("person-card-sid")
+
+        app.buttons["card.close"].tap()
+        App.settle(0.8)
+        App.element(app, "herenow.aayush").tap()
+        XCTAssertTrue(App.element(app, "activity.automatic").waitForExistence(timeout: 15), "no picker on your own card")
+        App.element(app, "activity.coding").tap()
+        XCTAssertTrue(App.waitFor(timeout: 5) { App.element(app, "activity.coding").isSelected }, "Coding didn't stick")
+        App.settle(1)
+        snap("person-card-me-picker")
+    }
+
+    /// Ghost mode on in Settings: everyone else sees you as away.
+    func testGhostMode() {
+        let app = App.launch(["-settings"])
+        App.waitForTwin(app)
+        let toggle = app.switches["ghost.toggle"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5), "no Ghost mode in Settings")
+        XCTAssertEqual(toggle.value as? String, "0")
+        toggle.tap()
+        XCTAssertTrue(App.waitFor(timeout: 5) { toggle.value as? String == "1" }, "Ghost mode didn't turn on")
+        App.settle(1)
+        snap("ghost-mode")
+    }
+
+    /// The PS5's read-only card while a game plays.
+    func testPS5Card() {
+        let app = App.launch(["-open", "ps5", "-scenario", "ps5_playing"])
+        App.waitForTwin(app)
+        XCTAssertTrue(App.element(app, "card.console").waitForExistence(timeout: 5))
+        XCTAssertTrue(App.containing(app, "Gran Turismo 7").exists)
+        snap("ps5-card")
+    }
+
+    /// Settings > Place devices: edit mode, a device picked, waiting for a floor tap.
+    func testPlaceDevices() {
+        let app = App.launch(["-settings"])
+        App.waitForTwin(app)
+        let place = app.buttons["Place devices"]
+        XCTAssertTrue(place.waitForExistence(timeout: 5))
+        place.tap()
+        App.settle(1.5)
+        let row = App.element(app, "place.thermostat")
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "no device list in Place devices")
+        row.tap()
+        XCTAssertTrue(App.waitFor(timeout: 3) { (App.element(app, "placing.hint").label).contains("Thermostat") })
+        App.settle(1)
+        snap("place-devices")
+    }
 }
