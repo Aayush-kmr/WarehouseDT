@@ -852,8 +852,8 @@ The warehouse is Sid's, and he and Aayush are both admins. Each has their own Ho
 
 ### 11.1 Look
 
-- **Sims-like:** believable proportions (not chibi, not pixel, not voxel), stylized and soft, warm shading that matches the cozy model, expressive faces and hands at phone scale. Our own design: no Sims trademarks (no plumbob diamond).
-- **Aayush:** wavy dark hair swept up, round dark tortoise glasses, short beard, grey quarter-zip over a white tee, dark trousers, silver watch, and his laptop covered in colourful stickers.
+- **Tiny storybook people:** small and cute, about 3 heads tall, rounded soft shapes with no sharp edges, simple dot eyes with a highlight, flat warm colors with soft shading that matches the cozy model, a little bob when they walk. Charm over detail; recognizable at phone size by hair, glasses, beard and clothes. (Sims-like realistic bodies were tried on 2026-12-02 and dropped as stiff.)
+- **Aayush:** wavy dark hair swept up, thick dark glasses, short beard, grey quarter-zip over a white tee, dark trousers, silver watch, and his laptop covered in colourful stickers.
 - **Sid:** curly dark hair, slim, black zip jacket over a dark maroon shirt, dark jeans, thin silver chain. A work variant for car jobs: sleeves pushed up, a shop rag in the back pocket, a wrench.
 - Reference photos stay on the Mac in a gitignored folder and are never committed or shipped.
 - **Marker:** a small soft disc on the floor under each avatar in their marker color (Aayush `#A259FF`, Sid `#5AC8FA`), and a name tag that appears when the avatar is selected.
