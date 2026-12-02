@@ -216,6 +216,7 @@ struct TwinLoadingCover: View {
                     if let timing = model.garage.lastTiming {
                         Text("Garage timing").accessibilityIdentifier("garage.timing").accessibilityValue(timing.line)
                     }
+                    TouchProbeMarker()
                     #endif
                 }
                 .font(.system(size: 1)).foregroundStyle(.clear).allowsHitTesting(false)
