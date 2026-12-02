@@ -79,6 +79,7 @@ export async function stage(page, spec) {
       d.carLights(0, 0);
       d.select(null, true);
       d.resetEggs();
+      d.clearShotCam?.();
       d.tilt(0, 0, true);
       d.setState(spec.state ?? 'idle');
       d.snapGarage();

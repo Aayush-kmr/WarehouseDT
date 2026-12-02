@@ -4,7 +4,7 @@
 // TIER=phone renders the phone quality tier at its own pixel ratio (upscaled to 1206 x 2622 like on the device) into
 // shots/phone/, with its own stats.json.
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DIST, INSETS, PHONE, SHOTS_DIR, folderBytes, launch, openTwin, serveDist, stage } from './lib.mjs';
 
 const state = (entity_id, s, attributes = {}) => ({ call: 'send', args: [{ type: 'state', state: { entity_id, state: s, attributes } }] });
@@ -53,6 +53,15 @@ export const SHOTS = {
   // Round 6 layout (design 11.6): the cabinets and desk behind the Lamborghini, the BMWs a meter back.
   'layout-cabinets': { frame: { box: [10.4, 0, 12.8, 12, 1.4, 18], az: 250, el: 38 } },
   'layout-bmws': { frame: { box: [2.2, 0, 0, 5.2, 1.6, 13], az: 150, el: 30 } },
+  // Round 6 look test (step 2): each avatar alone in the warehouse light, idle, from four sides and a close-up.
+  ...Object.fromEntries(
+    ['aayush', 'sid'].flatMap((id) =>
+      [['front', 0], ['three-quarter', 35], ['side', 90], ['back', 180], ['face', 20, true]].map(([view, az, close]) => [
+        `people/${id}-${view}`,
+        { actions: [{ t: 0, call: 'avatarTurn', args: [id, az, !!close] }], at: 1.4 },
+      ]),
+    ),
+  ),
 };
 
 /** Shots whose stats are the party egg's budget frame (stats.json > party). */
@@ -85,6 +94,7 @@ if (isMain) {
   for (const name of names) {
     const t0 = Date.now();
     await stage(page, SHOTS[name]);
+    mkdirSync(dirname(join(OUT_DIR, `${name}.png`)), { recursive: true });
     await page.screenshot({ path: join(OUT_DIR, `${name}.png`) });
     const ms = Date.now() - t0;
     const s = await page.evaluate(() => window.__twin.debug.stats());

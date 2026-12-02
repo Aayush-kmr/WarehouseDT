@@ -23,6 +23,8 @@ import { SCENARIOS, scenarioStates, type Scenario } from './scenarios';
 import { moodPalette, startMock } from './mock';
 import { Eggs } from './eggs';
 import { buildSurroundings, type Surroundings } from './scene/surroundings';
+import bundledPeople from '../../contracts/people.json';
+import { Avatar, AVATAR_IDS, movesOf } from './people/avatars';
 
 const params = new URLSearchParams(location.search);
 const SHOTS = params.has('shots');
@@ -96,6 +98,9 @@ let halos: LampHalos | undefined;
 let revFx: RevFx | undefined;
 let surroundings: Surroundings | undefined;
 let views: DeviceView[] = [];
+let avatars: Avatar[] = [];
+let shotCam: { pos: THREE.Vector3; target: THREE.Vector3; fov: number } | undefined;
+const peopleFile = bundledPeople as unknown as { people: { id: string; home_spot: string }[]; spots: { id: string; position: [number, number]; facing?: [number, number] }[] };
 const viewsRoot = new THREE.Group();
 viewsRoot.name = 'devices';
 let mode: 'view' | 'edit' = 'view';
@@ -219,6 +224,7 @@ async function load(): Promise<void> {
     // Proxies only draw into shadow maps and the floor reflection.
     proxies: quality.shadows || quality.reflection,
   });
+  const peopleP = Promise.all([...AVATAR_IDS.map((id) => loadGLTF(renderer.gl, `./models/people/${id}.glb`)), loadGLTF(renderer.gl, './models/people/moves.glb')]);
   const [envMap, gltf] = await Promise.all([loadEnvironment(renderer.gl), gltfP]);
   scene.environment = envMap;
   warehouse = setupWarehouse(gltf, layout);
@@ -253,6 +259,20 @@ async function load(): Promise<void> {
     for (const m of c.lightMeshes) renderer.addBloom(m);
     c.setLights(0, 0);
     c.reduceMotion = reduceMotion;
+  }
+  const people = await peopleP;
+  const clips = movesOf(people[people.length - 1]);
+  avatars = AVATAR_IDS.map((id, i) => new Avatar(id, people[i], clips));
+  for (const a of avatars) {
+    const home = peopleFile.spots.find((sp) => sp.id === peopleFile.people.find((p) => p.id === a.id)?.home_spot);
+    if (home) a.place(home.position[0], home.position[1], ...(home.facing ?? [0, -1]));
+    a.play('idle', 0);
+    for (const m of a.meshes) {
+      m.castShadow = quality.shadows;
+      if (m.castShadow) m.layers.enable(SHADOW_LAYER);
+      m.layers.enable(REFLECT_LAYER);
+    }
+    scene.add(a.root);
   }
   halos = new LampHalos(cars);
   scene.add(halos.mesh, halos.floor);
@@ -763,6 +783,7 @@ function frame(): void {
     for (const v of views) v.tick(now, dt);
     eggs.update(now);
     for (const c of cars) c.update(now);
+    for (const a of avatars) a.update(now);
     halos?.update();
     revFx?.update(now, reduceMotion);
     warehouse.garage?.update(camera, now);
@@ -845,6 +866,18 @@ function frame(): void {
       return p;
     });
   rig.update(now);
+  if (shotCam) {
+    // Look test shots: a plain portrait camera on the avatar (the rig keeps the building framing rules).
+    camera.position.copy(shotCam.pos);
+    camera.lookAt(shotCam.target);
+    camera.fov = shotCam.fov;
+    camera.near = 0.1;
+    camera.far = 80;
+    camera.shiftY = 0;
+    camera.updateProjectionMatrix();
+    camera.updateMatrix();
+    camera.updateMatrixWorld(true);
+  }
   const fog = scene.fog as THREE.Fog;
   fog.near = Math.max(25, rig.view.dist + 10);
   fog.far = Math.max(60, rig.view.dist + 45);
@@ -1197,6 +1230,28 @@ const debug = {
     rig.update();
     warehouse?.updateFades(camera, instant);
   },
+  /** Look test turnaround: one avatar alone on open floor in its idle, the camera at `azDeg` around it
+   * (0 = in front), full length or a head and shoulders close-up. */
+  avatarTurn: (id: string, azDeg: number, closeup = false, at: [number, number] = [6.1, 15.2]) => {
+    for (const a of avatars) a.root.visible = a.id === id;
+    const a = avatars.find((x) => x.id === id);
+    if (!a) return;
+    a.place(at[0], at[1], 0, -1);
+    a.play('idle', 0);
+    const [x, z] = at;
+    // Camera at azDeg around the avatar (0 = in front: it faces layout -z), slightly above eye level.
+    const az = (azDeg * Math.PI) / 180;
+    const dist = closeup ? 1.25 : 2.05;
+    const ty = closeup ? 1.6 : 0.9;
+    shotCam = { pos: P(x + Math.sin(az) * dist, ty + (closeup ? 0.06 : 0.25), z - Math.cos(az) * dist), target: P(x, ty, z), fov: closeup ? 26 : 54 };
+    clock.wake();
+  },
+  /** Back to the rig's camera after a look test shot. */
+  clearShotCam: () => {
+    shotCam = undefined;
+    for (const a of avatars) a.root.visible = true;
+  },
+  avatars: () => avatars.map((a) => ({ id: a.id, clip: a.clipName, clips: a.clips, position: toLayout(a.root.position), visible: a.root.visible })),
   /** Tap a layout point `count` times through the gesture layer (2 = a double tap). */
   tapLayout: (x: number, y: number, z: number, count = 1) => {
     camera.updateMatrixWorld();
