@@ -24,8 +24,11 @@ import { moodPalette, startMock } from './mock';
 import { Eggs } from './eggs';
 import { buildSurroundings, type Surroundings } from './scene/surroundings';
 import bundledPeople from '../../contracts/people.json';
-import { Avatar, AVATAR_IDS } from './people/avatars';
+import type { Avatar } from './people/avatars';
 import { BODY_STYLES, type BodyStyle } from './people/bodies';
+import { People } from './people/people';
+import type { PeopleFile } from './people/brain';
+import { consoleOn, isOn } from './state';
 
 const params = new URLSearchParams(location.search);
 const SHOTS = params.has('shots');
@@ -100,8 +103,13 @@ let revFx: RevFx | undefined;
 let surroundings: Surroundings | undefined;
 let views: DeviceView[] = [];
 let avatars: Avatar[] = [];
+let people: People | undefined;
+/** Last mood scene (design 11.3: party mood means dancing). */
+let moodName = '';
+/** Time of day for the people (mock panel and scripts); undefined uses the local clock. */
+let hourOverride: number | undefined;
 let shotCam: { pos: THREE.Vector3; target: THREE.Vector3; fov: number } | undefined;
-const peopleFile = bundledPeople as unknown as { people: { id: string; home_spot: string }[]; spots: { id: string; position: [number, number]; facing?: [number, number] }[] };
+const peopleFile = bundledPeople as unknown as PeopleFile;
 const viewsRoot = new THREE.Group();
 viewsRoot.name = 'devices';
 let mode: 'view' | 'edit' = 'view';
@@ -260,17 +268,23 @@ async function load(): Promise<void> {
     c.setLights(0, 0);
     c.reduceMotion = reduceMotion;
   }
+  // People (design 11): the avatars, their brain and paths. Everyone starts away until the app says otherwise.
   const style = (BODY_STYLES.find((st) => st === params.get('avatar')) ?? 'minifig') as BodyStyle;
-  avatars = AVATAR_IDS.map((id) => new Avatar(id, style));
-  for (const a of avatars) {
-    const home = peopleFile.spots.find((sp) => sp.id === peopleFile.people.find((p) => p.id === a.id)?.home_spot);
-    if (home) a.place(home.position[0], home.position[1], ...(home.facing ?? [0, -1]));
-    a.play('idle');
-    a.mesh.castShadow = quality.shadows;
-    if (a.mesh.castShadow) a.mesh.layers.enable(SHADOW_LAYER);
-    a.mesh.layers.enable(REFLECT_LAYER);
-    scene.add(a.root);
-  }
+  people = new People(
+    {
+      layout,
+      file: peopleFile,
+      personActivity: (id, activity, spot, withId) => send({ type: 'personActivity', id, activity, spot, ...(withId ? { with: withId } : {}) }),
+      reduceMotion: () => reduceMotion,
+    },
+    style,
+  );
+  avatars = people.avatars;
+  // In the floor reflection (full tier); no shadow passes (the marker disc grounds them, and it keeps draw calls in budget).
+  for (const a of avatars) a.mesh.layers.enable(REFLECT_LAYER);
+  scene.add(people.root);
+  people.setWorld(houseWorld());
+  people.update(clock.now);
   halos = new LampHalos(cars);
   scene.add(halos.mesh, halos.floor);
   const shadows = mergeContactShadows(cars);
@@ -410,8 +424,15 @@ function updateBrightness(instant = false): void {
   }
 }
 
+let garageWas = '';
 store.onChange((entityId) => {
   clock.wake();
+  const garage = devices.find((d) => d.kind === 'garage_door');
+  if (garage && entityId === garage.entity_id) {
+    const st = store.get(entityId)?.state ?? '';
+    if (st === 'opening' && garageWas !== 'opening' && garageWas !== '') people?.garageOpening();
+    garageWas = st;
+  }
   if (!online) return; // offline: device lights hold their last state (design 5.3)
   for (const v of views) {
     if (!v.entities.includes(entityId)) continue;
@@ -420,6 +441,21 @@ store.onChange((entityId) => {
   }
   updateBrightness();
 });
+
+/** What the house is doing, for the people's brain (design 11.3). */
+function houseWorld() {
+  const ps5 = store.get(devices.find((d) => d.kind === 'game_console')?.entity_id);
+  const tv = store.get(devices.find((d) => d.kind === 'tv')?.entity_id);
+  const title = ps5?.attributes['media_title'];
+  const d = new Date();
+  return {
+    ps5: consoleOn(ps5),
+    ps5Title: consoleOn(ps5) && typeof title === 'string' && title ? title : undefined,
+    tv: isOn(tv),
+    party: moodName === 'party',
+    hour: hourOverride ?? d.getHours() + d.getMinutes() / 60,
+  };
+}
 
 /** Design 9.5: show a control's result before Home Assistant confirms it. Visual only. */
 function preview(msg: Extract<Inbound, { type: 'preview' }>): void {
@@ -451,6 +487,13 @@ rig.onTap = (x, y) => {
       placingId = undefined;
       anchorsDirty = true;
     }
+    return;
+  }
+  // People first (they stand in front of devices); a tap elsewhere clears the name tag.
+  const person = people?.pick(raycaster.ray);
+  people?.select(person ?? null);
+  if (person) {
+    send({ type: 'personTap', id: person });
     return;
   }
   const view = deviceAt();
@@ -487,6 +530,12 @@ function carAt(): CarRig | undefined {
 rig.onLongPress = (x, y) => {
   if (!warehouse || eggs.dioramaUp || mode === 'edit') return;
   setPointer(x, y);
+  // Long-press an avatar: the app shows the activity picker (only for the signed-in person's own).
+  const person = people?.pick(raycaster.ray);
+  if (person) {
+    send({ type: 'personLongPress', id: person });
+    return;
+  }
   const statics = ['static_man_cave', 'static_decor'].map((n) => warehouse!.root.getObjectByName(n)).filter((o): o is THREE.Object3D => !!o);
   const hit = raycaster.intersectObjects(statics, true)[0];
   const mat = (hit?.object as THREE.Mesh | undefined)?.material as THREE.Material | undefined;
@@ -705,6 +754,7 @@ function handle(msg: Inbound): void {
       select(msg.deviceId);
       break;
     case 'mood': {
+      moodName = String(msg.name ?? '').trim().toLowerCase();
       const [r, g, b] = Array.isArray(msg.color) ? msg.color : [255, 255, 255];
       playMood(String(msg.name ?? ''), new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace));
       break;
@@ -733,6 +783,9 @@ function handle(msg: Inbound): void {
       break;
     case 'shake':
       eggs.shake();
+      break;
+    case 'people':
+      if (Array.isArray(msg.people)) people?.setPresence(msg.people.filter((p) => p && typeof p.id === 'string'));
       break;
     case 'prefs':
       setReduceMotion(!!msg.reduceMotion);
@@ -780,7 +833,10 @@ function frame(): void {
     for (const v of views) v.tick(now, dt);
     eggs.update(now);
     for (const c of cars) c.update(now);
-    for (const a of avatars) a.update(now);
+    if (people) {
+      people.setWorld(houseWorld());
+      people.update(now);
+    }
     halos?.update();
     revFx?.update(now, reduceMotion);
     warehouse.garage?.update(camera, now);
@@ -930,6 +986,7 @@ function busyReasons(now: number, first = false): string[] {
   if (add('camera moved', camMoved) || add('camera rig', rig.busy(now)) || add('eggs', eggs.busy(now))) return out;
   if (add('dissolve', pendingCut || renderer.dissolve.alpha > 0.001) || add('garage', warehouse?.garage?.busy(now))) return out;
   if (add('cars', cars.some((c) => c.busy(now)))) return out;
+  if (add('people', people?.busy(now))) return out;
   for (const v of views) if (add(`device ${v.device.id}`, v.busy?.(now))) return out;
   if (add('mood wave', mood.mesh?.visible)) return out;
   if (add('CO alert haze', !reduceMotion && haze.alert.value(now) > 0.001)) return out; // the haze keeps drifting
@@ -1051,6 +1108,9 @@ const ready = load().then(() => {
         select: (id) => select(id),
         egg: (name, arg) => debug.egg(name, arg),
         cars: cars.map((c) => ({ id: c.bay.id, model: c.bay.model })),
+        people: peopleFile.people.map((p) => ({ id: p.id, name: p.name })),
+        activities: peopleFile.activities.map((a) => ({ id: a.id, label: a.label })),
+        setHour: (h) => debug.setHour(h),
       });
     }
   }
@@ -1231,12 +1291,13 @@ const debug = {
    * (0 = in front), full length or a head and shoulders close-up. */
   avatarTurn: (id: string, azDeg: number, closeup = false, at: [number, number] = [6.1, 15.2]) => {
     const [x, z] = at;
+    if (people) people.manual = true;
     for (const a of avatars) a.root.visible = a.id === id || id === 'both';
     const shown = avatars.filter((a) => a.root.visible);
     if (!shown.length) return;
     shown.forEach((a, i) => {
       a.place(x + (shown.length > 1 ? (i - 0.5) * 0.62 : 0), z, 0, -1);
-      a.play('idle');
+      a.play('idle', 0, true);
     });
     // Camera at azDeg around the avatar (0 = in front: it faces layout -z), a little above eye level.
     const az = (azDeg * Math.PI) / 180;
@@ -1250,9 +1311,63 @@ const debug = {
   /** Back to the rig's camera after a look test shot. */
   clearShotCam: () => {
     shotCam = undefined;
+    if (people) people.manual = false;
     for (const a of avatars) a.root.visible = true;
   },
-  avatars: () => avatars.map((a) => ({ id: a.id, clip: a.clipName, triangles: a.triangles, position: toLayout(a.root.position), visible: a.root.visible })),
+  avatars: () => avatars.map((a) => ({ id: a.id, move: a.move, triangles: a.triangles, position: toLayout(a.root.position), visible: a.root.visible })),
+  // --- People (bridge 1.4, design 11) ---
+  /** Everyone's state: here, activity, spot, move, position, opacity. */
+  people: () => people?.state() ?? [],
+  /** Presence as the app sends it: [{ id, present, ghost?, override? }]. */
+  presence: (list: { id: string; present: boolean; ghost?: boolean; override?: string | null }[]) =>
+    handle({ type: 'people', people: list.map((p) => ({ ghost: false, override: null, since: null, ...p })) }),
+  /** Time of day for the people (hours, fractional); null goes back to the local clock. */
+  setHour: (h: number | null) => {
+    hourOverride = h ?? undefined;
+    clock.wake();
+  },
+  /** The brain's clock runs this many times faster (sped-up clips). */
+  peopleTimeScale: (k: number) => people && (people.timeScale = k),
+  /** Pin a variant for a person (shots): 'creeper' or 'wrench' for car jobs. */
+  pinVariant: (id: string, v: string | null) => (v ? people?.brain.pins.set(id, v as never) : people?.brain.pins.delete(id)),
+  /** Everyone away, no pins, 3 PM, real brain speed (between shots). */
+  resetPeople: () => {
+    if (!people) return;
+    for (const id of ['aayush', 'sid']) people.brain.pins.delete(id);
+    hourOverride = 15;
+    moodName = '';
+    people.reset(clock.now);
+    people.select(null);
+    debug.settlePeople();
+  },
+  /** Frame one person (or both, 'both') from azimuth and elevation in degrees, `size` meters around them. */
+  framePerson: (id: string, azDeg: number, elDeg: number, size = 2.4) => {
+    const list = avatars.filter((a) => id === 'both' || a.id === id);
+    if (!list.length) return;
+    const box = new THREE.Box3();
+    for (const a of list) {
+      const p = a.root.getWorldPosition(new THREE.Vector3());
+      box.expandByPoint(p.clone().add(new THREE.Vector3(-size / 2, 0, -size / 2)));
+      box.expandByPoint(p.clone().add(new THREE.Vector3(size / 2, a.body.height + 0.5, size / 2)));
+    }
+    rig.frameBoxFrom(box, (azDeg * Math.PI) / 180, (elDeg * Math.PI) / 180, true);
+    rig.update();
+    warehouse?.updateFades(camera, true);
+  },
+  /** Skip walks and fades: everyone at their plan (shots). */
+  settlePeople: () => {
+    people?.update(clock.now);
+    people?.settle(clock.now);
+    people?.update(clock.now);
+  },
+  /** Screen point (CSS) of a person's chest, for scripted taps. */
+  personScreen: (id: string) => {
+    const a = avatars.find((x) => x.id === id);
+    if (!a) return undefined;
+    camera.updateMatrixWorld();
+    const v = a.root.getWorldPosition(new THREE.Vector3()).setY(a.body.height * 0.55).project(camera);
+    return [((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight];
+  },
   /** Tap a layout point `count` times through the gesture layer (2 = a double tap). */
   tapLayout: (x: number, y: number, z: number, count = 1) => {
     camera.updateMatrixWorld();

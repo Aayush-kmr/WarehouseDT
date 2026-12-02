@@ -26,6 +26,8 @@ export interface Pose {
   lean: number;
   /** Vertical offset of the whole figure (hops, sitting down onto a seat). */
   lift: number;
+  /** Lying back (pi/2 flat on the back, head toward -z): the creeper under a car. */
+  lie: number;
   /** 0..1 breathing phase amount (a small chest rise). */
   breath: number;
   /** 0..1 eyes closed (bodies without eyelids may ignore it). */
@@ -46,6 +48,7 @@ export const restPose = (): Pose => ({
   sway: 0,
   lean: 0,
   lift: 0,
+  lie: 0,
   breath: 0,
   blink: 0,
 });
@@ -62,6 +65,20 @@ export interface AvatarBody {
   /** Hip height when standing (m): sitting lowers the figure by this much minus the seat height. */
   readonly hipY: number;
   apply(p: Pose): void;
+  /** A frame in meters that moves with a part, for props (a laptop on the lap, a wrench in the hand). */
+  socket(name: Socket): THREE.Object3D;
+  /** The lift that sits the figure on a seat of this height (legs forward). */
+  seatLift(seatY: number): number;
+  /** The lift that lays the figure (lie = pi/2) on a surface of this height. */
+  lieLift(surfaceY: number): number;
+}
+
+export type Socket = 'hand_l' | 'hand_r' | 'hips' | 'chest' | 'root';
+
+/** Blend two poses (t 0 = a, 1 = b) into out. */
+export function blendPose(a: Pose, b: Pose, t: number, out: Pose): Pose {
+  for (const k of Object.keys(a) as (keyof Pose)[]) out[k] = a[k] + (b[k] - a[k]) * t;
+  return out;
 }
 
 export type BodyStyle = 'minifig' | 'storybook';

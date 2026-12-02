@@ -40,6 +40,36 @@ canvas {
   white-space: nowrap;
 }
 
+.person-tag {
+  color: #fff;
+  font: 600 13px/1 -apple-system, system-ui, sans-serif;
+  padding: 5px 10px 5px 8px;
+  border-radius: 12px;
+  background: rgba(20, 20, 28, 0.78);
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.person-tag::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--marker);
+}
+
+.person-title {
+  color: #fff;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(20, 20, 28, 0.6);
+  white-space: nowrap;
+  transform: translateY(-34px);
+}
+
 body.edit-mode canvas {
   cursor: crosshair;
 }

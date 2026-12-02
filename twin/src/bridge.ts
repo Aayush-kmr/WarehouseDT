@@ -1,4 +1,5 @@
-// Implements contracts/bridge-protocol.md version 1.3 (1.1, 1.2 and 1.3 are additive over v1).
+// Implements contracts/bridge-protocol.md version 1.4 (1.1 to 1.4 are additive over v1).
+import type { PresenceIn } from './people/brain';
 import type { DeviceFile, HAState, Layout, Vec3 } from './types';
 
 export const BRIDGE_VERSION = 1;
@@ -25,7 +26,8 @@ export type Inbound =
   | { type: 'status'; online: boolean }
   | { type: 'preview'; deviceId: string; attributes?: Record<string, unknown>; clear?: boolean }
   | { type: 'tilt'; pitch: number; roll: number }
-  | { type: 'shake' };
+  | { type: 'shake' }
+  | { type: 'people'; people: PresenceIn[] };
 
 export type HapticStyle = 'light' | 'medium' | 'heavy' | 'soft' | 'rigid' | 'success' | 'warning';
 export type EggName = 'car_rev' | 'comfy_couch' | 'party' | 'diorama';
@@ -41,7 +43,10 @@ export type Outbound =
   | { type: 'haptic'; style: HapticStyle; count?: number; interval?: number }
   | { type: 'want'; tilt: boolean }
   | { type: 'egg'; name: EggName; active: boolean }
-  | { type: 'cameraMoved'; moved: boolean };
+  | { type: 'cameraMoved'; moved: boolean }
+  | { type: 'personActivity'; id: string; activity: string; spot: string; with?: string }
+  | { type: 'personTap'; id: string }
+  | { type: 'personLongPress'; id: string };
 
 interface WebkitWindow {
   webkit?: { messageHandlers?: { homedt?: { postMessage(msg: unknown): void } } };

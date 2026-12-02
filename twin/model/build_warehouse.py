@@ -798,10 +798,8 @@ def build_man_cave(static):
             rounded_rect_slab(static, cx - sx / 2, cy - sy / 2, cx + sx / 2, cy + sy / 2, hgt - 0.05, hgt, 0.18, "stone")
             rounded_rect_slab(static, cx - sx / 2 + 0.12, cy - sy / 2 + 0.18, cx + sx / 2 - 0.12, cy + sy / 2 - 0.18,
                               0.0, hgt - 0.05, 0.1, "stone")
-        elif t in ("tool_cabinet", "workbench_desk"):
-            build_shop_piece(f, static)
-        elif t == "console":
-            pass  # drawn by the game_console device fixture (fixture_ps5), so it lights up and moves with its pin
+        elif t in ("tool_cabinet", "workbench_desk", "console"):
+            pass  # built with the decor (one vertex-colored material, no extra draw call): build_decor
         elif t == "speaker":
             cx, cy = f["center"]
             hgt = f.get("height", 1.5)
@@ -855,6 +853,26 @@ def shop_cyl(p, tw, u, v, z, r, depth, mat, color=None, segs=16, bevel=0.0, radi
 
 
 WOOD, WOOD_DARK, WOOD_EDGE, BRASS, CHROME, RUBBER = "#a8754a", "#7d5233", "#c08a5a", "#c9a25e", "#c8ccd2", "#1c1d20"
+
+
+def build_console_body(f, p):
+    """The PS5 lying on the stand: white shells around a black core (static decor). Its light bar is the
+    `ps5` device fixture, so it glows when the console is on."""
+    cx, cy = f["center"]
+    dd, ll = f["size"]
+    hh = f.get("height", 0.1)
+    z0 = STAND_TOP
+    cz = hh * 0.34
+    p.color = "#eceef2"
+    p.box((cx - dd / 2, cy - ll / 2, z0 + 0.006), (cx + dd / 2, cy + ll / 2, z0 + cz), "decor", bevel=0.012, segs=3)
+    p.box((cx - dd / 2 - 0.004, cy - ll / 2 - 0.012, z0 + hh - cz), (cx + dd / 2 + 0.004, cy + ll / 2 + 0.012, z0 + hh), "decor",
+          bevel=0.014, segs=3)
+    p.color = "#15161a"
+    p.box((cx - dd / 2 + 0.012, cy - ll / 2 + 0.01, z0 + cz), (cx + dd / 2 - 0.012, cy + ll / 2 - 0.01, z0 + hh - cz), "decor",
+          bevel=0.006, segs=1)
+    for yy in (-ll / 3, ll / 3):
+        p.box((cx - 0.04, cy + yy - 0.02, z0), (cx + 0.04, cy + yy + 0.02, z0 + 0.006), "decor")
+    p.color = None
 
 
 def build_shop_piece(f, p):
@@ -1027,6 +1045,12 @@ def build_decor():
     """Warm, lived-in props for the man cave: cushions, a throw, plants, string lights, a lamp, books."""
     deco = Part("static_decor")
     glow = Part("decor_glow")
+    # Shop pieces and the PS5 body share the decor material (vertex colors).
+    for f in LAYOUT.get("furniture", []):
+        if f["type"] in ("tool_cabinet", "workbench_desk"):
+            build_shop_piece(f, deco)
+        elif f["type"] == "console":
+            build_console_body(f, deco)
     rect = couch_frame()
     zone = next((z for z in LAYOUT.get("zones", []) if z["id"] == "man_cave"), None)
     if not rect or not zone:
@@ -1268,21 +1292,15 @@ def build_fixture(d, parent):
         p.cyl((0.03, -0.024, -0.03), 0.006, 0.004, "y", "status_led", segs=12)
         rot = fixture_frame(normal if on_wall else (0, -1))
     elif kind == "game_console":
-        # Lying flat on the stand: white shells around a black core, a thin light bar along the front edge.
+        # The light bar along the front edge of the console (lying flat on the stand).
         f = next((f for f in LAYOUT.get("furniture", []) if f["type"] == "console"), None)
         dd, ll = (f["size"] if f else (0.2, 0.3))
         hh = f.get("height", 0.1) if f else 0.1
         z0 = STAND_TOP - d["position"][1]
         cz = hh * 0.34
-        p.box((-dd / 2, -ll / 2, z0 + 0.006), (dd / 2, ll / 2, z0 + cz), "fixture_white_dyn", bevel=0.012, segs=3)
-        p.box((-dd / 2 + 0.012, -ll / 2 + 0.01, z0 + cz), (dd / 2 - 0.012, ll / 2 - 0.01, z0 + hh - cz), "tv_body_dyn",
-              bevel=0.006, segs=1)
-        p.box((-dd / 2 - 0.004, -ll / 2 - 0.012, z0 + hh - cz), (dd / 2 + 0.004, ll / 2 + 0.012, z0 + hh),
-              "fixture_white_dyn", bevel=0.014, segs=3)
+        # Only the light bar is the fixture (the body is static decor, build_console_body): one draw call.
         for zz in (z0 + cz + 0.002, z0 + hh - cz - 0.004):
-            p.box((dd / 2 - 0.012, -ll / 2 + 0.012, zz), (dd / 2 - 0.006, ll / 2 - 0.012, zz + 0.002), "status_led")
-        for yy in (-ll / 3, ll / 3):
-            p.box((-0.04, yy - 0.02, z0), (0.04, yy + 0.02, z0 + 0.006), "tv_body_dyn")
+            p.box((dd / 2 - 0.012, -ll / 2 + 0.012, zz), (dd / 2 - 0.004, ll / 2 - 0.012, zz + 0.0025), "status_led")
         facing = d.get("facing", [1, 0])
         rot = Matrix.Rotation(math.atan2(facing[1], facing[0]), 4, "Z")
     elif kind == "temp_sensor":

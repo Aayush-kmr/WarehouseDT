@@ -80,6 +80,7 @@ export async function stage(page, spec) {
       d.select(null, true);
       d.resetEggs();
       d.clearShotCam?.();
+      d.resetPeople?.();
       d.tilt(0, 0, true);
       d.setState(spec.state ?? 'idle');
       d.snapGarage();

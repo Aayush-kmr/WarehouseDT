@@ -276,6 +276,40 @@ Object.assign(CLIPS, {
   },
 });
 
+// --- People clips (design 11) ----------------------------------------------------------------------------
+const presence = (t, list) => call(t, 'presence', list);
+const here = (id, override = null) => ({ id, present: true, override });
+const awayP = (id) => ({ id, present: false });
+const ps5 = (s) => state('media_player.ps5', s, s === 'off' ? {} : { media_title: 'Gran Turismo 7' });
+Object.assign(CLIPS, {
+  // Aayush arrives: fades up at the garage door, waves, walks around the BMW to the couch, opens the laptop.
+  'people-arrive': {
+    seconds: 15,
+    start: { frame: { box: [2.4, 0, 0, 12, 1.5, 5.6], az: 165, el: 42 }, at: 0.3 },
+    actions: [presence(0.4, [here('aayush', 'coding'), awayP('sid')])],
+  },
+  // A sped-up hour with both here (the brain runs 60x): routines, a PS5 session, the garage greeting.
+  'people-day': {
+    seconds: 60,
+    start: { frame: { box: [2.4, 0, 0, 12, 1.5, 5.6], az: 165, el: 42 }, actions: [presence(0, [here('aayush'), here('sid')]), call(0.05, 'settlePeople')], at: 0.2 },
+    actions: [
+      call(0, 'peopleTimeScale', 60),
+      { t: 24, ...ps5('playing') },
+      { t: 38, ...ps5('off') },
+      { t: 46, ...garage('opening', 30) },
+      { t: 49, ...garage('open', 100) },
+      { t: 54, ...garage('closing', 50) },
+      { t: 57, ...garage('closed', 0) },
+    ],
+  },
+  // Sid leaves: walks to the door, waves, fades out, and rests faded at his desk.
+  'people-leave': {
+    seconds: 22,
+    start: { frame: { box: [2.4, 0, 0, 12, 1.5, 5.6], az: 165, el: 42 }, actions: [presence(0, [here('aayush', 'coding'), here('sid', 'parts_bench')]), call(0.05, 'settlePeople')], at: 0.2 },
+    actions: [presence(0.6, [here('aayush', 'coding'), awayP('sid')])],
+  },
+});
+
 const wanted = process.argv.slice(2);
 for (const w of wanted) if (!CLIPS[w]) throw new Error(`unknown clip ${w}; clips: ${Object.keys(CLIPS).join(', ')}`);
 if (!existsSync(DIST)) throw new Error('dist/ missing: run npm run build first');

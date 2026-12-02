@@ -119,11 +119,20 @@ export class Brain {
   private here = new Map<string, { override: string | null }>();
   private world: World = { ps5: false, tv: false, party: false, hour: 12 };
   private random: () => number;
+  /** Pinned variants (shots and clips): the creeper rather than a wheel, for example. */
+  readonly pins = new Map<string, Variant>();
 
   constructor(
     readonly file: PeopleFile,
     seed = 7,
   ) {
+    this.random = rng(seed);
+  }
+
+  /** Start over (shots and clips): no plans, the same random sequence. */
+  reset(seed = 7): void {
+    this.plans.clear();
+    this.here.clear();
     this.random = rng(seed);
   }
 
@@ -258,10 +267,11 @@ export class Brain {
     const other = [...this.here.keys()].find((x) => x !== id);
     const otherPlan = other ? this.plans.get(other) : undefined;
     const until = forced ? Infinity : now + MIN_S + this.random() * (MAX_S - MIN_S);
+    const pin = this.pins.get(id);
     const make = (activity: string, spot: string, variant: Variant): Plan => ({
       activity,
       spot,
-      variant,
+      variant: pin && variantFor(activity, spot, () => 0) !== variantFor(activity, spot, () => 0.99) && [variantFor(activity, spot, () => 0), variantFor(activity, spot, () => 0.99)].includes(pin) ? pin : variant,
       forced,
       since: now,
       until,

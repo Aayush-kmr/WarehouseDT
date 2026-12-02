@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { computedTexture } from '../scene/fx';
-import type { AvatarBody, Pose } from './bodies';
+import type { AvatarBody, Pose, Socket } from './bodies';
 
 export interface MinifigLook {
   height: number;
@@ -487,6 +487,25 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
   object.scale.setScalar(U);
   object.add(mesh);
   const triangles = geo.attributes.position.count / 3;
+  // Prop sockets: frames in meters on the bones (the figure is scaled by U).
+  const sockets = new Map<Socket, THREE.Object3D>();
+  const socketAt = (name: Socket, bone: Bone, at: THREE.Vector3) => {
+    const o = new THREE.Object3D();
+    o.name = `socket_${name}`;
+    o.position.copy(at);
+    o.scale.setScalar(1 / U);
+    bones[bone].add(o);
+    sockets.set(name, o);
+  };
+  for (const [side, sx] of [['l', 1], ['r', -1]] as const) {
+    const wr = new THREE.Vector3(sx * WRIST.x, WRIST.y, WRIST.z);
+    const mid2 = new THREE.Vector3(sx * 8.2, 20.1, 1.5);
+    const claw = wr.clone().addScaledVector(wr.clone().sub(mid2).normalize(), 3.0);
+    socketAt(`hand_${side}`, `hand_${side}`, claw.sub(JOINTS[`hand_${side}`]));
+  }
+  socketAt('hips', 'hips', new THREE.Vector3());
+  socketAt('chest', 'chest', new THREE.Vector3());
+  socketAt('root', 'root', new THREE.Vector3());
 
   return {
     object,
@@ -496,9 +515,14 @@ export function buildMinifig(look: MinifigLook): AvatarBody {
     height: look.height,
     headY: (HEAD_BASE + HEAD_H / 2) * U,
     hipY: HIP_Y * U,
+    socket: (name: Socket) => sockets.get(name)!,
+    // Seated, the thighs (3.3 U thick under the hip axis) rest on the seat.
+    seatLift: (seatY: number) => seatY + 3.3 * U - HIP_Y * U,
+    // Flat on the back, the torso (3.9 U deep from its middle) rests on the surface.
+    lieLift: (surfaceY: number) => surfaceY + 3.9 * U,
     apply(p: Pose) {
       bones.root.position.set(0, p.lift / U, 0);
-      bones.root.rotation.set(0, 0, p.sway);
+      bones.root.rotation.set(-p.lie, 0, p.sway);
       bones.chest.rotation.set(p.lean, 0, 0);
       bones.chest.scale.set(1 + 0.008 * p.breath, 1 + 0.012 * p.breath, 1 + 0.008 * p.breath);
       bones.head.rotation.set(p.headNod, p.headYaw, 0);

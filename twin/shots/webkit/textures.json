@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-30T00:41:58.281Z",
+  "date": "2026-12-02T06:20:56.870Z",
   "textures": [
     {
       "where": "scene.background",
@@ -195,14 +195,6 @@
       "skipped": true
     },
     {
-      "where": "static_man_cave_9.aoMap",
-      "kind": "compressed",
-      "source": "none",
-      "width": 2048,
-      "height": 2048,
-      "skipped": true
-    },
-    {
       "where": "wall_back.aoMap",
       "kind": "compressed",
       "source": "none",
@@ -333,6 +325,33 @@
       "width": 512,
       "height": 512,
       "skipped": true
+    },
+    {
+      "where": "people_hud.uAtlas",
+      "kind": "data",
+      "source": "array",
+      "width": 512,
+      "height": 384,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "avatar_aayush.map",
+      "kind": "data",
+      "source": "array",
+      "width": 512,
+      "height": 512,
+      "speckles": 0,
+      "examples": []
+    },
+    {
+      "where": "avatar_sid.map",
+      "kind": "data",
+      "source": "array",
+      "width": 512,
+      "height": 512,
+      "speckles": 0,
+      "examples": []
     },
     {
       "where": "contact_shadow.map",

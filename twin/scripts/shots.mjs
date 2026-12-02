@@ -14,6 +14,16 @@ const select = (id) => msg({ type: 'select', deviceId: id });
 const PARTY = [255, 61, 166];
 const MOVIE = [74, 91, 255];
 
+/** People (design 11): presence and overrides, then everyone settled at their plan. */
+const people = (list, extra = []) => [
+  ...extra,
+  { t: 0, call: 'presence', args: [list] },
+  { t: 0.05, call: 'settlePeople' },
+];
+const here = (id, override = null) => ({ id, present: true, override });
+const frame = (id, az, el, size) => ({ t: 0.1, call: 'framePerson', args: [id, az, el, size] });
+const ps5 = (s) => state('media_player.ps5', s, s === 'off' ? {} : { media_title: 'Gran Turismo 7' });
+
 /** Every shot the brief asks for. */
 export const SHOTS = {
   'tab-devices': {},
@@ -53,6 +63,20 @@ export const SHOTS = {
   // Round 6 layout (design 11.6): the cabinets and desk behind the Lamborghini, the BMWs a meter back.
   'layout-cabinets': { frame: { box: [10.4, 0, 12.8, 12, 1.4, 18], az: 250, el: 38 } },
   'layout-bmws': { frame: { box: [2.2, 0, 0, 5.2, 1.6, 13], az: 150, el: 30 } },
+  // Round 6 people (design 11): activities, together, away, party.
+  'people-aayush-coding': { actions: [...people([here('aayush', 'coding')]), frame('aayush', 245, 28, 2.6)], at: 2 },
+  'people-sid-under-car': {
+    actions: [{ t: 0, call: 'pinVariant', args: ['sid', 'creeper'] }, ...people([here('sid', 'fixing_car')]), frame('sid', 270, 26, 2.2)],
+    at: 2,
+  },
+  'people-both-couch': { actions: [...people([here('aayush', 'chilling'), here('sid', 'chilling')]), frame('both', 245, 30, 1.6)], at: 2 },
+  'people-both-gaming': { actions: [{ t: 0, ...ps5('playing') }, ...people([here('aayush'), here('sid')]), frame('both', 245, 30, 1.6)], at: 2 },
+  'people-away-faded': { actions: [{ t: 0.1, call: 'framePerson', args: ['both', 235, 42, 1.2] }], at: 0.5 },
+  'people-party-dance': {
+    tab: 'moods',
+    actions: [{ t: 0, call: 'mood', args: ['party', PARTY] }, ...people([here('aayush'), here('sid')]), frame('both', 235, 34, 1.4)],
+    at: 2.2,
+  },
   // Round 6 look test (step 2, toy brick figures): each avatar alone in the warehouse light, idle, a head close-up,
   // and both together.
   ...Object.fromEntries(

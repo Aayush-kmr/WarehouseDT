@@ -565,6 +565,49 @@ const bad3 = eggMsgs.filter((m) => !ALLOWED.has(m.type));
 check('eggs and previews send only haptic, egg, want, cameraMoved, anchors or log (no service intent)', bad3.length === 0, bad3.map((m) => m.type).join(', '));
 check('every egg sent start and end', ['car_rev', 'comfy_couch', 'party', 'diorama'].every((n) => has(eggMsgs, { type: 'egg', name: n, active: true }) && has(eggMsgs, { type: 'egg', name: n, active: false })));
 
+// --- Bridge 1.4: people (design 11) -------------------------------------------------------------------------
+{
+  const P = (id, present, extra = {}) => ({ id, present, ghost: false, override: null, since: null, ...extra });
+  const person = async (id) => (await d('people')).find((x) => x.id === id);
+  await d('setHour', 15);
+  const away0 = await person('sid');
+  check('people: everyone starts away, faded at home (Sid at his desk)', !away0.here && away0.opacity < 0.5 && away0.position[0] === 11 && away0.position[1] === 15.5, JSON.stringify(away0));
+  await d('clearSent');
+  await receive({ type: 'people', people: [P('aayush', true, { override: 'coding', since: new Date().toISOString() }), P('sid', false)] });
+  await step(22);
+  sent = await sentNow();
+  const a = await person('aayush');
+  check(
+    'people: Aayush arrives (door, wave, walk), codes on the couch corner and personActivity says so',
+    has(sent, { type: 'personActivity', id: 'aayush', activity: 'coding', spot: 'couch_corner' }) && a.move === 'laptop_sit' && a.opacity === 1,
+    JSON.stringify(a),
+  );
+  await receive({ type: 'camera', preset: 'man_cave' });
+  await step(1.5);
+  const [ax, ay] = await d('personScreen', 'aayush');
+  await d('clearSent');
+  await tap1(ax, ay);
+  await step(0.3);
+  sent = await sentNow();
+  check('tap on an avatar sends personTap (not a device tap)', has(sent, { type: 'personTap', id: 'aayush' }) && !has(sent, { type: 'tap' }));
+  await d('clearSent');
+  await touch('down', 1, ax, ay);
+  await step(0.75);
+  await touch('up', 1, ax, ay);
+  await step(0.3);
+  sent = await sentNow();
+  check('long press on an avatar sends personLongPress (and no comfy couch)', has(sent, { type: 'personLongPress', id: 'aayush' }) && !has(sent, { type: 'egg', name: 'comfy_couch' }));
+  const anchorsNow = await d('anchors');
+  check('avatars are never anchors-pinned devices', Object.keys(anchorsNow).length === devices.length && Object.keys(anchorsNow).every((k) => devices.some((dv) => dv.id === k)));
+  await receive({ type: 'people', people: [P('aayush', true, { ghost: true }), P('sid', false)] });
+  await step(25);
+  const g = await person('aayush');
+  check('ghost mode: shown as away (leaves by the door, rests faded at home)', !g.here && g.opacity < 0.5 && g.position[0] === 10.9 && g.position[1] === 3.7, JSON.stringify(g));
+  await receive({ type: 'people', people: [P('aayush', false), P('sid', false)] });
+  await receive({ type: 'camera', preset: 'overview' });
+  await step(2);
+}
+
 // --- Render on demand and quality tiers (perf pass) ---------------------------------------------------
 await d('resetEggs');
 await d('resume');
@@ -644,6 +687,10 @@ check('Chrome on a Mac picks the full tier', (await d('stats')).tier === 'full')
       ['top view', (i) => i === 0 && d.camera('top', false)],
       ['offline', (i) => i === 0 && d.send({ type: 'status', online: false })],
       ['Reduce Motion cut', (i) => i === 0 && (d.send({ type: 'status', online: true }), d.send({ type: 'prefs', reduceMotion: true }), d.camera('parking', false))],
+      ['people arrive', (i) => i === 0 && (d.send({ type: 'prefs', reduceMotion: false }), d.presence([{ id: 'aayush', present: true, override: 'coding' }, { id: 'sid', present: true }]))],
+      ['people gaming', (i) => i === 0 && d.send({ type: 'state', state: { entity_id: 'media_player.ps5', state: 'playing', attributes: {} } })],
+      ['people dance', (i) => i === 0 && d.mood('party', [255, 61, 166])],
+      ['people leave', (i) => i === 0 && d.presence([{ id: 'aayush', present: false }, { id: 'sid', present: false }])],
       ['shed bloom and detail', (i) => (i === 0 ? (d.shed('bloom'), d.shed('detail')) : i === 30 && (d.shed('bloom', false), d.shed('detail', false)))],
     ];
     const out = [];

@@ -3,7 +3,9 @@
 // back the rounded figures (figure.ts).
 import * as THREE from 'three';
 import { P } from '../scene/coords';
-import { restPose, type AvatarBody, type BodyStyle, type Pose } from './bodies';
+import { blendPose, restPose, type AvatarBody, type BodyStyle, type Pose, type Socket } from './bodies';
+import { poseOf, PROPS, type Move, type MoveCtx } from './moves';
+import { PropSet } from './props';
 import { buildMinifig, type MinifigLook } from './minifig';
 import { buildFigure, type FigureLook } from './figure';
 
@@ -92,7 +94,23 @@ function storybookBody(look: FigureLook): AvatarBody {
   const { bones, rest, p: pr } = f;
   const object = new THREE.Group();
   object.add(f.mesh);
+  const sockets = new Map<Socket, THREE.Object3D>();
+  for (const [name, bone] of [
+    ['hand_l', 'hand_l'],
+    ['hand_r', 'hand_r'],
+    ['hips', 'hips'],
+    ['chest', 'chest'],
+    ['root', 'root'],
+  ] as const) {
+    const o = new THREE.Object3D();
+    bones[bone].add(o);
+    if (name.startsWith('hand')) o.position.set(0, -0.04 * pr.H, 0);
+    sockets.set(name, o);
+  }
   return {
+    socket: (name: Socket) => sockets.get(name)!,
+    seatLift: (seatY: number) => seatY + pr.legR - pr.hipY,
+    lieLift: (surfaceY: number) => surfaceY + pr.torso.rz,
     object,
     mesh: f.mesh,
     material: f.mesh.material as THREE.MeshStandardMaterial,
@@ -102,7 +120,7 @@ function storybookBody(look: FigureLook): AvatarBody {
     hipY: pr.hipY,
     apply(p: Pose) {
       bones.root.position.set(0, p.lift, 0);
-      bones.root.rotation.set(0, 0, p.sway);
+      bones.root.rotation.set(-p.lie, 0, p.sway);
       bones.chest.rotation.set(p.lean, 0, 0);
       bones.chest.scale.set(1 + 0.012 * p.breath, 1 + 0.02 * p.breath, 1 + 0.012 * p.breath);
       bones.head.position.copy(rest.head).sub(rest.chest);
@@ -128,12 +146,24 @@ const hash = (n: number): number => {
   return x - Math.floor(x);
 };
 
+const BLEND_S = 0.35;
+
 export class Avatar {
   readonly root = new THREE.Group();
   readonly body: AvatarBody;
-  clipName = 'idle';
-  private readonly seed: number;
+  readonly props: PropSet;
+  readonly seed: number;
+  move: Move = 'idle';
+  private prevMove: Move = 'idle';
+  private moveT0 = -1e9;
+  private readonly a = restPose();
+  private readonly b = restPose();
   private readonly pose = restPose();
+  /** Move context the controller keeps current (stride, seat and lie heights, where the other person is). */
+  readonly ctx: MoveCtx = { t: 0, stride: 0, seatLift: 0, lieLift: 0, toward: 0, reduceMotion: false };
+  /** Away look: faded (opacity) and desaturated. */
+  readonly away = { value: 0 };
+  private opacity = 1;
 
   constructor(
     readonly id: AvatarId,
@@ -143,8 +173,12 @@ export class Avatar {
     this.body = createBody(style, id);
     this.body.mesh.name = `avatar_${id}`;
     this.root.add(this.body.object);
-    selfLight(this.body.material);
+    selfLight(this.body.material, this.away);
+    this.body.material.userData.fades = true; // compiled both ways at load (Renderer.compile)
+    this.props = new PropSet((s) => this.body.socket(s));
     this.seed = id === 'aayush' ? 1.3 : 4.7;
+    this.ctx.seatLift = this.body.seatLift(0.44);
+    this.ctx.lieLift = this.body.lieLift(0.12);
   }
 
   get mesh(): THREE.Mesh {
@@ -156,33 +190,62 @@ export class Avatar {
   get triangles(): number {
     return this.body.triangles;
   }
+  get clipName(): Move {
+    return this.move;
+  }
 
-  /** Switch the procedural animation (only `idle` until the Round 6 animation step). */
-  play(name: string): void {
-    this.clipName = name;
+  /** Cross-fade to a move. */
+  play(move: Move, now = 0, instant = false): void {
+    if (move === this.move) return;
+    this.prevMove = this.move;
+    this.move = move;
+    this.moveT0 = instant ? -1e9 : now;
+  }
+
+  /** True while a cross-fade runs. */
+  blending(now: number): boolean {
+    return now - this.moveT0 < BLEND_S;
   }
 
   /** Pose for clock time `now`. */
   update(now: number): void {
-    const t = now + this.seed * 10;
-    const p = this.pose;
-    Object.assign(p, restPose());
-    // Idle: a gentle breathing bob, a slow look around, arms resting, an occasional blink.
-    const breath = Math.sin((t / 3.6) * Math.PI * 2);
-    p.breath = breath;
-    p.lift = 0.004 * (breath * 0.5 + 0.5);
-    p.headYaw = 0.12 * Math.sin((t / 9.7) * Math.PI * 2) * Math.max(0, Math.sin((t / 23) * Math.PI * 2));
-    p.headNod = 0.02 * Math.sin((t / 5.1) * Math.PI * 2);
-    p.armL = 0.04 + 0.02 * breath;
-    p.armR = 0.04 + 0.02 * breath;
-    p.blink = blink(t, this.seed);
-    this.body.apply(p);
+    this.ctx.t = now + this.seed * 10;
+    const k = Math.min(1, Math.max(0, (now - this.moveT0) / BLEND_S));
+    const e = k * k * (3 - 2 * k);
+    poseOf(this.move, this.ctx, this.b);
+    if (e < 1) blendPose(poseOf(this.prevMove, this.ctx, this.a), this.b, e, this.pose);
+    else Object.assign(this.pose, this.b);
+    // Blinks (bodies with eyelids), eyes shut while napping.
+    this.pose.blink = this.move === 'nap' ? 1 : blink(this.ctx.t, this.seed);
+    this.body.apply(this.pose);
+    this.props.show(PROPS[e < 0.5 ? this.prevMove : this.move]);
+  }
+
+  /** Fade (0..1) and the away look (0..1). */
+  setLook(opacity: number, away: number): void {
+    this.away.value = away;
+    if (Math.abs(opacity - this.opacity) < 1e-4) return;
+    this.opacity = opacity;
+    const m = this.body.material;
+    const transparent = opacity < 0.999;
+    if (m.transparent !== transparent) {
+      m.transparent = transparent;
+      m.needsUpdate = true;
+    }
+    m.opacity = opacity;
+    m.depthWrite = true; // one mesh: keep its own faces sorted by depth even when faded
+    this.root.visible = opacity > 0.002;
   }
 
   /** Stand at layout [x, z] facing layout direction [fx, fz]. */
   place(x: number, z: number, fx: number, fz: number, y = 0): void {
     this.root.position.copy(P(x, y, z));
     this.root.rotation.set(0, yawOf(fx, fz), 0);
+  }
+
+  /** Layout [x, z] of the avatar. */
+  get xz(): [number, number] {
+    return [this.root.position.x, -this.root.position.z];
   }
 }
 
@@ -197,20 +260,22 @@ function blink(t: number, seed: number): number {
 }
 
 /** Neutral self-light on top of the scene light: a share of the surface color is added back as emission, so
- * the figures read true to color at phone scale in the warm, dim corners. */
+ * the figures read true to color at phone scale in the warm, dim corners. `away` desaturates and dims (11.2). */
 export const AVATAR_SELF_LIGHT = { value: 0.16 };
 
-function selfLight(mat: THREE.MeshStandardMaterial): void {
+function selfLight(mat: THREE.MeshStandardMaterial, away: { value: number }): void {
   const prev = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     prev.call(mat, shader, renderer);
     shader.uniforms.uSelfLight = AVATAR_SELF_LIGHT;
+    shader.uniforms.uAway = away;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uSelfLight;')
+      .replace('#include <common>', '#include <common>\nuniform float uSelfLight;\nuniform float uAway;')
       .replace(
-        '#include <emissivemap_fragment>',
-        '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uSelfLight;',
-      );
+        '#include <color_fragment>',
+        '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))) * 1.05, uAway * 0.85);',
+      )
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uSelfLight;');
   };
   const key = mat.customProgramCacheKey();
   mat.customProgramCacheKey = () => `${key}|selfLight`;

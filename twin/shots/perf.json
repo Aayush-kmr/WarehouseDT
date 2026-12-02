@@ -1,5 +1,5 @@
 {
-  "date": "2026-11-30T00:42:30.694Z",
+  "date": "2026-12-02T06:21:41.560Z",
   "view": {
     "width": 393,
     "height": 852,
@@ -10,11 +10,11 @@
     "full": {
       "scenarios": {
         "idle": {
-          "ms": 8.57,
-          "p90": 9.7,
-          "calls": 169,
-          "triangles": 932213,
-          "programs": 64,
+          "ms": 8.33,
+          "p90": 8.7,
+          "calls": 176,
+          "triangles": 957093,
+          "programs": 67,
           "dpr": 2,
           "canvas": [
             786,
@@ -22,11 +22,11 @@
           ]
         },
         "orbit": {
-          "ms": 8.45,
-          "p90": 9.7,
-          "calls": 169,
-          "triangles": 932213,
-          "programs": 64,
+          "ms": 8.08,
+          "p90": 8.5,
+          "calls": 176,
+          "triangles": 957093,
+          "programs": 67,
           "dpr": 2,
           "canvas": [
             786,
@@ -34,11 +34,11 @@
           ]
         },
         "sheet": {
-          "ms": 8.3,
-          "p90": 9.9,
-          "calls": 171,
-          "triangles": 932717,
-          "programs": 64,
+          "ms": 8.08,
+          "p90": 8.6,
+          "calls": 178,
+          "triangles": 957597,
+          "programs": 67,
           "dpr": 2,
           "canvas": [
             786,
@@ -46,11 +46,11 @@
           ]
         },
         "party": {
-          "ms": 9.95,
-          "p90": 11.1,
-          "calls": 134,
-          "triangles": 571943,
-          "programs": 64,
+          "ms": 9.44,
+          "p90": 9.7,
+          "calls": 141,
+          "triangles": 596823,
+          "programs": 67,
           "dpr": 2,
           "canvas": [
             786,
@@ -58,11 +58,11 @@
           ]
         },
         "climate": {
-          "ms": 9.2,
-          "p90": 10.8,
-          "calls": 175,
-          "triangles": 932225,
-          "programs": 64,
+          "ms": 8.34,
+          "p90": 8.6,
+          "calls": 182,
+          "triangles": 957105,
+          "programs": 67,
           "dpr": 2,
           "canvas": [
             786,
@@ -78,7 +78,7 @@
         },
         "change": {
           "frames": 75,
-          "draws": 12675
+          "draws": 13200
         },
         "settled": {
           "frames": 0,
@@ -89,11 +89,11 @@
     "phone": {
       "scenarios": {
         "idle": {
-          "ms": 3.21,
-          "p90": 4.1,
-          "calls": 114,
-          "triangles": 331886,
-          "programs": 57,
+          "ms": 2.98,
+          "p90": 3.2,
+          "calls": 117,
+          "triangles": 347600,
+          "programs": 60,
           "dpr": 1.25,
           "canvas": [
             491,
@@ -101,11 +101,11 @@
           ]
         },
         "orbit": {
-          "ms": 3.16,
-          "p90": 4.4,
-          "calls": 114,
-          "triangles": 331886,
-          "programs": 57,
+          "ms": 3.19,
+          "p90": 3.5,
+          "calls": 117,
+          "triangles": 347600,
+          "programs": 60,
           "dpr": 1.25,
           "canvas": [
             491,
@@ -113,11 +113,11 @@
           ]
         },
         "sheet": {
-          "ms": 3.69,
-          "p90": 4.9,
-          "calls": 115,
-          "triangles": 332138,
-          "programs": 57,
+          "ms": 3.11,
+          "p90": 3.3,
+          "calls": 118,
+          "triangles": 347852,
+          "programs": 60,
           "dpr": 1.25,
           "canvas": [
             491,
@@ -125,11 +125,11 @@
           ]
         },
         "party": {
-          "ms": 3.15,
-          "p90": 4,
-          "calls": 88,
-          "triangles": 180481,
-          "programs": 57,
+          "ms": 2.88,
+          "p90": 3.3,
+          "calls": 91,
+          "triangles": 196195,
+          "programs": 60,
           "dpr": 1.25,
           "canvas": [
             491,
@@ -137,11 +137,11 @@
           ]
         },
         "climate": {
-          "ms": 3.16,
-          "p90": 4.1,
-          "calls": 120,
-          "triangles": 331898,
-          "programs": 57,
+          "ms": 2.72,
+          "p90": 2.9,
+          "calls": 123,
+          "triangles": 347612,
+          "programs": 60,
           "dpr": 1.25,
           "canvas": [
             491,
@@ -156,8 +156,8 @@
           "draws": 0
         },
         "change": {
-          "frames": 75,
-          "draws": 8550
+          "frames": 74,
+          "draws": 8658
         },
         "settled": {
           "frames": 0,
