@@ -39,6 +39,7 @@ export class Avatar {
       for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
         const sm = mat as THREE.MeshStandardMaterial;
         sm.envMapIntensity = 0.6;
+        selfLight(sm);
         this.materials.push(sm);
       }
     });
@@ -87,11 +88,29 @@ export class Avatar {
   }
 }
 
+/** Neutral self-light on top of the scene light: a share of the surface color (texture times vertex color) is
+ * added back as emission, so faces and clothes read true to color at phone scale in the warm, dim corners. */
+export const AVATAR_SELF_LIGHT = { value: 0.2 };
+
+function selfLight(mat: THREE.MeshStandardMaterial): void {
+  const prev = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    prev.call(mat, shader, renderer);
+    shader.uniforms.uSelfLight = AVATAR_SELF_LIGHT;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uSelfLight;')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uSelfLight;');
+  };
+  const key = mat.customProgramCacheKey();
+  mat.customProgramCacheKey = () => `${key}|selfLight`;
+}
+
 /** The animation clips in moves.glb, by name. */
 export function movesOf(gltf: GLTF): THREE.AnimationClip[] {
   return gltf.animations.map((clip) => {
-    // In-place clips: drop the root bone's translation so the twin owns where the avatar stands.
-    clip.tracks = clip.tracks.filter((t) => !/^root\.position$/.test(t.name));
+    // Rotations only (plus the pelvis height): the avatars' skeletons have their own proportions (narrower
+    // shoulders, a bigger head), and in-place clips leave where the avatar stands to the twin.
+    clip.tracks = clip.tracks.filter((t) => t.name.endsWith('.quaternion') || t.name === 'pelvis.position');
     return clip;
   });
 }

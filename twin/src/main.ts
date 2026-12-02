@@ -1233,16 +1233,21 @@ const debug = {
   /** Look test turnaround: one avatar alone on open floor in its idle, the camera at `azDeg` around it
    * (0 = in front), full length or a head and shoulders close-up. */
   avatarTurn: (id: string, azDeg: number, closeup = false, at: [number, number] = [6.1, 15.2]) => {
-    for (const a of avatars) a.root.visible = a.id === id;
-    const a = avatars.find((x) => x.id === id);
-    if (!a) return;
-    a.place(at[0], at[1], 0, -1);
-    a.play('idle', 0);
     const [x, z] = at;
+    for (const a of avatars) a.root.visible = a.id === id || id === 'both';
+    const shown = avatars.filter((a) => a.root.visible);
+    if (!shown.length) return;
+    shown.forEach((a, i) => {
+      a.place(x + (shown.length > 1 ? (i - 0.5) * 0.7 : 0), z, 0, -1);
+      a.play('idle', 0);
+    });
     // Camera at azDeg around the avatar (0 = in front: it faces layout -z), slightly above eye level.
     const az = (azDeg * Math.PI) / 180;
-    const dist = closeup ? 1.25 : 2.05;
-    const ty = closeup ? 1.6 : 0.9;
+    const dist = closeup ? 1.25 : id === 'both' ? 2.7 : 2.05;
+    // Close-ups aim at the head (the avatars' heights differ).
+    shown[0].model.updateMatrixWorld(true);
+    const headY = shown[0].model.getObjectByName('Head')?.getWorldPosition(new THREE.Vector3()).y ?? 1.55;
+    const ty = closeup ? headY + 0.06 : 0.9;
     shotCam = { pos: P(x + Math.sin(az) * dist, ty + (closeup ? 0.06 : 0.25), z - Math.cos(az) * dist), target: P(x, ty, z), fov: closeup ? 26 : 54 };
     clock.wake();
   },

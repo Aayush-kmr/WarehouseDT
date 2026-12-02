@@ -7,6 +7,7 @@ or `npm run avatars` from twin/. Writes twin/public/models/people/moves.glb: the
 per clip, in place (no root motion; the twin walks the avatars along its own paths).
 """
 
+import math
 import os
 import subprocess
 import tempfile
@@ -71,6 +72,35 @@ def relax(act, bone_pred, k):
                 kp.handle_right[1] += d
 
 
+def swing(act, arm, bone, axis, angle):
+    """Turn a bone by `angle` about an armature-space axis on every key (pose space: R^-1 D R q)."""
+    rest = arm.data.bones[bone].matrix_local.to_quaternion()
+    delta = rest.inverted() @ Quaternion(axis, angle) @ rest
+    fcs = {fc.array_index: fc for fc in fcurves_of(act) if fc.data_path == f'pose.bones["{bone}"].rotation_quaternion'}
+    if len(fcs) != 4:
+        return
+    n = min(len(fc.keyframe_points) for fc in fcs.values())
+    for i in range(n):
+        q = Quaternion([fcs[c].keyframe_points[i].co[1] for c in range(4)])
+        r = delta @ q
+        for c in range(4):
+            kp = fcs[c].keyframe_points[i]
+            d = r[c] - kp.co[1]
+            kp.co[1] = r[c]
+            kp.handle_left[1] += d
+            kp.handle_right[1] += d
+
+
+def body_axes(arm):
+    b = arm.data.bones
+    up = (b["Head"].head_local - b["pelvis"].head_local).normalized()
+    left = (b["clavicle_l"].tail_local - b["clavicle_r"].tail_local).normalized()
+    fwd = left.cross(up).normalized()
+    if (b["ball_l"].head_local - b["foot_l"].head_local).dot(fwd) < 0:
+        fwd = -fwd
+    return up, left, fwd
+
+
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=SRC)
@@ -88,6 +118,17 @@ def main():
         # Casual hands: the library's fists open into a loose curl; the idle stands a little narrower.
         if name not in GRIP:
             relax(act, lambda b: b.startswith(FINGERS), 0.6)
+        if name in ("idle", "chat"):
+            # Arms closer to the body: relaxed, not an A-pose.
+            up, left, fwd = body_axes(arm)
+            for side, sgn in (("l", 1), ("r", -1)):
+                ang = math.radians(9) * sgn
+                # Pick the turn direction that brings the hanging arm in toward the body.
+                down = -up
+                test = Quaternion(fwd, ang) @ down
+                if test.dot(left) * sgn > 0:
+                    ang = -ang
+                swing(act, arm, f"upperarm_{side}", fwd, ang)
         if name == "idle":
             # Narrower stance, less of a hero hunch.
             relax(act, lambda b: b.startswith("thigh"), 0.35)

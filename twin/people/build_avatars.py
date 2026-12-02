@@ -79,22 +79,24 @@ def srgb_to_linear(hexstr):
 # Colors are sRGB hex. Slim factors pull the surface toward the bone (1 = unchanged).
 STYLE = {
     "aayush": dict(
-        skin="#cf9d7e", height=1.78,
+        skin="#cf9d7e", height=1.79, sleeve_up="r", tattoo="r",
         slim=dict(upperarm=0.66, lowerarm=0.82, torso=0.8, chest=0.7, thigh=0.88, calf=0.92, neck=0.85),
         top=dict(kind="quarter_zip", color="#a3a5a9", trim="#8b8d92", inner="#f1efea", zip="#6b4a33"),
         bottoms="#2d2f35", shoes=("#e9e6df", "#f6f4ef"),
         hair=dict(kind="swept", color="#1d1612"), beard="#1d1612", brows="#1a1410",
-        glasses="#3b2416", watch=True, chain=False,
+        glasses="#1f140e", watch="r", chain=False,
     ),
     "sid": dict(
-        skin="#8a6249", height=1.71,
+        skin="#b07a62", height=1.68, sleeve_up=None, tattoo=None,
         slim=dict(upperarm=0.6, lowerarm=0.78, torso=0.74, chest=0.64, thigh=0.82, calf=0.88, neck=0.8),
         top=dict(kind="open_jacket", color="#1c1d21", trim="#2a2b30", inner="#4a1822", zip="#9a9ca1"),
         bottoms="#262a33", shoes=("#1d1e22", "#e9e7e2"),
         hair=dict(kind="curly", color="#17110e"), beard=None, brows="#16100c",
-        glasses=None, watch=False, chain=True,
+        glasses=None, watch=None, chain=True,
     ),
 }
+
+RESHAPE = dict(clavicle=0.8, chest=0.9, head=1.08)
 
 HEAD = {"Head", "neck_01"}
 FINGERS = ("index", "middle", "ring", "pinky", "thumb")
@@ -136,6 +138,7 @@ def load_base():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     objs = import_gltf(os.path.join(SRC, "characters", "Superhero_Male_FullBody.gltf"))
     arm = next(o for o in objs if o.type == "ARMATURE")
+    arm.animation_data_clear()
     body = next(o for o in objs if o.type == "MESH" and o.name.startswith("SuperHero"))
     eyes = next(o for o in objs if o.type == "MESH" and o.name.startswith("Eyes"))
     brows = next(o for o in objs if o.type == "MESH" and o.name.startswith("Eyebrows"))
@@ -146,12 +149,18 @@ def load_base():
         strip_colors(o)
         weld(o)
     # Thin the base body once, before anything is made from it (clothes keep straight cut lines this way).
+    # The face keeps every vertex.
+    dom = dominant_bones(body)
+    thin = body.vertex_groups.new(name="_thin")
+    thin.add([i for i, b in enumerate(dom) if region(b) not in ("head", "neck")], 1.0, "REPLACE")
     bpy.context.view_layer.objects.active = body
     dec = body.modifiers.new("Decimate", "DECIMATE")
-    dec.ratio = 0.62
+    dec.ratio = 0.58
+    dec.vertex_group = "_thin"
     dec.use_symmetry = True
     dec.symmetry_axis = "X"
     bpy.ops.object.modifier_apply(modifier=dec.name)
+    body.vertex_groups.remove(body.vertex_groups["_thin"])
     return arm, body, eyes, brows
 
 
@@ -304,7 +313,7 @@ def vc_material(name):
 BODY_BVH = None
 
 
-def garment(body, arm, name, pred, offset, drape, mat, hem_in=True, flatten=(), collar=None, skirt=None, cuts=()):
+def garment(body, arm, name, pred, offset, drape, mat, hem_in=True, flatten=(), collar=None, skirt=None, cuts=(), bunch=()):
     """Duplicate the body faces whose vertices all satisfy pred(index, world_pos, bone) and drape them: each
     pass smooths the surface and pushes it back to at least `offset` outside the body, so fabric bridges over
     muscles and hollows instead of following them. `flatten` levels open edges to a straight hem
@@ -382,6 +391,11 @@ def garment(body, arm, name, pred, offset, drape, mat, hem_in=True, flatten=(), 
                 v.co += Vector((0, 0, height)) - d * inward
             res2 = bmesh.ops.extrude_edge_only(bm, edges=[e for e in bm.edges if e.is_boundary and all(v in nv for v in e.verts)])
             nv2 = [g for g in res2["geom"] if isinstance(g, bmesh.types.BMVert)]
+            tag = bm.faces.layers.int.get("part") or bm.faces.layers.int.new("part")
+            collar_verts = set(nv) | set(nv2)
+            for f in bm.faces:
+                if any(v in collar_verts for v in f.verts):
+                    f[tag] = 1  # collar
             for v in nv2:
                 d = Vector((v.co.x - cen.x, v.co.y - cen.y, 0))
                 v.co += Vector((0, 0, height * 0.15)) - d * inward * 0.5
@@ -401,6 +415,16 @@ def garment(body, arm, name, pred, offset, drape, mat, hem_in=True, flatten=(), 
                 # Clear the trousers (about 1.6 cm out) and the seat: the hem hangs over them.
                 push_out(nv, offset + 0.02)
                 edges = [g for g in res["geom"] if isinstance(g, bmesh.types.BMEdge) and all(v in nv for v in g.verts)]
+    # Pushed-up sleeves bunch: the last few centimeters stand off further.
+    bm.normal_update()
+    for pt, nrm, width, extra in bunch:
+        if extra <= 0:
+            continue
+        for v in bm.verts:
+            k = (v.co - pt).dot(nrm)
+            if -width < k <= 0.001 and (v.co - pt).length < 0.12:
+                v.co += v.normal * extra * (1 - abs(k) / width) ** 0.5
+    smooth_openings(bm, 6)
     # Straight seams for the color regions (jacket front, hem band, cuffs): slice the surface with planes.
     for co, no in cuts:
         bmesh.ops.bisect_plane(bm, geom=list(bm.verts) + list(bm.edges) + list(bm.faces), dist=1e-5,
@@ -410,6 +434,10 @@ def garment(body, arm, name, pred, offset, drape, mat, hem_in=True, flatten=(), 
         edges = [e for e in bm.edges if e.is_boundary]
         res = bmesh.ops.extrude_edge_only(bm, edges=edges)
         new_verts = set(g for g in res["geom"] if isinstance(g, bmesh.types.BMVert))
+        tag = bm.faces.layers.int.get("part") or bm.faces.layers.int.new("part")
+        for f in bm.faces:
+            if f[tag] == 0 and any(v in new_verts for v in f.verts):
+                f[tag] = 2  # folded-in edge
         for v in new_verts:
             n = Vector()
             for e in v.link_edges:
@@ -422,6 +450,19 @@ def garment(body, arm, name, pred, offset, drape, mat, hem_in=True, flatten=(), 
     bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
     ob = new_object(name, bm, arm, body, mat)
     return ob, None
+
+
+def smooth_openings(bm, iters):
+    """Soft fabric edges: each open edge loop is smoothed along itself (in its own plane), so collars, hems and
+    cuffs are round instead of following the triangles."""
+    for _ in range(iters):
+        moves = {}
+        for v in bm.verts:
+            nb = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+            if len(nb) == 2:
+                moves[v] = (nb[0].co + nb[1].co) / 2
+        for v, target in moves.items():
+            v.co = v.co * 0.5 + target * 0.5
 
 
 def surface_line(ob, pts, fs, lift=0.003):
@@ -463,11 +504,12 @@ def paint_object(ob, fn):
     bm = bmesh.new()
     bm.from_mesh(ob.data)
     lay = color_layer(bm)
+    tag = bm.faces.layers.int.get("part")
     mw = ob.matrix_world
     nm = mw.to_3x3()
     for f in bm.faces:
         c = mw @ f.calc_center_median()
-        col = fn(c, (nm @ f.normal).normalized())
+        col = fn(c, (nm @ f.normal).normalized(), f[tag] if tag else 0)
         if col:
             cc = (*srgb_to_linear(col), 1.0)
             for l in f.loops:
@@ -579,8 +621,8 @@ def style_hair(hair, kind, fs, head_top, head_center):
 
 
 def curly_cap(cap, head_center, fs, seed=3):
-    """Curly hair from the buzzed cap: subdivide once, then raise rounded clumps (curl centers scattered over the
-    cap), fuller on top and short at the sides and nape, with the forehead line kept clear."""
+    """Short curly hair close to the head, from the buzzed cap: subdivide once, then raise small rounded curls
+    (centers scattered over the cap), a little fuller on top, short at the sides and nape."""
     rng = np.random.default_rng(seed)
     bm = bmesh.new()
     bm.from_mesh(cap.data)
@@ -589,9 +631,9 @@ def curly_cap(cap, head_center, fs, seed=3):
     mw, mwi = cap.matrix_world, cap.matrix_world.inverted()
     world = [mw @ v.co for v in bm.verts]
     # Curl centers: random cap vertices.
-    idx = rng.choice(len(world), size=min(160, len(world)), replace=False)
+    idx = rng.choice(len(world), size=min(260, len(world)), replace=False)
     centers = [world[i] for i in idx]
-    radii = 0.016 + 0.01 * rng.random(len(centers))
+    radii = 0.011 + 0.007 * rng.random(len(centers))
     for v, p in zip(bm.verts, world):
         rel = p - head_center
         up = max(0.0, min(1.0, (rel.z + 0.02) / 0.1))  # 0 at the ears, 1 on top
@@ -602,7 +644,7 @@ def curly_cap(cap, head_center, fs, seed=3):
             if d < r:
                 k = 1 - (d / r) ** 2
                 bump = max(bump, k)
-        lift = (0.004 + 0.03 * up) * (0.55 + 0.45 * bump)
+        lift = (0.003 + 0.011 * up) * (0.45 + 0.55 * bump)
         if front > 0.06 and rel.z < 0.07:
             lift *= 0.6  # keep the hairline low over the forehead
         n = (mw.to_3x3() @ v.normal).normalized()
@@ -611,6 +653,173 @@ def curly_cap(cap, head_center, fs, seed=3):
     bm.free()
     for poly in cap.data.polygons:
         poly.use_smooth = True
+
+
+
+# --- Friendlier faces, Sims-like proportions -----------------------------------------------------------
+
+def soften_face(body, eyes, brows, fs, tex_path):
+    """The base face is a chiseled hero. Softer and friendlier: smooth the head (eyelids kept), narrow the
+    jaw and chin, lift the mouth corners into a small smile, and raise the inner ends of the brows."""
+    le, re_, _ = eye_centers(eyes)
+    em = (le + re_) / 2
+    img = bpy.data.images.load(tex_path, check_existing=False)
+    w, h = img.size
+    tex = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    mw, mwi = body.matrix_world, body.matrix_world.inverted()
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    uvl = bm.loops.layers.uv[0]
+    dom = dominant_bones(body)
+    bm.verts.ensure_lookup_table()
+    head = [v for v in bm.verts if region(dom[v.index]) == "head"]
+    world = {v: mw @ v.co for v in head}
+    fwd = Vector((0, -fs, 0))
+    # Lips: reddish texels on the front of the face, a few centimeters under the eyes.
+    lips = []
+    for v in head:
+        p = world[v]
+        if not (em.z - 0.11 < p.z < em.z - 0.045) or (p - em).dot(fwd) < -0.01 or abs(p.x) > 0.04:
+            continue
+        uv = v.link_loops[0][uvl].uv if v.link_loops else None
+        if uv is None:
+            continue
+        c = tex[min(h - 1, int(uv.y * h)), min(w - 1, int(uv.x * w))]
+        if c[0] > c[1] * 1.45 and c[0] > c[2] * 1.45:
+            lips.append(v)
+    mouth_z = sum(world[v].z for v in lips) / len(lips) if lips else em.z - 0.075
+    corners = []
+    for sx in (1, -1):
+        side = [v for v in lips if world[v].x * sx > 0]
+        if side:
+            corners.append(max(side, key=lambda v: abs(world[v].x)))
+    log(f"  face: {len(lips)} lip verts, mouth {em.z - mouth_z:.3f} under the eyes, corners {[round(world[c].x, 3) for c in corners]}")
+    # Smooth the head, keeping the eyelids (they wrap the eyeballs).
+    head_set = set(head)
+    soft = [v for v in head if min((world[v] - le).length, (world[v] - re_).length) > 0.024
+            and all(e.other_vert(v) in head_set for e in v.link_edges)]
+    for _ in range(3):
+        bmesh.ops.smooth_vert(bm, verts=soft, factor=0.35, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    for v in head:
+        p = mw @ v.co
+        # Narrower, rounder jaw and chin.
+        below = max(0.0, min(1.0, (mouth_z + 0.01 - p.z) / 0.05))
+        front = max(0.0, min(1.0, ((p - em).dot(fwd) + 0.06) / 0.06))
+        p.x *= 1 - 0.07 * below * front
+        # Smile: mouth corners up and a touch out.
+        for c in corners:
+            d = (p - world[c]).length
+            if d < 0.016:
+                k = (1 - d / 0.016) ** 2
+                p.z += 0.0028 * k
+                p.x += 0.0008 * k * (1 if world[c].x > 0 else -1)
+        v.co = mwi @ p
+    bm.to_mesh(body.data)
+    bm.free()
+    # Brows: inner ends up a little (relaxed, not stern).
+    bw, bwi = brows.matrix_world, brows.matrix_world.inverted()
+    for v in brows.data.vertices:
+        p = bw @ v.co
+        k = max(0.0, 1 - abs(p.x) / 0.045)
+        p.z += 0.0035 * k
+        v.co = bwi @ p
+    brows.data.update()
+
+
+def reshape_rig(arm, objs, f):
+    """Sims-like proportions on the skeleton itself: shorter clavicles (narrower shoulders), a slimmer chest and
+    a slightly bigger head. Posed with scale, baked into every mesh, then applied as the new rest pose, so the
+    shared clips (rotations) still fit."""
+    bones = arm.data.bones
+    iso = ["neck_01", "clavicle_l", "clavicle_r", "upperarm_l", "upperarm_r"]
+    saved = {n: bones[n].inherit_scale for n in iso}
+    for n in iso:
+        bones[n].inherit_scale = "NONE"
+    pb = arm.pose.bones
+    for side in "lr":
+        pb[f"clavicle_{side}"].scale = (1, f["clavicle"], 1)
+    pb["spine_03"].scale = (f["chest"], 1, f["chest"])
+    pb["Head"].scale = (f["head"],) * 3
+    bpy.context.view_layer.update()
+    for ob in objs:
+        mod = next((m for m in ob.modifiers if m.type == "ARMATURE"), None)
+        if mod is None:
+            continue
+        bpy.context.view_layer.objects.active = ob
+        with bpy.context.temp_override(object=ob, active_object=ob):
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="POSE")
+    bpy.ops.pose.armature_apply(selected=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for n, v in saved.items():
+        bones[n].inherit_scale = v
+    for ob in objs:
+        m = ob.modifiers.new("Armature", "ARMATURE")
+        m.object = arm
+
+
+def raster_paint(px, size, ob, face_ok, color_at):
+    """Paint into a texture through a mesh's UVs: every texel of the selected faces gets color_at(world_pos),
+    an (rgb linear, alpha) pair or None."""
+    me = ob.data
+    uv = me.uv_layers[0].data
+    mw = ob.matrix_world
+    n3 = mw.to_3x3()
+    count = 0
+    for poly in me.polygons:
+        if not face_ok(mw @ poly.center, (n3 @ poly.normal).normalized()):
+            continue
+        li = list(poly.loop_indices)
+        for k in range(1, len(li) - 1):
+            tri = (li[0], li[k], li[k + 1])
+            uvs = np.array([uv[l].uv[:] for l in tri]) * size
+            ps = [mw @ me.vertices[me.loops[l].vertex_index].co for l in tri]
+            (ax, ay), (bx, by), (cx, cy) = uvs
+            det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(det) < 1e-9:
+                continue
+            x0, y0 = np.floor(uvs.min(0)).astype(int)
+            x1, y1 = np.ceil(uvs.max(0)).astype(int)
+            for iy in range(max(0, y0), min(size, y1 + 1)):
+                for ix in range(max(0, x0), min(size, x1 + 1)):
+                    x, y = ix + 0.5, iy + 0.5
+                    w0 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / det
+                    w1 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / det
+                    w2 = 1 - w0 - w1
+                    if w0 < -0.05 or w1 < -0.05 or w2 < -0.05:
+                        continue
+                    res = color_at(ps[0] * w0 + ps[1] * w1 + ps[2] * w2)
+                    if res:
+                        col, a = res
+                        px[iy, ix, :3] = px[iy, ix, :3] * (1 - a) + np.array(col) * a
+                        count += 1
+    return count
+
+
+def tattoo_at(a, b):
+    """A stylized ink sleeve on the forearm from a (sleeve end) to b (wrist): swirling lines and filled spots."""
+    axis = (b - a).normalized()
+    length = (b - a).length
+    ref = Vector((0, 0, 1)) - axis * axis.z
+    ref.normalize()
+    side = axis.cross(ref)
+    ink = np.array(srgb_to_linear("#28302f"))
+
+    def at(p):
+        t = (p - a).dot(axis) / length
+        if t < 0.04 or t > 0.9:
+            return None
+        q = p - a - axis * (p - a).dot(axis)
+        ang = math.atan2(q.dot(side), q.dot(ref))
+        f1 = math.sin(ang * 2 + t * 9 + 1.3 * math.sin(t * 5))
+        f2 = math.sin(t * 17 - ang * 3)
+        f3 = math.sin(ang * 5 - t * 6)
+        if abs(f1) < 0.2 or f2 > 0.84 or (abs(f3) < 0.08 and t > 0.5):
+            fade = min(1.0, (t - 0.04) / 0.08, (0.9 - t) / 0.06)
+            return ink, 0.78 * fade
+        return None
+    return at
 
 
 # --- Bake --------------------------------------------------------------------------------------------
@@ -630,7 +839,7 @@ def recolor_skin(img_path, target_hex):
     by_lum = (lum / max(lum_mean, 1e-4))[:, None] * target[None, :]
     by_channel = rgb * (target / np.maximum(mean, 1e-4))
     # Mostly the target tone shaded by the texture's light and dark; a little of its own hue (lips, cheeks).
-    px[:, :3] = np.clip(0.7 * by_lum + 0.3 * by_channel, 0, 1)
+    px[:, :3] = np.clip(0.85 * by_lum + 0.15 * by_channel, 0, 1)
     img.pixels[:] = px.ravel()
     img.update()
     return img
@@ -650,7 +859,7 @@ def emission_from_base(mat):
     nt.links.new(em.outputs["Emission"], out.inputs["Surface"])
 
 
-def skin_material(pid, body, eyes, skin_hex, size):
+def skin_material(pid, body, eyes, skin_hex, size, painters=()):
     """One skin texture: the recolored body texture with the eye texture packed into a block no kept body face
     uses (the parts under the clothes are gone), and the eye UVs moved into that block."""
     img = recolor_skin(os.path.join(SRC, "characters", "T_Superhero_Male_Dark.png"), skin_hex)
@@ -681,6 +890,9 @@ def skin_material(pid, body, eyes, skin_hex, size):
     eye.scale(bs, bs)
     px[r0:r0 + bs, c0:c0 + bs] = np.array(eye.pixels[:], dtype=np.float32).reshape(bs, bs, 4)
     px[:, :, 3] = 1.0
+    for name, face_ok, color_at in painters:
+        n = raster_paint(px, size, body, face_ok, color_at)
+        log(f"{pid}: painted {name} ({n} texels)")
     out = bpy.data.images.new(f"{pid}_skin", size, size, alpha=False)
     out.pixels[:] = px.ravel()
     path = os.path.join(tempfile.gettempdir(), f"homedt_{pid}_skin.png")
@@ -759,6 +971,7 @@ def build(pid):
                 nt.links.remove(l)
 
     slim(body, arm, st["slim"])
+    soften_face(body, eyes, brows, fs, os.path.join(SRC, "characters", "T_Superhero_Male_Dark.png"))
 
     cloth = vc_material(f"{pid}_cloth")
     z_pelvis = segs["pelvis"][0].z
@@ -772,7 +985,10 @@ def build(pid):
 
     def top_pred(i, p, b):
         r = region(b)
-        if r in ("torso", "upperarm", "lowerarm", "pelvis"):
+        if r == "lowerarm":
+            end, d = sleeve_end[b[-1]]
+            return (p - end).dot(d) < 0.01
+        if r in ("torso", "upperarm", "pelvis"):
             return p.z > hem_z
         if r == "neck":
             return p.z < z_neck + 0.01
@@ -795,10 +1011,14 @@ def build(pid):
     t = st["top"]
     jacket = t["kind"] == "open_jacket"
     cuffs = []
+    sleeve_end = {}
     for side in ("l", "r"):
         a, b = segs[f"lowerarm_{side}"]
         d = (b - a).normalized()
-        cuffs.append(("plane", b - d * 0.035, d, 0.09))
+        # A pushed-up sleeve ends a little below the elbow (shows the forearm, the watch and the tattoo).
+        end = a + (b - a) * 0.42 if st["sleeve_up"] == side else b - d * 0.035
+        sleeve_end[side] = (end, d)
+        cuffs.append(("plane", end, d, 0.09))
     neck_xy = Vector((segs["neck_01"][0].x, segs["neck_01"][0].y))
     nb0, nb1 = segs["neck_01"]
     neck_dir = (nb1 - nb0).normalized()
@@ -806,8 +1026,10 @@ def build(pid):
     top, _ = garment(body, arm, f"{pid}_top", top_pred, 0.024 if jacket else 0.022, 14, cloth,
                      flatten=[("below", hem_z), neck_ring] + cuffs, skirt=(0.11 if jacket else 0.09, 1.05, hem_z + 0.01),
                      cuts=[(Vector((0, 0, hem_z - 0.06)), Vector((0, 0, 1)))] +
-                          ([(Vector((sx * 0.07, 0, 0)), Vector((1, 0, 0))) for sx in (-1, 1)] if jacket else []) +
+                          ([(Vector((sx * 0.07, 0, 0)), Vector((1, 0, 0))) for sx in (-1, 1)] +
+                           [(Vector((0, 0, z_neck - 0.012)), Vector((0, 0, 1)))] if jacket else []) +
                           [(c[1] - c[2] * 0.035, c[2]) for c in cuffs],
+                     bunch=[(c[1], c[2], 0.05, 0.007 if st["sleeve_up"] else 0.0) for c in cuffs],
                      collar=(0.045 if not jacket else 0.035, 0.06, z_neck - 0.06, neck_xy, 0.13))
     bottoms, _ = garment(body, arm, f"{pid}_bottoms", bottoms_pred, 0.012, 12, cloth,
                          flatten=[("above", waist_z), ("below", z_ankle + 0.025)])
@@ -818,21 +1040,21 @@ def build(pid):
     x_wrist = abs(segs["hand_l"][0].x)
     fwd_dir = Vector((0, -fs, 0))
 
-    def top_color(c, n):
+    def top_color(c, n, part=0):
+        if part:
+            return t["trim"]  # collar and folded-in edges
         if c.z < hem_z - 0.06:
             return t["trim"]  # hem band
         for _, pt, nrm, _ in cuffs:
             if (c - pt).dot(nrm) > -0.035 and (c - pt).length < 0.12:
                 return t["trim"]  # cuffs
-        if c.z > z_neck + 0.005:
-            return t["trim"]  # collar
-        if jacket and abs(c.x) < 0.07 and (c - head_c).dot(fwd_dir) > 0 and z_neck > c.z > hem_z - 0.06:
+        if jacket and abs(c.x) < 0.07 and (c - head_c).dot(fwd_dir) > 0 and z_neck - 0.012 > c.z > hem_z - 0.06:
             return t["inner"]  # the shirt under the open jacket
         return t["color"]
 
     paint_object(top, top_color)
-    paint_object(bottoms, lambda c, n: st["bottoms"])
-    paint_object(shoes, lambda c, n: st["shoes"][1] if c.z < 0.028 else st["shoes"][0])
+    paint_object(bottoms, lambda c, n, part=0: st["bottoms"])
+    paint_object(shoes, lambda c, n, part=0: st["shoes"][1] if c.z < 0.028 else st["shoes"][0])
     parts = [top, bottoms, shoes]
 
     # Lines drawn as geometry on the clothes: the quarter-zip's zipper (with its pull), the jacket's open
@@ -854,10 +1076,12 @@ def build(pid):
         pts = []
         for i in range(17):
             u = -1 + 2 * i / 16
-            pts.append(Vector((u * 0.06, 0, z_neck - 0.005 - 0.075 * (1 - u * u))))
-        line = surface_line(top, pts, fs, lift=0.003)
+            pts.append(Vector((u * 0.058, 0, z_neck - 0.02 - 0.08 * (1 - u * u))))
+        line = surface_line(top, pts, fs, lift=0.004)
+        # Only where it lies on the shirt (the rays at the ends can land on the collar above).
+        line = [p for p in line if p.z < z_neck - 0.016]
         if len(line) > 3:
-            tube(acc, line, 0.0025, rseg=5, color="#d9dbdf")
+            tube(acc, line, 0.0034, rseg=6, color="#eceef2")
     if acc.verts:
         parts.append(rigid(f"{pid}_acc", acc, arm, "spine_03", cloth, body))
     else:
@@ -891,13 +1115,14 @@ def build(pid):
         cbm.to_mesh(cap.data)
         cbm.free()
         parts.append(cap)
+    beard = None
     if st["beard"]:
         beard = import_hair("Hair_Beard", arm)
         bbm = bmesh.new()
         bbm.from_mesh(beard.data)
         bbm.normal_update()
         for v in bbm.verts:
-            v.co -= v.normal * 0.004  # short, trimmed
+            v.co += v.normal * 0.0015  # full and short
         paint(bbm, bbm.faces, st["beard"])
         bbm.to_mesh(beard.data)
         bbm.free()
@@ -920,29 +1145,62 @@ def build(pid):
         g = bmesh.new()
         fwd = Vector((0, -fs, 0))
         for c in (le, re_):
-            torus(g, c + fwd * 0.022, fwd, 0.0225, 0.0032, seg=22, rseg=5, color=st["glasses"])
+            torus(g, c + fwd * 0.023, fwd, 0.0235, 0.0052, seg=24, rseg=6, color=st["glasses"], squash=0.92)
         tube(g, [le + fwd * 0.022 + Vector((-0.0225, 0, 0.004)) * (1 if le.x > 0 else -1),
                  (le + re_) / 2 + fwd * 0.026 + Vector((0, 0, 0.006)),
-                 re_ + fwd * 0.022 + Vector((0.0225, 0, 0.004)) * (1 if le.x > 0 else -1)], 0.0028, rseg=5,
+                 re_ + fwd * 0.022 + Vector((0.0225, 0, 0.004)) * (1 if le.x > 0 else -1)], 0.0042, rseg=5,
              color=st["glasses"])
         for c, sx in ((le, 1), (re_, -1)):
             s = c + fwd * 0.022 + Vector((sx * 0.024, 0, 0.004))
             tube(g, [s, s + Vector((sx * 0.012, fs * 0.03, 0)), s + Vector((sx * 0.016, fs * 0.095, -0.01)),
-                     s + Vector((sx * 0.012, fs * 0.11, -0.03))], 0.0022, rseg=4, color=st["glasses"])
+                     s + Vector((sx * 0.012, fs * 0.11, -0.03))], 0.0034, rseg=5, color=st["glasses"])
         parts.append(rigid(f"{pid}_glasses", g, arm, "Head", cloth, body))
 
     # Silver watch on the left wrist (over the cuff).
     if st["watch"]:
-        a, b = segs["lowerarm_l"]
+        side = st["watch"]
+        a, b = segs[f"lowerarm_{side}"]
         axis = (b - a).normalized()
-        c = a + (b - a) * 0.86
+        c = a + (b - a) * 0.9
+        # Fit the band around the wrist skin.
+        bmw = body.matrix_world
+        ring = [bmw @ v.co for v in body.data.vertices if abs(((bmw @ v.co) - c).dot(axis)) < 0.012 and ((bmw @ v.co) - c).length < 0.07]
+        rad = (sum(((p - c) - axis * (p - c).dot(axis)).length for p in ring) / len(ring) if ring else 0.03) + 0.004
         w = bmesh.new()
-        torus(w, c, axis, 0.036, 0.007, seg=16, rseg=5, color="#c9ccd1")
-        box(w, c + Vector((0, 0, 0.04)), (0.03, 0.03, 0.01), "#d9dbde")
-        parts.append(rigid(f"{pid}_watch", w, arm, "lowerarm_l", cloth, body))
+        torus(w, c, axis, rad, 0.005, seg=20, rseg=5, color="#c9ccd1")
+        up = Vector((0, 0, 1)) - axis * axis.z
+        torus(w, c + up.normalized() * (rad + 0.003), up.normalized(), 0.013, 0.004, seg=16, rseg=4, color="#e3e5e8")
+        parts.append(rigid(f"{pid}_watch", w, arm, f"lowerarm_{side}", cloth, body))
 
     # Two materials: skin (body and eyes, one texture) and cloth (everything else, vertex colors).
-    skin = skin_material(pid, body, eyes, st["skin"], OPTS["atlas"])
+    painters = []
+    if st["tattoo"]:
+        end, d = sleeve_end[st["tattoo"]]
+        wrist = segs[f"lowerarm_{st['tattoo']}"][1]
+        a0, b0 = segs[f"lowerarm_{st['tattoo']}"]
+
+        def on_forearm(c, n, a0=a0, b0=b0, end=end, d=d):
+            return (c - closest_on_segment(c, a0, b0)).length < 0.07 and (c - end).dot(d) > -0.01
+        painters.append(("tattoo", on_forearm, tattoo_at(end, wrist - d * 0.02)))
+    if st["beard"]:
+        bbm2 = bmesh.new()
+        bbm2.from_mesh(beard.data)
+        bbm2.transform(beard.matrix_world)
+        beard_bvh = BVHTree.FromBMesh(bbm2)
+        shadow = np.array(srgb_to_linear("#3a2a20"))
+
+        def near_beard(c, n):
+            loc = beard_bvh.find_nearest(c)[0]
+            return loc is not None and (loc - c).length < 0.02
+
+        def stubble(p):
+            loc = beard_bvh.find_nearest(p)[0]
+            if loc is None:
+                return None
+            dd = (loc - p).length
+            return (shadow, 0.55 * max(0.0, 1 - dd / 0.012)) if dd < 0.012 else None
+        painters.append(("beard shadow", near_beard, stubble))
+    skin = skin_material(pid, body, eyes, st["skin"], OPTS["atlas"], painters)
     for o in (body, eyes):
         o.data.materials.clear()
         o.data.materials.append(skin)
@@ -952,7 +1210,7 @@ def build(pid):
     # Clothes and hair are smooth: thin them out; the face and hands keep every vertex.
     for o in parts:
         tris0 = sum(len(p.vertices) - 2 for p in o.data.polygons)
-        if tris0 < 600 or not o.name.startswith(("Hair", "Eyebrows")):
+        if tris0 < 600 or not o.name.startswith(("Hair", "Eyebrows")) or "Beard" in o.name:
             continue  # only the hair meshes are thinned here (the body was thinned before the clothes)
         bpy.context.view_layer.objects.active = o
         dec = o.modifiers.new("Decimate", "DECIMATE")
@@ -961,6 +1219,8 @@ def build(pid):
     for o in [body, eyes] + parts:
         log(f"{pid}:   {o.name:24s} {sum(len(p.vertices) - 2 for p in o.data.polygons):6d} tris")
     objs = [body, eyes] + parts
+    reshape_rig(arm, objs, RESHAPE)
+    log(f"{pid}: reshaped the rig {RESHAPE}")
     for o in objs:
         if "Color" not in o.data.color_attributes:
             ca = o.data.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")

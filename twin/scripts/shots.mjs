@@ -62,6 +62,7 @@ export const SHOTS = {
       ]),
     ),
   ),
+  'people/both-front': { actions: [{ t: 0, call: 'avatarTurn', args: ['both', 0, false] }], at: 1.4 },
 };
 
 /** Shots whose stats are the party egg's budget frame (stats.json > party). */
