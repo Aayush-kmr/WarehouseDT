@@ -49,7 +49,8 @@ xcodebuild -project HomeDT.xcodeproj -scheme HomeDT -destination "id=$udid" -der
   -resultBundlePath "$result" test-without-building > "$IOS_DIR/build/check-tests.log" 2>&1
 code=$?
 set -e
-counts=$(xcrun xcresulttool get test-results summary --path "$result" 2>/dev/null)
+# Failure messages can carry raw control characters, which jq rejects: drop them (JSON whitespace included).
+counts=$(xcrun xcresulttool get test-results summary --path "$result" 2>/dev/null | tr -d '\000-\037')
 passed=$(echo "$counts" | jq -r '.passedTests // 0')
 failed=$(echo "$counts" | jq -r '.failedTests // 0')
 skipped=$(echo "$counts" | jq -r '.skippedTests // 0')
@@ -113,6 +114,35 @@ for entry in "testGarageSafetyStates|away, checking, no permission and refused s
     log "PASS  round 4: $what ($t)"
   else
     log "FAIL  round 4: $t"
+    fail=1
+  fi
+done
+
+# Round 6 (people, design.md 11): each proof the brief names, by test
+round6=(
+  "presenceIsThePersonEntityInTheWarehouseZone|presence: the person entity in zone.warehouse, nothing else shared"
+  "theSignedInUserIsMappedByUserId|the signed-in user is their person by user_id"
+  "peopleIsSentOnEveryChange|bridge people after init and on every presence, ghost and override change"
+  "youCanOnlySetYourOwnActivityAndGhostMode|own-avatar-only overrides and Ghost mode (nothing reaches the hub for someone else)"
+  "ghostModeShowsYouAsAwayToEveryone|Ghost mode shows you as away"
+  "thePS5RowIsReadOnlyOnOffAndTheGame|PS5 row and card: read-only, On or Off and the game"
+  "placedFromTheTwinSavesAndPlacingSendsEditModeAndPlace|Place devices: mode edit, place, placed saved, reset"
+)
+for entry in "${round6[@]}"; do
+  name=${entry%%|*}; what=${entry#*|}
+  if grep -q "Test $name() passed" "$IOS_DIR/build/check-tests.log"; then
+    log "PASS  round 6: $what"
+  else
+    log "FAIL  round 6: $what ($name)"
+    fail=1
+  fi
+done
+for entry in "TouchStormTests testTouchStorm|touch storm (2 rounds here; SIM=1 touch-storm.sh for more)" "ScreenshotTests testPeople|Here now, Sid's card, your card with the picker" "ScreenshotTests testGhostMode|Ghost mode" "ScreenshotTests testPS5Card|PS5 card" "ScreenshotTests testPlaceDevices|Place devices"; do
+  t=${entry%%|*}; what=${entry#*|}
+  if grep -q "Test Case '-\[HomeDTUITests.${t% *} ${t#* }\]' passed" "$IOS_DIR/build/check-tests.log"; then
+    log "PASS  round 6: $what"
+  else
+    log "FAIL  round 6: $what (${t})"
     fail=1
   fi
 done

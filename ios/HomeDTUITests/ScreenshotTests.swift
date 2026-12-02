@@ -379,9 +379,10 @@ final class ScreenshotTests: XCTestCase {
     func testPlaceDevices() {
         let app = App.launch(["-settings"])
         App.waitForTwin(app)
-        let place = app.buttons["placeDevices"]
+        let place = app.buttons["Place devices"]
         XCTAssertTrue(place.waitForExistence(timeout: 5))
         place.tap()
+        App.settle(1.5)
         let row = App.element(app, "place.thermostat")
         XCTAssertTrue(row.waitForExistence(timeout: 5), "no device list in Place devices")
         row.tap()

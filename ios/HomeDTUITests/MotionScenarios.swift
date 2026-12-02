@@ -76,6 +76,11 @@ final class MotionScenarios: XCTestCase {
         start(app)
         let toggle = app.switches["toggle.light.man_cave"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        // Here now sits above the rooms (design.md 11.5): at half the light can be below the fold.
+        if !toggle.isHittable {
+            App.dragSheet(app, toY: 106)
+            App.settle(0.8)
+        }
         flip(toggle)
         App.settle(1.5)
         flip(toggle)

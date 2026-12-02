@@ -35,10 +35,10 @@ test_pid=$!
 run_steps "$udid" "$log" $test_pid | tee -a "$summary"
 code=0; wait $test_pid || code=$?
 
-grep -ao "HOMEDT_PEOPLE .*" "$log" | sed 's/HOMEDT_PEOPLE /  people: /' | tee -a "$summary"
+{ grep -ao "HOMEDT_PEOPLE .*" "$log" || true; } | sed 's/HOMEDT_PEOPLE /  people: /' | tee -a "$summary"
 if [[ -n "${ONLY:-}" ]]; then
   cat "$HUB_CHECKS" >> "$summary"; grep -q "^FAIL" "$HUB_CHECKS" && code=1
-  grep -E "Test Case .*(passed|failed|skipped)|error:" "$log" | grep -v "^ *export" | sed 's/^/  /' | tee -a "$summary"
+  { grep -E "Test Case .*(passed|failed|skipped)|error:" "$log" || true; } | grep -v "^ *export" | sed 's/^/  /' | tee -a "$summary"
   summary_only=1
 fi
 # The hub's own record (its logbook, as homedt-test): remote open, keep open, and the outside refusal with its reason.

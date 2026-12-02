@@ -1,9 +1,13 @@
-check.sh  2026-11-29T22:52:44Z
+check.sh  2026-12-02T06:31:02Z
 xcode:    Xcode 27.2 Build version 27B52 
 device:   iPhone 17 Pro (iOS-27-2)
 
 PASS  build: clean build-for-testing, 0 errors, 0 warnings
-PASS  tests: 109 passed, 0 failed, 5 skipped (unit, screenshots, motion scenarios, accessibility walk)
+FAIL  tests: exit 65, 127 passed, 1 failed, 6 skipped
+        /Volumes/Work/GitHub/WarehouseDT-ios/ios/HomeDTUITests/MotionScenarios.swift:372: error: -[HomeDTUITests.MotionScenarios test_egg_car_rev] : XCTAssertTrue failed - car 2 didn't rev
+        /Volumes/Work/GitHub/WarehouseDT-ios/ios/HomeDTUITests/MotionScenarios.swift:372: error: -[HomeDTUITests.MotionScenarios test_egg_car_rev] : XCTAssertTrue failed - car 3 didn't rev
+        /Volumes/Work/GitHub/WarehouseDT-ios/ios/HomeDTUITests/MotionScenarios.swift:372: error: -[HomeDTUITests.MotionScenarios test_egg_car_rev] : XCTAssertTrue failed - car 4 didn't rev
+        Test Case '-[HomeDTUITests.MotionScenarios test_egg_car_rev]' failed (52.974 seconds).
 PASS  accessibility: every tab, card and Settings walked, no control without a label
 PASS  round 3: a sheet drag sends viewport interactive true every frame, then one false
 PASS  round 3: the garage slide previews 0 to 0.15 and clears on a short release
@@ -22,6 +26,18 @@ PASS  round 4: regression: the demo location loop that crashed launch
 PASS  round 4: regression: the region monitor name Core Location rejected
 PASS  round 4: away, checking, no permission and refused screenshots (testGarageSafetyStates)
 PASS  round 4: remote sheet and countdown screenshots (testGarageRemote)
+PASS  round 6: presence: the person entity in zone.warehouse, nothing else shared
+PASS  round 6: the signed-in user is their person by user_id
+PASS  round 6: bridge people after init and on every presence, ghost and override change
+PASS  round 6: own-avatar-only overrides and Ghost mode (nothing reaches the hub for someone else)
+PASS  round 6: Ghost mode shows you as away
+PASS  round 6: PS5 row and card: read-only, On or Off and the game
+PASS  round 6: Place devices: mode edit, place, placed saved, reset
+PASS  round 6: touch storm (2 rounds here; SIM=1 touch-storm.sh for more)
+PASS  round 6: Here now, Sid's card, your card with the picker
+PASS  round 6: Ghost mode
+PASS  round 6: PS5 card
+PASS  round 6: Place devices
 PASS  copy: no Swift string literal or .strings entry contains the app name or an em dash
 
-RESULT  PASS
+RESULT  FAIL
