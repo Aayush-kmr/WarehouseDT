@@ -9,7 +9,7 @@ import { DIST, INSETS, PHONE, SHOTS_DIR, folderBytes, launch, openTwin, serveDis
 
 const state = (entity_id, s, attributes = {}) => ({ call: 'send', args: [{ type: 'state', state: { entity_id, state: s, attributes } }] });
 const msg = (m) => ({ call: 'send', args: [m] });
-const co = (ppm) => state('sensor.kidde_co_level', String(ppm), { unit_of_measurement: 'ppm' });
+const co = (ppm) => state('sensor.mancave_carbon_co_ppm', String(ppm), { unit_of_measurement: 'ppm' });
 const select = (id) => msg({ type: 'select', deviceId: id });
 const PARTY = [255, 61, 166];
 const MOVIE = [74, 91, 255];

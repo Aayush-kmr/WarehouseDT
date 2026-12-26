@@ -22,51 +22,51 @@ http:
   #   - 172.30.33.0/24
 
 # MQTT has no media player, so the TV and soundbar wrap a simulated power switch and volume number.
-# The entity ID comes from the name: "Samsung TV" -> media_player.samsung_tv.
+# The entity ID comes from the name: "77 OLED QN77S85FAEXZA" -> media_player.77_oled_qn77s85faexza.
 media_player:
   - platform: universal
-    name: Samsung TV
+    name: 77 OLED QN77S85FAEXZA
     unique_id: homedt_sim_media_player_samsung_tv
     device_class: tv
     attributes:
-      state: switch.samsung_tv_power
-      volume_level: number.samsung_tv_volume
+      state: switch.77_oled_qn77s85faexza_power
+      volume_level: number.77_oled_qn77s85faexza_volume
     commands:
       turn_on:
         action: switch.turn_on
         target:
-          entity_id: switch.samsung_tv_power
+          entity_id: switch.77_oled_qn77s85faexza_power
       turn_off:
         action: switch.turn_off
         target:
-          entity_id: switch.samsung_tv_power
+          entity_id: switch.77_oled_qn77s85faexza_power
       volume_set:
         action: number.set_value
         target:
-          entity_id: number.samsung_tv_volume
+          entity_id: number.77_oled_qn77s85faexza_volume
         data:
           value: "{{ volume_level }}"
 
   - platform: universal
-    name: Soundbar
+    name: Q Series Soundbar
     unique_id: homedt_sim_media_player_soundbar
     device_class: speaker
     attributes:
-      state: switch.soundbar_power
-      volume_level: number.soundbar_volume
+      state: switch.q_series_soundbar_power
+      volume_level: number.q_series_soundbar_volume
     commands:
       turn_on:
         action: switch.turn_on
         target:
-          entity_id: switch.soundbar_power
+          entity_id: switch.q_series_soundbar_power
       turn_off:
         action: switch.turn_off
         target:
-          entity_id: switch.soundbar_power
+          entity_id: switch.q_series_soundbar_power
       volume_set:
         action: number.set_value
         target:
-          entity_id: number.soundbar_volume
+          entity_id: number.q_series_soundbar_volume
         data:
           value: "{{ volume_level }}"
 

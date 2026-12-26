@@ -13,7 +13,7 @@ const VIEW = { width: 402, height: 874, deviceScaleFactor: 2 };
 const msg = (m) => ({ call: 'send', args: [m] });
 const state = (entity_id, s, attributes = {}) => msg({ type: 'state', state: { entity_id, state: s, attributes } });
 const garage = (s, position) => state('cover.garage_door', s, { current_position: position });
-const co = (ppm) => state('sensor.kidde_co_level', String(ppm), { unit_of_measurement: 'ppm' });
+const co = (ppm) => state('sensor.mancave_carbon_co_ppm', String(ppm), { unit_of_measurement: 'ppm' });
 const strip = (rgb) => state('light.tv_stand_strip', 'on', { brightness: 230, rgb_color: rgb, effect: 'None' });
 const viewport = ([top, bottom]) => msg({ type: 'viewport', insetTop: top, insetBottom: bottom });
 

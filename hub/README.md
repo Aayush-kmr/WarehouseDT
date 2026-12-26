@@ -29,9 +29,9 @@ cd hub/dev && docker compose up -d --build                 # OrbStack or Docker 
 | `light.*` | Brightness, color temp, RGB, effects `Rainbow`, `Pulse`, `Chase`, `None` |
 | `cover.garage_door` | Moves 2% every 120 ms (`opening`/`closing`, then `open`/`closed`) |
 | `climate.vine_thermostat` | `heat`/`off`; current temp drifts toward the target while `heating` |
-| `media_player.samsung_tv`, `media_player.soundbar` | Universal media players (in `configuration.yaml`) over a simulated power switch and volume number |
-| `sensor.kidde_*`, `sensor.tv_stand_*` | Slow realistic drift |
-| `binary_sensor.parking_motion` | On for 10 s about once a minute |
+| `media_player.77_oled_qn77s85faexza`, `media_player.q_series_soundbar` | Universal media players (in `configuration.yaml`) over a simulated power switch and volume number |
+| `sensor.mancave_carbon_*`, `sensor.living_room_*` | Slow realistic drift |
+| `binary_sensor.living_room_mancave_inside_motion_sensor_motion` | On for 10 s about once a minute |
 | `camera.garage` | Generated frame every 3 s; shows the garage door position |
 | `media_player.ps5` | Read-only, like the PlayStation Network player: `off`, `on`, or `playing` with `media_title`, `media_content_id` and `media_content_type: game`. A template media player (in `configuration.yaml`) over the simulator's `sensor.ps5_session`; set it with `people.sh ps5` or MQTT `homedt/sim/ps5/set` (`off`, `on`, or `{"state": "playing", "title": "..."}`) |
 
@@ -169,15 +169,18 @@ Settings > Devices & services > Entities, open each one > settings > Entity ID:
 | Device | Entity ID |
 | --- | --- |
 | Garage door | `cover.garage_door` |
-| TV / Soundbar | `media_player.samsung_tv` / `media_player.soundbar` |
-| TV stand LEDs | `light.tv_stand_strip` |
-| Man cave light | `light.man_cave` |
+| TV / Soundbar | `media_player.77_oled_qn77s85faexza` / `media_player.q_series_soundbar` |
+| TV stand LEDs | `light.mancave_tv_light` |
+| Sofa lights | `light.sofa_light_left`, `light.sofa_light_right` |
+| Bathroom light | `light.bathroom_light` |
+| Man cave light | `light.man_cave` (template over `switch.mancave_main_light_switch`; copy `hub/real/homedt_real.yaml` to `config/packages/`, real hub only) |
 | Parking lights | `light.parking_left`, `light.parking_right` |
-| TV stand sensor | `sensor.tv_stand_temperature`, `sensor.tv_stand_humidity` |
+| TV stand sensor | `sensor.living_room_mancave_weather_sensor_temperature`, `sensor.living_room_mancave_weather_sensor_humidity` |
+| Inside sensor | `sensor.living_room_inside_thermostat_temperature`, `sensor.living_room_inside_thermostat_humidity` |
 | Thermostat | `climate.vine_thermostat` |
-| Kidde | `sensor.kidde_co_level`, `sensor.kidde_indoor_air_quality`, `sensor.kidde_co2_level`, `sensor.kidde_humidity` |
+| Kidde | `sensor.mancave_carbon_co_ppm`, `sensor.mancave_carbon_indoor_air_quality`, `sensor.mancave_carbon_humidity` (this model has no CO2) |
 | Garage camera | `camera.garage` |
-| Parking motion | `binary_sensor.parking_motion` |
+| Man cave motion | `binary_sensor.living_room_mancave_inside_motion_sensor_motion` |
 | PS5 | `media_player.ps5` (the integration names it `media_player.playstation_5`) |
 
 If a device has no matching entity, keep its real ID and update `contracts/devices.json` (then `npm run check:contracts` in `twin/`).

@@ -1,7 +1,7 @@
 {
   "$schema": "./schema/devices.schema.json",
   "version": 1,
-  "note": "Entity IDs and positions marked placeholder are guesses. Replace them with the real Home Assistant entity IDs once the hub is set up, then place devices in the app's edit mode.",
+  "note": "Entity IDs match the warehouse hub (2026-12-25), except garage_door, parking_light_left, parking_light_right, thermostat, garage_camera and ps5, which are not connected yet. Positions marked placeholder are guesses: place devices in the app's edit mode.",
   "devices": [
     {
       "id": "garage_door",
@@ -19,7 +19,7 @@
       "id": "tv",
       "name": "TV",
       "kind": "tv",
-      "entity_id": "media_player.samsung_tv",
+      "entity_id": "media_player.77_oled_qn77s85faexza",
       "zone": "man_cave",
       "position": [
         7.75,
@@ -36,7 +36,7 @@
       "id": "soundbar",
       "name": "Soundbar",
       "kind": "soundbar",
-      "entity_id": "media_player.soundbar",
+      "entity_id": "media_player.q_series_soundbar",
       "zone": "man_cave",
       "position": [
         7.8,
@@ -53,7 +53,7 @@
       "id": "tv_stand_strip",
       "name": "TV stand LEDs",
       "kind": "light_strip",
-      "entity_id": "light.tv_stand_strip",
+      "entity_id": "light.mancave_tv_light",
       "zone": "man_cave",
       "position": [
         7.75,
@@ -74,6 +74,45 @@
         9.6,
         4.6,
         2.4
+      ],
+      "placeholder": true
+    },
+    {
+      "id": "sofa_light_left",
+      "name": "Sofa light left",
+      "kind": "light",
+      "entity_id": "light.sofa_light_left",
+      "zone": "man_cave",
+      "position": [
+        11.6,
+        1.8,
+        0.5
+      ],
+      "placeholder": true
+    },
+    {
+      "id": "sofa_light_right",
+      "name": "Sofa light right",
+      "kind": "light",
+      "entity_id": "light.sofa_light_right",
+      "zone": "man_cave",
+      "position": [
+        11.6,
+        1.8,
+        4.3
+      ],
+      "placeholder": true
+    },
+    {
+      "id": "bathroom_light",
+      "name": "Bathroom light",
+      "kind": "light",
+      "entity_id": "light.bathroom_light",
+      "zone": "bathroom",
+      "position": [
+        1.95,
+        2.4,
+        16.0
       ],
       "placeholder": true
     },
@@ -107,15 +146,30 @@
       "id": "tv_stand_sensor",
       "name": "Temperature and humidity",
       "kind": "temp_sensor",
-      "entity_id": "sensor.tv_stand_temperature",
+      "entity_id": "sensor.living_room_mancave_weather_sensor_temperature",
       "related": {
-        "humidity": "sensor.tv_stand_humidity"
+        "humidity": "sensor.living_room_mancave_weather_sensor_humidity"
       },
       "zone": "man_cave",
       "position": [
         7.75,
         0.6,
         1.7
+      ],
+      "placeholder": true
+    },
+    {
+      "id": "inside_sensor",
+      "name": "Inside sensor",
+      "kind": "temp_sensor",
+      "entity_id": "sensor.living_room_inside_thermostat_temperature",
+      "related": {
+        "humidity": "sensor.living_room_inside_thermostat_humidity"
+      },
+      "position": [
+        11.7,
+        1.5,
+        10.5
       ],
       "placeholder": true
     },
@@ -135,11 +189,10 @@
       "id": "air_monitor",
       "name": "CO and air quality",
       "kind": "air_quality",
-      "entity_id": "sensor.kidde_co_level",
+      "entity_id": "sensor.mancave_carbon_co_ppm",
       "related": {
-        "iaq": "sensor.kidde_indoor_air_quality",
-        "co2": "sensor.kidde_co2_level",
-        "humidity": "sensor.kidde_humidity"
+        "iaq": "sensor.mancave_carbon_indoor_air_quality",
+        "humidity": "sensor.mancave_carbon_humidity"
       },
       "position": [
         6.0,
@@ -166,15 +219,16 @@
     },
     {
       "id": "parking_motion",
-      "name": "Parking motion",
+      "name": "Man cave motion",
       "kind": "motion_sensor",
-      "entity_id": "binary_sensor.parking_motion",
+      "entity_id": "binary_sensor.living_room_mancave_inside_motion_sensor_motion",
       "position": [
-        6.0,
-        3.0,
-        17.9
+        9.0,
+        2.4,
+        4.6
       ],
-      "placeholder": true
+      "placeholder": true,
+      "zone": "man_cave"
     },
     {
       "id": "ps5",

@@ -94,7 +94,7 @@ automation:
     alias: "HomeDT: CO high"
     triggers:
       - trigger: numeric_state
-        entity_id: sensor.kidde_co_level
+        entity_id: sensor.mancave_carbon_co_ppm
         above: 30
     actions:
       - action: persistent_notification.create
@@ -102,13 +102,13 @@ automation:
           notification_id: homedt_co_high
           title: Carbon monoxide detected
           message: >-
-            CO is {{ states('sensor.kidde_co_level') }} ppm. Check the Kidde app and ventilate now.
+            CO is {{ states('sensor.mancave_carbon_co_ppm') }} ppm. Check the Kidde app and ventilate now.
 
   - id: homedt_motion_while_away
     alias: "HomeDT: motion while away"
     triggers:
       - trigger: state
-        entity_id: binary_sensor.parking_motion
+        entity_id: binary_sensor.living_room_mancave_inside_motion_sensor_motion
         to: "on"
     conditions:
       - condition: state

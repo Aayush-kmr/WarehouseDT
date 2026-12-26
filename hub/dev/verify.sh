@@ -133,7 +133,7 @@ echo
 echo "== Services (state must change within ${TIMEOUT}s)"
 
 # 1. Toggle the TV stand strip, then toggle it back.
-eid=light.tv_stand_strip
+eid=light.mancave_tv_light
 before=$(state $eid | jq -r .state)
 call light/toggle "{\"entity_id\":\"$eid\"}"
 wait_for $eid ".state != \"$before\" and .state != \"unavailable\""; rc=$?
