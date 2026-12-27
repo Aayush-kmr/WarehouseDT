@@ -163,9 +163,12 @@ struct DeviceInfo: Identifiable {
     var rgb: RGB? { RGB(ha: attributes["rgb_color"]) }
     var kelvin: Double? { attributes["color_temp_kelvin"]?.doubleValue }
     var colorMode: String? { attributes["color_mode"]?.stringValue }
-    var supportsColorTemp: Bool {
-        (attributes["supported_color_modes"]?.arrayValue ?? []).contains { $0.stringValue == "color_temp" }
-    }
+    private var colorModes: [String] { (attributes["supported_color_modes"]?.arrayValue ?? []).compactMap(\.stringValue) }
+    var supportsColorTemp: Bool { colorModes.contains("color_temp") }
+    /// Any color mode: the light gets the color wheel, whatever its kind.
+    var supportsColor: Bool { colorModes.contains { ["hs", "rgb", "rgbw", "rgbww", "xy"].contains($0) } }
+    /// False for a light behind a plain wall switch (`onoff` only), like the man cave main light.
+    var supportsBrightness: Bool { colorModes.isEmpty || colorModes.contains { $0 != "onoff" } }
     /// The man cave light gets the warmth slider; parking lights are brightness only (design.md 3.7).
     var hasWarmth: Bool { kind == "light" && zone != .parking && supportsColorTemp }
 
@@ -295,6 +298,8 @@ struct DeviceInfo: Identifiable {
             return "\(effect ?? Swatch.nearest(lightColor).name), \(brightnessPct)%"
         case "light":
             guard state == "on" else { return "Off" }
+            if !supportsBrightness { return "On" }
+            if supportsColor, !isColorTempOnly { return "\(Swatch.nearest(lightColor).name), \(brightnessPct)%" }
             if hasWarmth, isColorTempOnly, let k = kelvin { return "\(k < 4600 ? "Warm" : "Cool"), \(brightnessPct)%" }
             return "On, \(brightnessPct)%"
         case "tv":

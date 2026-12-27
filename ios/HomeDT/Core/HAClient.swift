@@ -61,10 +61,34 @@ final class HAClient: HomeHub {
     }
 
     func retry() {
-        guard shouldRun, task == nil else { return }
+        // A connect already on its way must not be cancelled by asking again.
+        guard shouldRun, task == nil, status != .connecting else { return }
         reconnectTask?.cancel()
         attempt = 0
         Task { await connect() }
+    }
+
+    /// The app came to the foreground: iOS may have dropped the connection without telling it. Reconnect at once
+    /// if it's gone, or check it with a short ping.
+    func wake() {
+        guard shouldRun else { return }
+        guard let t = task else { return retry() }
+        guard status == .connected else { return }
+        Task { if await !check(t, timeout: 3) { retry() } }
+    }
+
+    /// Pings; a connection that doesn't answer is dropped and reopened.
+    private func check(_ t: URLSessionWebSocketTask, timeout: Double) async -> Bool {
+        do {
+            _ = try await call(["type": "ping"], timeout: timeout)
+            return true
+        } catch {
+            guard task === t else { return false }
+            teardown(error)
+            status = .failed("Connection lost. Reconnecting...")
+            retry()
+            return false
+        }
     }
 
     // MARK: - Listening
@@ -92,14 +116,21 @@ final class HAClient: HomeHub {
         ])
     }
 
-    /// Sends one websocket command and waits for its result.
-    func call(_ payload: [String: JSONValue]) async throws -> JSONValue? {
+    /// Sends one websocket command and waits for its result, at most `timeout` seconds. Without the limit a
+    /// connection that died quietly (Wi-Fi change, app in the background) left every control waiting forever.
+    func call(_ payload: [String: JSONValue], timeout: Double = 20) async throws -> JSONValue? {
         guard let task else { throw HAClientError.notConnected }
         let id = nextID
         nextID += 1
         var msg = payload
         msg["id"] = JSONValue(id)
         let text = String(decoding: try JSONEncoder().encode(msg), as: UTF8.self)
+        let timer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(timeout))
+            guard !Task.isCancelled else { return }
+            self?.pending.removeValue(forKey: id)?.resume(throwing: HAClientError.failed("The hub didn't answer."))
+        }
+        defer { timer.cancel() }
         return try await withCheckedThrowingContinuation { cont in
             pending[id] = cont
             task.send(.string(text)) { [weak self] error in
@@ -122,10 +153,12 @@ final class HAClient: HomeHub {
     // MARK: - Connection
 
     private func connect() async {
-        guard shouldRun, task == nil, let tokensProvider else { return }
+        guard shouldRun, task == nil, status != .connecting, let tokensProvider else { return }
         status = .connecting
         do {
             let tokens = try await tokensProvider()
+            // Stopped, or started again, while the token was refreshed: that run owns the connection now.
+            guard shouldRun, task == nil, status == .connecting else { return }
             guard var comps = URLComponents(url: tokens.baseURL.appending(path: "api/websocket"), resolvingAgainstBaseURL: false) else {
                 throw HAClientError.failed("Bad hub address.")
             }
@@ -240,17 +273,15 @@ final class HAClient: HomeHub {
         for cont in all.values { cont.resume(throwing: error) }
     }
 
-    /// Pings every 10 s for the latency shown in Settings.
+    /// Pings every 10 s, for the latency shown in Settings and to notice a dead connection.
     private func startPinging(_ t: URLSessionWebSocketTask) {
         pingTask?.cancel()
         pingTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.task === t else { return }
                 let start = Date()
-                do {
-                    _ = try await self.call(["type": "ping"])
-                    self.latencyMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
-                } catch {}
+                guard await self.check(t, timeout: 8) else { return }
+                self.latencyMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
                 try? await Task.sleep(for: .seconds(10))
             }
         }
@@ -259,7 +290,7 @@ final class HAClient: HomeHub {
     private func scheduleReconnect() {
         guard shouldRun else { return }
         attempt += 1
-        let delay = min(30.0, pow(2.0, Double(attempt)))
+        let delay = min(10.0, pow(2.0, Double(attempt)))
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }

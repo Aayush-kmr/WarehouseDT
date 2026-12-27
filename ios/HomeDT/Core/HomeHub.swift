@@ -35,6 +35,8 @@ protocol HomeHub: AnyObject, Observable, Sendable {
     func stop()
     /// Reconnect now instead of waiting for the next backoff step.
     func retry()
+    /// The app came to the foreground: make sure the connection is really alive.
+    func wake()
     @discardableResult func addListener(_ fn: @escaping (HubEvent) -> Void) -> UUID
     func removeListener(_ id: UUID)
     func callService(_ domain: String, _ service: String, entityId: String, data: [String: JSONValue]) async throws
@@ -45,6 +47,8 @@ protocol HomeHub: AnyObject, Observable, Sendable {
 }
 
 extension HomeHub {
+    func wake() {}
+
     func callService(_ domain: String, _ service: String, entityId: String) async throws {
         try await callService(domain, service, entityId: entityId, data: [:])
     }

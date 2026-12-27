@@ -5,7 +5,7 @@ import bundledLayout from '../../contracts/layout.json';
 import bundledDevices from '../../contracts/devices.json';
 import type { Device, DeviceFile, Layout } from './types';
 import { StateStore } from './state';
-import { BRIDGE_VERSION, EGGS, isNative, listen, send as bridgeSend, TABS, type EggName, type Inbound, type Outbound, type Tab } from './bridge';
+import { BRIDGE_VERSION, DRAG_MODES, EGGS, isNative, listen, send as bridgeSend, TABS, type EggName, type Inbound, type Outbound, type Tab } from './bridge';
 import { clock, ColorFade, easeInOut, Fade, smooth } from './clock';
 import { Renderer, type Shed } from './render';
 import { pickQuality } from './quality';
@@ -787,6 +787,9 @@ function handle(msg: Inbound): void {
     case 'people':
       if (Array.isArray(msg.people)) people?.setPresence(msg.people.filter((p) => p && typeof p.id === 'string'));
       break;
+    case 'dragMode':
+      if (DRAG_MODES.includes(msg.mode)) rig.dragMode = msg.mode;
+      break;
     case 'prefs':
       setReduceMotion(!!msg.reduceMotion);
       break;
@@ -1122,7 +1125,8 @@ const ready = load().then(() => {
       {
         stats: () => renderer.stats(),
         awake: () => clock.awake,
-        touch: (phase, id, x, y) => rig.gesture.input(phase, id, x, y),
+        // Orbiting: the phase sweeps the whole building, as in earlier runs.
+        touch: (phase, id, x, y) => rig.gesture.input(phase, id, x, y, { other: rig.dragMode === 'pan' }),
         viewport: (top, bottom, interactive) => handle({ type: 'viewport', insetTop: top, insetBottom: bottom, interactive }),
         shownMs: () => shownMs,
         egg: (name) => debug.egg(name),
@@ -1240,6 +1244,7 @@ const debug = {
   },
   /** Scripted touches through the gesture layer: phase, pointer id, CSS point. */
   touch: (phase: 'down' | 'move' | 'up', id: number, x: number, y: number) => rig.gesture.input(phase, id, x, y),
+  dragMode: () => rig.dragMode,
   moved: () => rig.isMoved,
   pull: () => rig.pullZoom(),
   tilt: (pitch: number, roll: number, instant = false) => {

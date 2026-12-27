@@ -154,11 +154,11 @@ Steps marked **(in person)** need Aayush at the warehouse or with his phone, acc
 | Brand | Integration | Notes |
 | --- | --- | --- |
 | Tapo lights, strip, plugs, hub sensors, camera | **TP-Link Smart Home** (built in) | Sign in with the TP-Link account. For the camera, set a Camera Account in the Tapo app (camera > Advanced settings) and enter it when asked |
-| Samsung TV and soundbar | **SmartThings** (built in) | Sign in with the Samsung account that owns both |
+| Samsung TV and soundbar | **Samsung Smart TV** and **Google Cast** (built in) | Turning the TV on needs the wake automation in `hub/real/homedt_real.yaml`, `tv_mac` in `secrets.yaml`, and Power On with Mobile on the TV. Cast can't power the soundbar; SmartThings can, with the Samsung account that owns it |
 | Garage door | **Aladdin Connect** (built in) | Sign in with the Aladdin account |
 | Kidde CO and air | **Kidde HomeSafe** from HACS | HACS > search Kidde HomeSafe (or add `https://github.com/snell-evan-itt/Kidde-HomeSafe` as a custom Integration repository), download, restart, add the integration with the Kidde account |
 | PS5 | **PlayStation Network** (built in) | Needs the PSN account's NPSSO token: sign in at playstation.com, then follow the link in the integration's dialog to copy it (signing out of playstation.com invalidates it). Gives a read-only media player per console (`off`, `on`, `playing` with the game title and art), polled every 30 s. In the console's privacy settings, online status and Now Playing must be visible. Power control would need the **PS5-MQTT** add-on; the app doesn't need it (the PS5 card is read-only) |
-| Vine thermostat | **Tuya** (built in), if it pairs with Smart Life | Pair it in the Smart Life app, then Add integration > Tuya with the Smart Life user code (Smart Life > Me > Settings > Account and security) and scan the QR code. If it won't pair with Smart Life, use **vine-local** from HACS (`bryanthaboi/vine-local`) |
+| Vine thermostat | **vine-local** (`bryanthaboi/vine-local`, copied to `config/custom_components/`) with `hub/real/vine_local.patch` applied | Add integration > Vine Local, sign in with the Vine account. The patch fixes three things: Fahrenheit targets rejected by a thermostat set to Celsius, the device going unavailable after a command, and its low alarm setting read as the lowest target. Apply it again after updating the add-on: `patch -p1 < vine_local.patch` in `custom_components/` |
 
 Keep the Kidde app installed: it is the CO alarm of record. HomeDT only displays the data.
 

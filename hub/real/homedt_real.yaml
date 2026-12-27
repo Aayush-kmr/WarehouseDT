@@ -16,3 +16,26 @@ template:
           - action: switch.turn_off
             target:
               entity_id: switch.mancave_main_light_switch
+
+# The TV turns off over the network but Home Assistant only offers "turn on" when this trigger exists.
+# The TV also needs Settings > Connection > Network > Expert Settings > Power On with Mobile.
+# tv_mac lives in secrets.yaml.
+wake_on_lan:
+
+automation:
+  - id: homedt_tv_wake
+    alias: "HomeDT: wake the TV"
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: samsungtv.turn_on
+        entity_id: media_player.77_oled_qn77s85faexza
+    actions:
+      - repeat:
+          count: 3
+          sequence:
+            - action: wake_on_lan.send_magic_packet
+              data:
+                mac: !secret tv_mac
+                broadcast_address: 192.168.1.255
+            - delay: "00:00:01"

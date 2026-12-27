@@ -247,6 +247,8 @@ final class TwinBridge: NSObject, WKScriptMessageHandler {
 
     func sendTab(_ tab: AppTab) { sendOnce("tab", ["type": "tab", "tab": tab.rawValue]) }
     func sendCamera(_ preset: String) { send(["type": "camera", "preset": preset]) }
+    /// What a one-finger drag on the model does (`dragMode`): move across the floor, or turn the view.
+    func sendDragMode(turns: Bool) { sendOnce("dragMode", ["type": "dragMode", "mode": turns ? "orbit" : "pan"]) }
     /// The twin starts in a high, wide pose for the sign-in backdrop and dollies into the tab's framing on its first
     /// `camera` (9.7). A launch that goes straight to the tabs (signed in, or demo) has no hand-off to send it, so this
     /// sends `overview` once the twin is ready, or now if it already is.

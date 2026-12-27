@@ -1,0 +1,121 @@
+--- a/vine_local/__init__.py
++++ b/vine_local/__init__.py
+@@ -12,7 +12,7 @@
+ 
+ from .const import CONF_DEVICE_ID, CONF_LOCAL_KEY, CONF_PROTOCOL
+ from .schema import ST300, from_data
+-from .transport import ConnectionFailed, TuyaClient
++from .transport import ConnectionFailed, NotConfirmed, TuyaClient
+ 
+ PLATFORMS = [Platform.CLIMATE, Platform.SENSOR, Platform.BINARY_SENSOR]
+ _LOGGER = logging.getLogger(__name__)
+@@ -66,6 +66,14 @@
+             except ValueError as err:
+                 self.async_set_updated_data(fresh)
+                 raise HomeAssistantError(str(err)) from None
++            except NotConfirmed as err:
++                # HomeDT patch: it answered, so it stays available with what it really reports. Turning off
++                # counts as done when the power is off, whatever mode it keeps.
++                self.async_set_updated_data(self._remember_mode(err.dps))
++                power = self.profile.power.id
++                if command.get(power) is False and err.dps.get(power) is False:
++                    return
++                raise HomeAssistantError(str(err)) from None
+             except ConnectionFailed as err:
+                 self.async_set_update_error(UpdateFailed(str(err)))
+                 raise HomeAssistantError(str(err)) from None
+--- a/vine_local/schema.py
++++ b/vine_local/schema.py
+@@ -73,6 +73,16 @@
+             raise UnsupportedProfile("Missing temperature step")
+         return step / 10**self.scale
+ 
++    def snap(self, value, low, high):
++        """HomeDT patch: nearest settable value. 70 F reaches a Celsius thermostat as 21.11, its step is 0.5."""
++        minimum, _ = self.bounds()
++        snapped = minimum + round((value - minimum) / self.step) * self.step
++        if snapped < low:
++            snapped += self.step
++        elif snapped > high:
++            snapped -= self.step
++        return round(snapped, 6)
++
+     def write(self, value):
+         if not self.writable:
+             raise ValueError("This datapoint is read-only")
+@@ -225,15 +235,9 @@
+         unit = self.active_unit(dps)
+         if unit is None:
+             raise ValueError("The thermostat's temperature unit is unknown")
+-        low, high = self.target[unit].bounds()
+-        minimum, maximum = self.minimum.get(unit), self.maximum.get(unit)
+-        configured_low = minimum.read(dps) if minimum else None
+-        configured_high = maximum.read(dps) if maximum else None
+-        low = max(low, configured_low) if configured_low is not None else low
+-        high = min(high, configured_high) if configured_high is not None else high
+-        if low >= high:
+-            raise ValueError("The thermostat's temperature limits are invalid")
+-        return low, high
++        # HomeDT patch: lower_temp and upper_temp are the ST300's temperature alarm settings (its low_alert
++        # fault turns on below lower_temp), not limits on the target, so only the target's own range counts.
++        return self.target[unit].bounds()
+ 
+     def temperature_command(self, dps, temperature=None, low=None, high=None):
+         unit = self.active_unit(dps)
+@@ -242,7 +246,7 @@
+         def write(field, value):
+             if numeric(value) is None or not minimum <= value <= maximum:
+                 raise ValueError(f"Temperature must be between {minimum} and {maximum}")
+-            return field.write(value)
++            return field.write(field.snap(value, minimum, maximum))
+ 
+         mode = self.mode.read(dps)
+         if mode == "auto" and self.has_range:
+--- a/vine_local/transport.py
++++ b/vine_local/transport.py
+@@ -7,6 +7,7 @@
+ from __future__ import annotations
+ 
+ import threading
++import time
+ from contextlib import contextmanager
+ from typing import Any
+ 
+@@ -17,6 +18,14 @@
+     """The thermostat did not return a valid authenticated status response."""
+ 
+ 
++class NotConfirmed(ConnectionFailed):
++    """HomeDT patch: the thermostat answered but doesn't show the new values yet. Carries what it reported."""
++
++    def __init__(self, message, dps):
++        super().__init__(message)
++        self.dps = dps
++
++
+ class TuyaClient:
+     """Serialize requests and release the device's single LAN socket after use."""
+ 
+@@ -95,9 +104,16 @@
+             reply = device.set_multiple_values(values)
+             if isinstance(reply, dict) and ("Error" in reply or "Err" in reply):
+                 raise ConnectionFailed("The thermostat rejected the command")
+-            dps = self._parse_status(device.status())
+-            if any(dps.get(k) != v for k, v in values.items()):
+-                raise ConnectionFailed(
+-                    "Command was not confirmed by device readback; refresh before retrying"
+-                )
+-            return dps
++            # HomeDT patch: the thermostat needs a moment to apply a change, so read back a few times.
++            dps = None
++            for delay in (0.2, 0.6, 1.2, 2.0):
++                time.sleep(delay)
++                try:
++                    dps = self._parse_status(device.status())
++                except ConnectionFailed:
++                    continue
++                if all(dps.get(k) == v for k, v in values.items()):
++                    return dps
++            if dps is None:
++                raise ConnectionFailed("No readback after the command")
++            raise NotConfirmed("The thermostat did not confirm the change", dps)

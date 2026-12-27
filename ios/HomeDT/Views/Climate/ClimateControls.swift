@@ -16,6 +16,7 @@ struct ThermostatDial: View {
     @State private var edgeTick = 0
     @GestureState private var touching = false
     @State private var ended = false
+    @State private var error: String?
 
     static let range: ClosedRange<Double> = 50...85
     private let size: CGFloat = 260
@@ -23,6 +24,12 @@ struct ThermostatDial: View {
 
     private var target: Double { min(max(pending ?? info.targetTemp ?? 68, Self.range.lowerBound), Self.range.upperBound) }
     private var off: Bool { info.thermostatOff }
+    /// What the thermostat accepts, inside the dial's range.
+    private var allowed: ClosedRange<Double> {
+        let lo = max(Self.range.lowerBound, info.attributes["min_temp"]?.doubleValue ?? Self.range.lowerBound)
+        let hi = min(Self.range.upperBound, info.attributes["max_temp"]?.doubleValue ?? Self.range.upperBound)
+        return lo < hi ? lo...hi : Self.range
+    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -35,7 +42,7 @@ struct ThermostatDial: View {
             .gesture(off ? nil : drag)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Target temperature")
-            .accessibilityValue(off ? "Off" : "\(Int(target)) degrees, \(stateWord.lowercased())")
+            .accessibilityValue(off ? "Off" : "\(Int(target.rounded())) degrees, \(stateWord.lowercased())")
             .accessibilityAdjustableAction { dir in
                 switch dir {
                 case .increment: step(1)
@@ -54,6 +61,7 @@ struct ThermostatDial: View {
             .padding(.top, -52)
             .disabled(off)
             .opacity(off ? 0.4 : 1)
+            CardError(text: error)
         }
         .sensoryFeedback(Haptics.light, trigger: detentTick)
         .sensoryFeedback(Haptics.rigid, trigger: edgeTick)
@@ -115,7 +123,7 @@ struct ThermostatDial: View {
             if off {
                 Text("Off").ds(.valueHero).foregroundStyle(DS.Colors.textPrimary)
             } else {
-                Text("\(Int(target))°")
+                Text("\(Int(target.rounded()))°")
                     .ds(.valueHero)
                     .foregroundStyle(DS.Colors.textPrimary)
                     .numberRoll()
@@ -155,13 +163,13 @@ struct ThermostatDial: View {
             }
     }
 
-    private func step(_ d: Double) { set(target + d) }
+    private func step(_ d: Double) { set(target.rounded() + d) }
 
     private func set(_ v: Double) {
-        let next = min(max(v, Self.range.lowerBound), Self.range.upperBound)
+        let next = min(max(v, allowed.lowerBound), allowed.upperBound)
         guard next != target || pending == nil && next != info.targetTemp else { return }
         if next != target {
-            if next == Self.range.lowerBound || next == Self.range.upperBound { edgeTick += 1 } else { detentTick += 1 }
+            if next == allowed.lowerBound || next == allowed.upperBound { edgeTick += 1 } else { detentTick += 1 }
         }
         withAnimation(Motion.dialSnap) { pending = next }
         // The heater glow follows the target in the model at once; the hub gets it 1 s after the last change.
@@ -172,10 +180,17 @@ struct ThermostatDial: View {
             guard !Task.isCancelled else { return }
             do {
                 try await session.setTarget(info, next)
-            } catch {
+                error = nil
+            } catch is CancellationError {
+                return
+            } catch let failure {
+                guard !Task.isCancelled else { return }
                 model.clearPreview(info)
+                error = "The thermostat didn't take \(Int(next.rounded()))°. \(failure.localizedDescription)"
                 HapticCenter.shared.play(.warning)
             }
+            // A newer change is on its way: leave its number up.
+            guard !Task.isCancelled else { return }
             withAnimation(Motion.crossfade) { pending = nil }
         }
     }
@@ -213,6 +228,7 @@ struct ModeSwitch: View {
     @Environment(Session.self) private var session
     @Namespace private var segment
     @State private var pendingHeat: Bool?
+    @State private var failures = 0
 
     var body: some View {
         let heat = pendingHeat ?? !info.thermostatOff
@@ -224,6 +240,7 @@ struct ModeSwitch: View {
         .frame(width: 200, height: 40)
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .background(DS.Colors.fill1, in: Capsule())
+        .shake(failures, cornerRadius: 20)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Thermostat mode")
         .accessibilityValue(heat ? "Heat" : "Off")
@@ -257,7 +274,12 @@ struct ModeSwitch: View {
         HapticCenter.shared.play(.light)
         withAnimation(Motion.modeChange) { pendingHeat = heat }
         Task {
-            try? await session.setHVACMode(info, heat: heat)
+            do {
+                try await session.setHVACMode(info, heat: heat)
+            } catch {
+                failures += 1
+                HapticCenter.shared.play(.warning)
+            }
             pendingHeat = nil
         }
     }
@@ -313,7 +335,10 @@ struct AirStats: View {
         }
         return VStack(spacing: 12) {
             StatusCell(label: "Air quality", value: value("iaq"), valueStyle: .valueSmall)
-            StatusCell(label: "CO2", value: value("co2"), valueStyle: .valueSmall, unit: "ppm")
+            // Only for monitors that measure it.
+            if info.device.related?["co2"] != nil {
+                StatusCell(label: "CO2", value: value("co2"), valueStyle: .valueSmall, unit: "ppm")
+            }
             StatusCell(label: "Humidity", value: value("humidity"), valueStyle: .valueSmall, unit: "%")
         }
     }

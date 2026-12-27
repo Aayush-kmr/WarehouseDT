@@ -1,6 +1,6 @@
 # Bridge protocol: iOS app <-> 3D twin
 
-The twin (`twin/`) runs inside a `WKWebView` in the iOS app. It never talks to Home Assistant. The app owns the HA connection and pushes state in; the twin sends user intent out. Version: **1.4** (1.4 adds `people`, `personActivity`, `personTap` and `personLongPress`; 1.1 added `tab`, `camera`, `select`, `mood`, `layer` and `anchors`; 1.2 added `viewport`, `prefs`, `status`, the `top` camera preset and `shown`; 1.3 added `viewport.interactive`, `preview`, `tilt`, `shake`, `haptic`, `want`, `egg` and `cameraMoved`; all additive).
+The twin (`twin/`) runs inside a `WKWebView` in the iOS app. It never talks to Home Assistant. The app owns the HA connection and pushes state in; the twin sends user intent out. Version: **1.5** (1.5 adds `dragMode`; 1.4 added `people`, `personActivity`, `personTap` and `personLongPress`; 1.1 added `tab`, `camera`, `select`, `mood`, `layer` and `anchors`; 1.2 added `viewport`, `prefs`, `status`, the `top` camera preset and `shown`; 1.3 added `viewport.interactive`, `preview`, `tilt`, `shake`, `haptic`, `want`, `egg` and `cameraMoved`; all additive).
 
 ## App -> twin
 
@@ -27,6 +27,7 @@ The app calls `window.homedt.receive(<json>)` via `evaluateJavaScript`. The argu
 | `tilt` | `pitch: number`, `roll: number` (radians, from Core Motion attitude, relative to when tilt started) | Sent at most 30 times a second, only while the twin has asked for it with `want`. (1.3) |
 | `shake` | none | The phone was shaken (design.md 9.6, Shake for party). (1.3) |
 | `people` | `people: [{ id, present: boolean, ghost: boolean, override: string \| null, since: string \| null }]` | Who is at the warehouse (from each `person_entity` in `contracts/people.json`), Ghost mode, the activity a person set by long-press (`override`, an activity id, or null for automatic) and when they arrived (ISO time). Sent after `init` and on every change. The twin owns the avatars and picks activities (design.md 11). (1.4) |
+| `dragMode` | `mode: "pan" \| "orbit"` | What a one-finger drag on the model does: `pan` moves across the floor, `orbit` turns and tilts the model. Two-finger gestures are the same in both (design.md 9.3). `pan` until the app sends one; it stays set across tabs and presets. Unknown values are ignored. (1.5) |
 
 `HAState` is Home Assistant's state object as-is: `{ entity_id, state, attributes, last_changed }`.
 

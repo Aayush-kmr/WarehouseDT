@@ -718,13 +718,19 @@ In the band above the sheet, on empty model space (pins and the sheet keep their
 
 | Gesture | Result | Feel |
 | --- | --- | --- |
-| One-finger drag | Pan within the building's bounds | Momentum after release, decays over about 0.6 s; soft edge resistance |
-| Pinch | Zoom 6 m to the diorama threshold (9.6) | Momentum; rubber band past the limits; rigid haptic once at each limit |
-| Two-finger rotate | Azimuth | Momentum; light haptic every 90 degrees |
-| Two-finger vertical drag | Tilt, elevation 20 to 70 degrees | Rubber band at the ends |
+| One-finger drag, `dragMode` pan (default) | Pan across the floor: the floor point under the finger sticks to it. Also in the 2D view | Momentum after release, decays over about 0.6 s; soft resistance at the edges, springs back |
+| One-finger drag, `dragMode` orbit | Turn (azimuth) and tilt (elevation 20 to 70 degrees). Turns around the building from a default framing, around the middle of the visible band after a pan or zoom | Momentum; light haptic every 90 degrees; rubber band at the ends |
+| Pinch | Zoom toward the point between the fingers, 2.5 m to the diorama threshold (9.6) | Momentum; rubber band past the limits; rigid haptic once at each limit |
+| Two-finger twist | Turn around the point between the fingers | Momentum; light haptic every 90 degrees |
+| Two fingers sideways | Pan | As one-finger pan |
+| Two fingers up or down together | Tilt, elevation 20 to 70 degrees. Nothing else moves until the fingers lift. In the 2D view: pan, no tilt | Momentum; rubber band at the ends |
 | Double tap on a zone | Frame that zone (0.9 s camera curve) | light haptic |
 | Double tap on empty floor | Back to the tab's default framing | light haptic |
 
+- The app picks the one-finger drag with `dragMode`; two-finger gestures work the same in both modes.
+- Pan bounds: the point in the middle of the visible band stays within a meter of the building. Zoomed out, the range shrinks to 60%, so the building never leaves the screen.
+- Tilt starts only when both fingers move the same way, up or down, by a similar amount with their distance unchanged (about 6 pt). A pinch, twist or sideways move rules it out until the fingers lift.
+- Mouse (desktop preview): left drag follows `dragMode`, right drag or shift+drag does the other one, the wheel zooms toward the cursor.
 - Recenter (floating button) shows only while the twin reports `cameraMoved: true`, fading in and out over 0.2 s.
 - Parallax: while the app is active and Reduce Motion is off, the camera shifts up to ±2 degrees with the phone's tilt (`tilt`), eased over 0.3 s. It never moves anchors more than 6 pt, so pins stay put.
 

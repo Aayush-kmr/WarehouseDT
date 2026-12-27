@@ -159,11 +159,13 @@ Object.assign(CLIPS, {
     seconds: 13,
     start: {},
     actions: [
-      // One finger orbits the building, with a fling: momentum carries it on for about 0.6 s.
-      ...drag(0.3, 0.9, [110, 340], [300, 330]),
-      // Up and down tilts the orbit (20 to 70 degrees), rubber band at the top, springs back.
-      ...drag(2.0, 2.8, [200, 280], [205, 470]),
-      // Pinch in to the 6 m limit and past it, toward the building's center: rubber band, rigid haptic.
+      // One finger pans across the floor, with a fling: momentum carries it on for about 0.6 s.
+      ...drag(0.3, 0.9, [260, 360], [170, 320]),
+      // The same finger in orbit mode turns and tilts (20 to 70 degrees), rubber band at the top, springs back.
+      { t: 1.8, ...msg({ type: 'dragMode', mode: 'orbit' }) },
+      ...drag(2.0, 2.8, [150, 280], [250, 470]),
+      { t: 3.6, ...msg({ type: 'dragMode', mode: 'pan' }) },
+      // Pinch in to the 2.5 m limit and past it, toward the point between the fingers: rubber band, rigid haptic.
       ...twoFinger(3.8, 5.0, 201, 330, 40, 330, 0.3, 0.3, 0.25),
       // Pinch back out, then a two-finger twist of 120 degrees with momentum.
       ...twoFinger(5.9, 6.8, 201, 330, 300, 80, 0.3, 0.3),

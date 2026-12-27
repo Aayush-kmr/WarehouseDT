@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Device, HAState } from './types';
 import type { StateStore } from './state';
-import { CAMERA_PRESETS, TABS, type Inbound, type Outbound } from './bridge';
+import { CAMERA_PRESETS, DRAG_MODES, TABS, type Inbound, type Outbound } from './bridge';
 import { SCENARIOS, type Scenario } from './scenarios';
 
 const st = (entity_id: string, state: string, attributes: Record<string, unknown> = {}): HAState => ({
@@ -162,6 +162,9 @@ export function startMock(store: StateStore, devices: Device[], hooks: MockHooks
     hooks.select(devices[selIdx].id);
   });
   button(cams, 'Clear', () => hooks.select(null));
+
+  const dragRow = row('One finger');
+  for (const mode of DRAG_MODES) button(dragRow, mode, () => hooks.send({ type: 'dragMode', mode }));
 
   // --- Sheet drag, previews, tilt, shake and the eggs ---------------------------------------------------
   const slider = (parent: HTMLElement, label: string, min: number, max: number, value: number, step: number, input: (v: number) => void, change?: (v: number) => void) => {

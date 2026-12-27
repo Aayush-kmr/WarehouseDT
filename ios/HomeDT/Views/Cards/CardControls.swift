@@ -39,7 +39,7 @@ struct LevelPill: View {
         let dark = enabled && fillLuminance > 0.6
         ZStack(alignment: .leading) {
             Capsule().fill(DS.Colors.fill2)
-            if enabled {
+            if enabled, shown > 0 {
                 Capsule().fill(fill)
                     .frame(width: max(height, width * fraction))
                     .animation(dragValue == nil ? Motion.pillSettle : Motion.pillDrag, value: shown)
@@ -72,6 +72,7 @@ struct LevelPill: View {
         .accessibilityValue(spoken(shown))
         .accessibilityIdentifier(label.lowercased())
         .accessibilityAdjustableAction { dir in
+            guard dir == .increment || value > range.lowerBound else { return }
             let next = dir == .increment ? value + accessibilityStep : value - accessibilityStep
             onChange(min(max(next, range.lowerBound), range.upperBound))
         }
@@ -84,10 +85,9 @@ struct LevelPill: View {
                 model.controlDragging = true
                 if start == nil { start = value }
                 guard let start else { return }
-                let moved = abs(v.translation.width) > 4
-                let next = moved
-                    ? start + Int((v.translation.width / pointsPerStep).rounded())
-                    : start
+                // Nothing is sent until the finger moves: a light that is off must not come on at 1% on touch-down.
+                guard dragValue != nil || abs(v.translation.width) > 4 else { return }
+                let next = start + Int((v.translation.width / pointsPerStep).rounded())
                 set(min(max(next, range.lowerBound), range.upperBound), final: false)
             }
             .onEnded { v in
@@ -96,8 +96,8 @@ struct LevelPill: View {
                 if tapped {
                     let pct = Int((v.location.x / width * CGFloat(range.upperBound - range.lowerBound + 1)).rounded(.up)) + range.lowerBound - 1
                     set(min(max(pct, range.lowerBound), range.upperBound), final: true)
-                } else {
-                    set(dragValue ?? value, final: true)
+                } else if let dragValue {
+                    set(dragValue, final: true)
                 }
                 start = nil
                 model.controlDragging = false

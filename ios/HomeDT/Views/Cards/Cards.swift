@@ -4,9 +4,7 @@ import SwiftUI
 struct CardHeader: View {
     let info: DeviceInfo
     let morph: Namespace.ID
-    @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
-    @State private var pendingOn: Bool?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -22,17 +20,7 @@ struct CardHeader: View {
             }
             Spacer(minLength: 4)
             if info.kind == "light_strip", info.isAvailable {
-                Toggle(info.name, isOn: Binding(get: { pendingOn ?? info.isOn }, set: { on in
-                    HapticCenter.shared.play(on ? .medium : .light)
-                    pendingOn = on
-                    Task {
-                        try? await session.setPower(info, on: on)
-                        pendingOn = nil
-                    }
-                }))
-                .labelsHidden()
-                .tint(info.color)
-                .accessibilityIdentifier("toggle.\(info.entityId)")
+                PowerToggle(info: info)
             }
             IconButton(symbol: "xmark", label: "Close", size: 36) {
                 withAnimation(Motion.cardDismiss) { model.closeCard() }
@@ -54,7 +42,7 @@ struct CardHost: View {
     static func height(for info: DeviceInfo) -> CGFloat {
         switch info.kind {
         case "light_strip": 520
-        case "light": info.hasWarmth ? 430 : 330
+        case "light": !info.supportsBrightness ? 280 : info.supportsColor ? 560 : info.hasWarmth ? 430 : 330
         case "thermostat": 540
         case "tv", "soundbar": 340
         case "garage_door": 440
@@ -111,6 +99,28 @@ func attempt(_ info: DeviceInfo, _ errorText: Binding<String?>, model: AppModel?
     }
 }
 
+/// The on and off switch in a light's card. It stays where you put it until the light reports back.
+struct PowerToggle: View {
+    let info: DeviceInfo
+    var error: Binding<String?> = .constant(nil)
+    @Environment(Session.self) private var session
+    @State private var pendingOn: Bool?
+
+    var body: some View {
+        Toggle(info.name, isOn: Binding(get: { pendingOn ?? info.isOn }, set: { on in
+            HapticCenter.shared.play(on ? .medium : .light)
+            pendingOn = on
+            attempt(info, error) {
+                defer { if pendingOn == on { pendingOn = nil } }
+                try await session.setPowerAndWait(info, on: on)
+            }
+        }))
+        .labelsHidden()
+        .tint(info.color)
+        .accessibilityIdentifier("toggle.\(info.entityId)")
+    }
+}
+
 struct CardError: View {
     let text: String?
     var body: some View {
@@ -134,11 +144,11 @@ struct StripCard: View {
     @State private var rippleOpacity: Double = 0
 
     var body: some View {
-        let on = info.state == "on"
         VStack(alignment: .leading, spacing: DS.Space.s6) {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Color")
-                ColorWheelPicker(color: info.lightColor, enabled: on) { c, _ in
+                // Usable while the strip is off: picking a color turns it on.
+                ColorWheelPicker(color: info.lightColor) { c, _ in
                     attempt(info, $error, model: model) { try await session.setColor(info, c) }
                 } onRipple: { c, p in
                     playRipple(c, at: p == .zero ? CGPoint(x: 260, y: 84) : p)
@@ -151,7 +161,8 @@ struct StripCard: View {
             .padding(.horizontal, DS.Space.margin)
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Brightness")
-                LevelPill(label: "Brightness", value: info.brightnessPct, fill: info.color, fillLuminance: info.lightColor.luminance, enabled: on,
+                LevelPill(label: "Brightness", value: info.brightnessPct, fill: info.color, fillLuminance: info.lightColor.luminance,
+                          display: { $0 == 0 ? "Off" : "\($0)%" },
                           onPreview: { model.preview(info, PreviewAttributes.brightness(pct: $0)) },
                           onCancel: { model.clearPreview(info) }) { pct in
                     attempt(info, $error, model: model) { try await session.setBrightness(info, pct: pct) }
@@ -160,7 +171,7 @@ struct StripCard: View {
             .padding(.horizontal, DS.Space.margin)
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel(text: "Effect").padding(.horizontal, DS.Space.margin)
-                EffectChips(effects: info.effectList, selected: info.effect, enabled: on) { e in
+                EffectChips(effects: info.effectList, selected: info.effect) { e in
                     attempt(info, $error) { try await session.setEffect(info, e) }
                 }
             }
@@ -193,7 +204,48 @@ struct StripCard: View {
 
 // MARK: - Light
 
+/// What a light's card shows follows what the light can do: color, warmth, brightness, or only on and off.
 struct LightCard: View {
+    let info: DeviceInfo
+
+    var body: some View {
+        if info.supportsBrightness { DimmableLightCard(info: info) } else { SwitchedLightCard(info: info) }
+    }
+}
+
+/// A light behind a smart wall switch (the man cave main light): one big power button, no sliders.
+struct SwitchedLightCard: View {
+    let info: DeviceInfo
+    @Environment(Session.self) private var session
+    @State private var error: String?
+    @State private var pendingOn: Bool?
+
+    var body: some View {
+        let on = pendingOn ?? info.isOn
+        VStack(alignment: .leading, spacing: DS.Space.s6) {
+            HStack(spacing: 18) {
+                PowerButton(on: on, color: info.color) {
+                    let next = !on
+                    HapticCenter.shared.play(next ? .medium : .light)
+                    pendingOn = next
+                    attempt(info, $error) {
+                        defer { if pendingOn == next { pendingOn = nil } }
+                        try await session.setPowerAndWait(info, on: next)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(on ? "On" : "Off").ds(.valueLarge).foregroundStyle(DS.Colors.textPrimary)
+                        .contentTransition(.opacity).animation(Motion.crossfade, value: on)
+                    Text("On a wall switch: on and off only.").ds(.subhead).secondaryText()
+                }
+            }
+            CardError(text: error)
+        }
+        .padding(.horizontal, DS.Space.margin)
+    }
+}
+
+struct DimmableLightCard: View {
     let info: DeviceInfo
     @Environment(Session.self) private var session
     @Environment(AppModel.self) private var model
@@ -206,27 +258,37 @@ struct LightCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     SectionLabel(text: "Brightness")
                     Spacer()
-                    Toggle(info.name, isOn: Binding(get: { on }, set: { v in
-                        HapticCenter.shared.play(v ? .medium : .light)
-                        attempt(info, $error) { try await session.setPower(info, on: v) }
-                    }))
-                    .labelsHidden()
-                    .tint(info.color)
-                    .accessibilityIdentifier("toggle.\(info.entityId)")
+                    PowerToggle(info: info, error: $error)
                 }
-                Text(on ? "\(info.brightnessPct)%" : "Off").ds(.valueLarge).foregroundStyle(DS.Colors.textPrimary).numberRoll()
-                    .animation(Motion.pillSettle, value: info.brightnessPct)
-                    .accessibilityHidden(true)
-                LevelPill(label: "Brightness", value: info.brightnessPct, fill: brightnessFill, fillLuminance: info.lightColor.luminance, enabled: on,
+                // The pill shows the level too, so a color light leaves this out to fit its wheel.
+                if !info.supportsColor {
+                    Text(on ? "\(info.brightnessPct)%" : "Off").ds(.valueLarge).foregroundStyle(DS.Colors.textPrimary).numberRoll()
+                        .animation(Motion.pillSettle, value: info.brightnessPct)
+                        .accessibilityHidden(true)
+                }
+                LevelPill(label: "Brightness", value: info.brightnessPct, fill: brightnessFill, fillLuminance: info.lightColor.luminance,
+                          display: { $0 == 0 ? "Off" : "\($0)%" },
                           onPreview: { model.preview(info, PreviewAttributes.brightness(pct: $0)) },
                           onCancel: { model.clearPreview(info) }) { pct in
                     attempt(info, $error, model: model) { try await session.setBrightness(info, pct: pct) }
                 }
             }
+            if info.supportsColor {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionLabel(text: "Color")
+                    ColorWheelPicker(color: info.lightColor) { c, _ in
+                        attempt(info, $error, model: model) { try await session.setColor(info, c) }
+                    } onPreview: { c in
+                        model.preview(info, PreviewAttributes.color(c))
+                    } onCancel: {
+                        model.clearPreview(info)
+                    }
+                }
+            }
             if info.hasWarmth {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel(text: "Warmth")
-                    ColorTempSlider(kelvin: info.kelvin ?? 3000, range: kelvinRange, enabled: on,
+                    ColorTempSlider(kelvin: info.kelvin ?? 3000, range: kelvinRange,
                                     onPreview: { model.preview(info, PreviewAttributes.kelvin($0)) },
                                     onCancel: { model.clearPreview(info) }) { k in
                         attempt(info, $error, model: model) { try await session.setKelvin(info, k) }
@@ -238,8 +300,8 @@ struct LightCard: View {
         .padding(.horizontal, DS.Space.margin)
     }
 
-    /// Lights fill `lightWarm` to `lightCool` by temperature (3.8).
-    private var brightnessFill: Color { Color(rgb: .colorTemp(info.kelvin ?? 3000)) }
+    /// Lights fill with their color, or `lightWarm` to `lightCool` by temperature (3.8).
+    private var brightnessFill: Color { Color(rgb: info.lightColor) }
 
     private var kelvinRange: ClosedRange<Double> {
         let lo = info.attributes["min_color_temp_kelvin"]?.doubleValue ?? 2700
@@ -282,8 +344,8 @@ struct MediaCard: View {
                     HapticCenter.shared.play(next ? .medium : .light)
                     pendingOn = next
                     attempt(info, $error) {
-                        defer { pendingOn = nil }
-                        try await session.setPower(info, on: next)
+                        defer { if pendingOn == next { pendingOn = nil } }
+                        try await session.setPowerAndWait(info, on: next)
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {

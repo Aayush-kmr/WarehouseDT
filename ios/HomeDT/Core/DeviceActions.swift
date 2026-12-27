@@ -12,6 +12,21 @@ extension Session {
         try await call(info, domain, on ? "turn_on" : "turn_off")
     }
 
+    /// `setPower`, then waits for the device to report it, so a toggle doesn't flick back in between.
+    /// A TV or soundbar that never comes on is an error: waking one is only a request, and it can be ignored.
+    func setPowerAndWait(_ info: DeviceInfo, on: Bool) async throws {
+        let mine = (powerRequests[info.id] ?? 0) + 1
+        powerRequests[info.id] = mine
+        try await setPower(info, on: on)
+        let waking = info.isMedia && on
+        let deadline = Date().addingTimeInterval(waking ? 15 : 3)
+        while Date() < deadline {
+            if powerRequests[info.id] != mine || self.info(id: info.id)?.isOn == on { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        if waking { throw HAClientError.failed("\(info.name) didn't turn on.") }
+    }
+
     func setBrightness(_ info: DeviceInfo, pct: Int) async throws {
         try await call(info, "light", "turn_on", ["brightness_pct": JSONValue(min(max(pct, 1), 100))])
     }
@@ -24,10 +39,10 @@ extension Session {
         try await call(info, "light", "turn_on", ["color_temp_kelvin": JSONValue(kelvin)])
     }
 
-    /// `nil` is Solid: the strip's "None" effect where it has one.
+    /// `nil` is Solid: the light's "None" (Tapo: "Off") effect.
     func setEffect(_ info: DeviceInfo, _ effect: String?) async throws {
         let all = (info.attributes["effect_list"]?.arrayValue ?? []).compactMap(\.stringValue)
-        let name = effect ?? all.first { ["none", "solid"].contains($0.lowercased()) } ?? "None"
+        let name = effect ?? all.first { ["none", "solid", "off"].contains($0.lowercased()) } ?? "None"
         try await call(info, "light", "turn_on", ["effect": .string(name)])
     }
 

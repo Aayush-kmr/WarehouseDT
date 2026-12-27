@@ -1,4 +1,4 @@
-// Implements contracts/bridge-protocol.md version 1.4 (1.1 to 1.4 are additive over v1).
+// Implements contracts/bridge-protocol.md version 1.5 (1.1 to 1.5 are additive over v1).
 import type { PresenceIn } from './people/brain';
 import type { DeviceFile, HAState, Layout, Vec3 } from './types';
 
@@ -7,6 +7,9 @@ export const BRIDGE_VERSION = 1;
 export type CameraPreset = 'overview' | 'man_cave' | 'garage' | 'parking' | 'top';
 export const CAMERA_PRESETS: CameraPreset[] = ['overview', 'man_cave', 'garage', 'parking', 'top'];
 export type Tab = 'devices' | 'glow' | 'moods' | 'climate';
+/** What a one-finger drag on the model does. */
+export type DragMode = 'pan' | 'orbit';
+export const DRAG_MODES: DragMode[] = ['pan', 'orbit'];
 export const TABS: Tab[] = ['devices', 'glow', 'moods', 'climate'];
 
 export type Inbound =
@@ -27,7 +30,8 @@ export type Inbound =
   | { type: 'preview'; deviceId: string; attributes?: Record<string, unknown>; clear?: boolean }
   | { type: 'tilt'; pitch: number; roll: number }
   | { type: 'shake' }
-  | { type: 'people'; people: PresenceIn[] };
+  | { type: 'people'; people: PresenceIn[] }
+  | { type: 'dragMode'; mode: DragMode };
 
 export type HapticStyle = 'light' | 'medium' | 'heavy' | 'soft' | 'rigid' | 'success' | 'warning';
 export type EggName = 'car_rev' | 'comfy_couch' | 'party' | 'diorama';

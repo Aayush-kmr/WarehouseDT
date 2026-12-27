@@ -1,10 +1,12 @@
-// npm run test (also part of npm run verify): bridge 1.3 tests in headless Chrome with a fake native
+// npm run test (also part of npm run verify): bridge 1.5 tests in headless Chrome with a fake native
 // message handler, so the twin behaves exactly as inside the app.
 //   anchors:  three known devices projected independently (three.js camera rebuilt from raw camera state,
 //             lens shift applied by hand) must match the `anchors` message within 2 pt
 //   viewport: at peek, half and full the building's projected box sits inside the band with a 4% margin
 //             and fills at least 80% of the limiting dimension (computed here, not by the twin)
 //   messages: every 1.2 inbound message has its effect; unknown messages are ignored
+//   gestures: pan, pinch, twist and tilt against floor points unprojected here (not by the twin), pan
+//             bounds, the 2D view, and `dragMode` (1.5) with the orbit drag
 //   round 3:  interactive viewport, pull below peek, tab cameras, play gestures (momentum, haptics,
 //             cameraMoved, parallax within 6 pt), every egg's start, end and haptics, preview handover,
 //             and no service intent ever leaving the twin during eggs and previews
@@ -35,6 +37,21 @@ function project(cam, world) {
   return { x: ((v.x + 1) / 2) * cam.width, y: ((1 - (v.y + cam.shiftY)) / 2) * cam.height, inFront };
 }
 const layoutToWorld = ([x, y, z]) => [x, y, -z];
+/** Independent unprojection: the world floor point (y = 0) under a screen point. */
+function floorUnder(cam, x, y) {
+  const c = new THREE.PerspectiveCamera(cam.fov, cam.aspect, cam.near, cam.far);
+  c.position.fromArray(cam.position);
+  c.quaternion.fromArray(cam.quaternion);
+  c.updateMatrixWorld(true);
+  const p = new THREE.Vector3((x / cam.width) * 2 - 1, 1 - (y / cam.height) * 2 - cam.shiftY, 0.5).unproject(c);
+  const dir = p.sub(c.position).normalize();
+  return c.position.clone().addScaledVector(dir, -c.position.y / dir.y).toArray();
+}
+/** How far (pt) a world point is from a screen point. */
+const offBy = (cam, world, x, y) => {
+  const p = project(cam, world);
+  return Math.hypot(p.x - x, p.y - y);
+};
 
 const server = await serveDist();
 const browser = await launch();
@@ -188,30 +205,66 @@ c2 = await d('cameraState');
 check('prefs: camera change is a cut (no flight) with reduce motion', !c2.flying && c2.preset === 'parking');
 await receive({ type: 'prefs', reduceMotion: false });
 
-// --- Gestures (design 5.1, revised: one finger orbits, no panning) ---------------------------------------
+// --- Gestures with the mouse (design 9.3): left drag follows dragMode, right drag does the other one ------
 const W2 = layout.building.width / 2;
 const L2 = layout.building.length / 2;
+const mouseDrag = async (from, to, button = 'left') => {
+  await page.mouse.move(...from);
+  await page.mouse.down({ button });
+  await page.mouse.move(...to, { steps: 6 });
+  await page.mouse.up({ button });
+  await d('render');
+};
 await d('viewport', ...INSETS.peek, true);
 await d('camera', 'overview', true);
 await d('render');
 const v0 = await d('view');
-const c0 = await d('screenOf', W2, 1.5, L2);
-await page.mouse.move(200, 300);
-await page.mouse.down();
-await page.mouse.move(260, 340, { steps: 6 });
-await page.mouse.up();
+const grabbed = floorUnder(await d('cameraState'), 200, 300);
+await mouseDrag([200, 300], [260, 340]);
+const vPan = await d('view');
+const panOff = offBy(await d('cameraState'), grabbed, 260, 340);
+check('drag pans by default: the floor point sticks to the pointer and nothing turns', (await d('intent')) === 'free' && panOff <= 3 && vPan.az === v0.az && vPan.el === v0.el, `off by ${panOff.toFixed(2)} pt`);
+await d('camera', 'overview', true);
 await d('render');
+const c0 = await d('screenOf', W2, 1.5, L2);
+await mouseDrag([200, 300], [260, 340], 'right');
+const vRight = await d('view');
+await d('camera', 'overview', true);
+await d('render');
+await page.keyboard.down('Shift');
+await mouseDrag([200, 300], [260, 340]);
+await page.keyboard.up('Shift');
+const vShift = await d('view');
+check('right drag and shift+drag do the other one (orbit)', [vRight, vShift].every((v) => Math.abs(v.az - v0.az) > 0.2 && Math.abs(v.el - v0.el) > 0.05));
+await receive({ type: 'dragMode', mode: 'orbit' });
+await d('camera', 'overview', true);
+await d('render');
+await mouseDrag([200, 300], [260, 340]);
 const v1 = await d('view');
 const c1 = await d('screenOf', W2, 1.5, L2);
 const slide = Math.hypot(c1[0] - c0[0], c1[1] - c0[1]);
-check('one-finger drag orbits (azimuth and elevation) and the building stays put on screen', (await d('intent')) === 'free' && Math.abs(v1.az - v0.az) > 0.2 && Math.abs(v1.el - v0.el) > 0.05 && slide < 12, `turned ${(((v1.az - v0.az) * 180) / Math.PI).toFixed(0)} degrees, center moved ${slide.toFixed(1)} pt`);
+check('dragMode orbit: one-finger drag orbits (azimuth and elevation) and the building stays put on screen', (await d('intent')) === 'free' && Math.abs(v1.az - v0.az) > 0.2 && Math.abs(v1.el - v0.el) > 0.05 && slide < 12, `turned ${(((v1.az - v0.az) * 180) / Math.PI).toFixed(0)} degrees, center moved ${slide.toFixed(1)} pt`);
+await receive({ type: 'dragMode', mode: 'spin' });
+await receive({ type: 'dragMode' });
+const keptMode = await d('dragMode');
+await receive({ type: 'dragMode', mode: 'pan' });
+check('dragMode: unknown values are ignored, pan comes back', keptMode === 'orbit' && (await d('dragMode')) === 'pan');
+await d('camera', 'man_cave', true);
+await d('render');
+const atCursor = floorUnder(await d('cameraState'), 260, 380);
+await page.mouse.move(260, 380);
+const eqBefore = (await d('view')).equivalent;
+await page.mouse.wheel(0, -400);
+await d('render');
+const wheelOff = offBy(await d('cameraState'), atCursor, 260, 380);
+check('wheel zooms toward the cursor', (await d('view')).equivalent < eqBefore * 0.7 && wheelOff <= 4, `off by ${wheelOff.toFixed(2)} pt`);
 for (let i = 0; i < 40; i++) await page.mouse.wheel(0, -400);
 await d('render');
 const vIn = await d('view');
 for (let i = 0; i < 40; i++) await page.mouse.wheel(0, 600);
 await d('render');
 const vOut = await d('view');
-check('zoom stops at 6 m in and the overview distance (or 40 m) out', Math.abs(vIn.equivalent - 6) < 0.05 && Math.abs(vOut.equivalent - vOut.limits[1]) < 0.05 && vOut.limits[1] >= 40, `${vIn.equivalent.toFixed(2)} .. ${vOut.equivalent.toFixed(2)} m`);
+check('zoom stops at 2.5 m in and the overview distance (or 40 m) out', Math.abs(vIn.equivalent - 2.5) < 0.05 && Math.abs(vOut.equivalent - vOut.limits[1]) < 0.05 && vOut.limits[1] >= 40, `${vIn.equivalent.toFixed(2)} .. ${vOut.equivalent.toFixed(2)} m`);
 await d('camera', 'overview', true);
 await d('render');
 await receive({ type: 'select', deviceId: 'tv' });
@@ -323,6 +376,33 @@ await step(1.2);
 
 // 9.3 cameraMoved: a pan leaves the default, a double tap on empty floor returns to it.
 await d('clearSent');
+let grab1 = floorUnder(await d('cameraState'), 200, 300);
+await touch('down', 1, 200, 300);
+let stick = 0;
+for (let i = 1; i <= 8; i++) {
+  await touch('move', 1, 200 + i * 8, 300 + i * 3);
+  await step(1 / 30);
+  stick = Math.max(stick, offBy(await d('cameraState'), grab1, 200 + i * 8, 300 + i * 3));
+}
+await touch('up', 1, 264, 324);
+const panAt = (v) => [v.target[0], v.target[2]];
+const p0 = panAt(await d('view'));
+await step(0.6);
+const p1 = panAt(await d('view'));
+await step(1.0);
+const p2 = panAt(await d('view'));
+sent = await sentNow();
+const panGlide = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+const panTail = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]);
+check('one-finger pan: the grabbed floor point stays under the finger (within 3 pt)', stick <= 3, `worst ${stick.toFixed(2)} pt`);
+check('cameraMoved true when a pan leaves the tab default', has(sent, { type: 'cameraMoved', moved: true }) && (await d('moved')));
+check('pan has momentum that dies out in about 0.6 s', panGlide > 0.2 && panTail < panGlide * 0.05, `${panGlide.toFixed(2)} m glide, ${panTail.toFixed(3)} after`);
+
+// The orbit drag: same start, same feel, the target never moves.
+await receive({ type: 'dragMode', mode: 'orbit' });
+await receive({ type: 'camera', preset: 'overview' });
+await step(1.2);
+await d('clearSent');
 await touch('down', 1, 200, 300);
 const firstTarget = { v: null };
 for (let i = 1; i <= 8; i++) {
@@ -342,7 +422,7 @@ const tail = Math.abs(settled.az - afterMomentum.az);
 const drift = Math.max(...[atRelease, afterMomentum, settled].map((v) => Math.hypot(...v.target.map((x, k) => x - firstTarget.v[k]))));
 check('cameraMoved true when an orbit leaves the tab default', has(sent, { type: 'cameraMoved', moved: true }) && (await d('moved')));
 check('orbit has momentum that dies out in about 0.6 s', glide > 0.05 && tail < glide * 0.05, `${((glide * 180) / Math.PI).toFixed(1)} degrees glide, ${((tail * 180) / Math.PI).toFixed(2)} after`);
-check('no panning: the orbit target never moves during a drag or its momentum', drift < 1e-6, `${drift.toExponential(1)} m`);
+check('orbit mode never pans: the target stays put during a drag and its momentum', drift < 1e-6, `${drift.toExponential(1)} m`);
 await d('clearSent');
 const [fx, fy] = await d('screenOf', 6.6, 0, 12.5);
 await tap1(fx, fy);
@@ -350,6 +430,8 @@ await tap1(fx, fy);
 sent = await sentNow();
 await step(1.2);
 check('double tap on empty floor returns to the tab default (cameraMoved false, light haptic)', has(sent, { type: 'cameraMoved', moved: false }) && has(sent, { type: 'haptic', style: 'light' }) && (await d('intent')) === 'tab' && !(await d('moved')));
+
+await receive({ type: 'dragMode', mode: 'pan' });
 
 // Two-finger twist: a light haptic every 90 degrees.
 await d('clearSent');
@@ -431,20 +513,174 @@ await receive({ type: 'shake' });
 await step(1.4);
 check('party: shaking again ends it early', has(await sentNow(), { type: 'egg', name: 'party', active: false }) && !(await d('eggs')).party);
 
-// Pinch zooms toward the building: its center stays put on screen.
-const pc0 = await d('screenOf', W2, 1.5, L2);
-await touch('down', 1, 141, 420);
-await touch('down', 2, 261, 420);
-for (let i = 1; i <= 6; i++) {
-  await touch('move', 1, 141 - i * 10, 420);
-  await touch('move', 2, 261 + i * 10, 420);
-  await step(1 / 30);
+// Two fingers. `path(k)` gives both fingers for k 0..1; fingers report one after the other, as on a phone.
+const two = async (path, n, each) => {
+  await touch('down', 1, ...path(0)[0]);
+  await touch('down', 2, ...path(0)[1]);
+  for (let i = 1; i <= n; i++) {
+    const [a, b] = path(i / n);
+    await touch('move', 1, ...a);
+    await touch('move', 2, ...b);
+    await step(1 / 30);
+    await each?.(i, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+  }
+  await touch('up', 1, 0, 0);
+  await touch('up', 2, 0, 0);
+};
+const fresh = async (preset = 'overview') => {
+  await d('camera', preset, true);
+  await d('render');
+  return d('view');
+};
+
+// Pinch zooms toward the point between the fingers, which may be anywhere (here off center and moving).
+for (const preset of ['overview', 'man_cave']) {
+  const z0 = await fresh(preset);
+  const g = floorUnder(await d('cameraState'), 270, 420);
+  let worstPinch = 0;
+  await two((k) => [[250 - 40 * k, 420 + 10 * k], [290 + 60 * k, 420 + 10 * k]], 8, async (i, mid) => {
+    if (i > 1) worstPinch = Math.max(worstPinch, offBy(await d('cameraState'), g, ...mid));
+  });
+  const z1 = await d('view');
+  await step(0.8);
+  const coast = offBy(await d('cameraState'), g, 280, 430);
+  check(`pinch keeps the floor point under the fingers (${preset}, within 4 pt)`, worstPinch <= 4 && z1.equivalent < z0.equivalent * 0.5 && Math.abs(z1.el - z0.el) < 1e-9, `worst ${worstPinch.toFixed(2)} pt, ${z0.equivalent.toFixed(1)} -> ${z1.equivalent.toFixed(1)} m, ${coast.toFixed(1)} pt after the momentum`);
 }
-await touch('up', 1, 0, 0);
-await touch('up', 2, 0, 0);
-await step(0.8);
-const pc1 = await d('screenOf', W2, 1.5, L2);
-check('pinch zooms toward the building (its center stays within 12 pt)', Math.hypot(pc1[0] - pc0[0], pc1[1] - pc0[1]) < 12 && (await d('view')).equivalent < 60, `moved ${Math.hypot(pc1[0] - pc0[0], pc1[1] - pc0[1]).toFixed(1)} pt`);
+
+// A twist turns around the point between the fingers.
+{
+  const z0 = await fresh('man_cave');
+  const g = floorUnder(await d('cameraState'), 230, 400);
+  let worstTwist = 0;
+  await two((k) => [[230 - 90 * Math.cos(k), 400 - 90 * Math.sin(k)], [230 + 90 * Math.cos(k), 400 + 90 * Math.sin(k)]], 10, async (i, mid) => {
+    if (i > 1) worstTwist = Math.max(worstTwist, offBy(await d('cameraState'), g, ...mid));
+  });
+  const turned = (await d('view')).az - z0.az;
+  check('twist turns around the point between the fingers (within 4 pt)', worstTwist <= 4 && Math.abs(turned - 1) < 0.05, `worst ${worstTwist.toFixed(2)} pt over ${((turned * 180) / Math.PI).toFixed(0)} degrees`);
+}
+
+// Two fingers down or up together tilt, and only tilt; a pinch or twist never does.
+const t0 = await fresh();
+await two((k) => [[141, 350 + 64 * k], [261, 350 + 58 * k]], 8);
+const t1 = await d('view');
+check('two fingers down together tilt without zooming, turning or panning', t1.el - t0.el > 0.1 && Math.abs(t1.az - t0.az) < 1e-9 && Math.abs(t1.equivalent / t0.equivalent - 1) < 0.03, `${(((t1.el - t0.el) * 180) / Math.PI).toFixed(0)} degrees, zoom ${(t1.equivalent / t0.equivalent).toFixed(3)}`);
+await two((k) => [[141, 300 + 300 * k], [261, 300 + 300 * k]], 12);
+const tOver = await d('view');
+await step(1.2);
+const tBack = await d('view');
+check('tilt stops at 70 degrees with a rubber band', tOver.el > (70 * Math.PI) / 180 && tOver.el < (84 * Math.PI) / 180 && Math.abs(tBack.el - (70 * Math.PI) / 180) < 1e-3, `${((tOver.el * 180) / Math.PI).toFixed(1)} -> ${((tBack.el * 180) / Math.PI).toFixed(1)}`);
+let maxTilt = 0;
+for (const path of [
+  (k) => [[201, 380 + 4 * k], [201, 320 - 80 * k]], // a vertical pinch, one finger nearly still
+  (k) => [[201 - 100 * Math.cos(k), 380 - 100 * Math.sin(k)], [201 + 100 * Math.cos(k), 380 + 100 * Math.sin(k)]], // a twist
+  (k) => [[141 + 60 * k, 380 + 12 * k], [261 + 60 * k, 380 + 12 * k]], // sideways
+]) {
+  const a = await fresh();
+  await two(path, 8);
+  maxTilt = Math.max(maxTilt, Math.abs((await d('view')).el - a.el));
+}
+check('a pinch, a twist and a sideways move never tilt', maxTilt < 1e-9);
+
+// Bounds: hard flings in every direction (both views). The building's middle ends up on screen.
+{
+  const mid = layoutToWorld([W2, 1.5, L2]);
+  const b = layout.building;
+  let worstMargin = Infinity;
+  let outside = 0;
+  for (const preset of ['overview', 'top']) {
+    for (let k = 0; k < 4; k++) {
+      await fresh(preset);
+      const [dx, dy] = [Math.cos((k * Math.PI) / 2 + 0.6), Math.sin((k * Math.PI) / 2 + 0.6)];
+      for (let n = 0; n < 3; n++) {
+        await touch('down', 1, 200, 320);
+        for (let i = 1; i <= 5; i++) {
+          await touch('move', 1, 200 + dx * i * 38, 320 + dy * i * 38);
+          await step(1 / 30);
+        }
+        await touch('up', 1, 0, 0);
+        await step(n < 2 ? 0.2 : 1.2);
+      }
+      const cam = await d('cameraState');
+      const p = project(cam, mid);
+      worstMargin = Math.min(worstMargin, p.x, cam.width - p.x, p.y - cam.band.top, cam.height - cam.band.bottom - p.y);
+      const [tx, , tz] = (await d('view')).target;
+      outside = Math.max(outside, -1 - tx, tx - b.width - 1, tz - 1, -b.length - 1 - tz);
+    }
+  }
+  check('pan is bounded: after hard flings the middle of the building springs back on screen', worstMargin > 0 && outside < 1e-3, `${worstMargin.toFixed(0)} pt inside the visible band at worst`);
+}
+// Up close the whole floor is in reach, but never more than a meter past the walls.
+{
+  await fresh('man_cave');
+  let past = 0;
+  for (let n = 0; n < 6; n++) {
+    await touch('down', 1, 300, 420);
+    for (let i = 1; i <= 5; i++) {
+      await touch('move', 1, 300 - i * 45, 420 - i * 45);
+      await step(1 / 30);
+    }
+    past = Math.max(past, (await d('view')).target[0] - layout.building.width - 1);
+    await touch('up', 1, 0, 0);
+    await step(n < 5 ? 0.1 : 1.2);
+  }
+  const [x] = (await d('view')).target;
+  check('pan past a wall stretches softly and springs back to a meter outside it', past > 0.05 && past < 6 && x <= layout.building.width + 1 + 1e-3 && x > layout.building.width, `${past.toFixed(2)} m past, back to x ${x.toFixed(2)}`);
+}
+
+// Orbit after a pan: turns around what is in the middle of the visible band, without a jump.
+{
+  await fresh();
+  await two((k) => [[161 - 50 * k, 400], [241 + 50 * k, 400]], 8);
+  await step(1);
+  await touch('down', 1, 200, 300);
+  for (let i = 1; i <= 6; i++) {
+    await touch('move', 1, 200 - i * 12, 300 + i * 8);
+    await step(1 / 30);
+  }
+  await touch('up', 1, 0, 0);
+  await step(1);
+  await receive({ type: 'dragMode', mode: 'orbit' });
+  const cam0 = await d('cameraState');
+  const midY = (cam0.band.top + cam0.height - cam0.band.bottom) / 2;
+  const center = (await d('view')).target;
+  const start = offBy(cam0, center, cam0.width / 2, midY);
+  await touch('down', 1, 200, 300);
+  await touch('move', 1, 207, 300);
+  await d('render');
+  const first = floorUnder(cam0, cam0.width / 2, midY);
+  const jump = offBy(await d('cameraState'), first, cam0.width / 2, midY);
+  let drift = 0;
+  const az0 = (await d('view')).az;
+  for (let i = 1; i <= 8; i++) {
+    await touch('move', 1, 207 + i * 15, 300 + i * 4);
+    await step(1 / 30);
+    drift = Math.max(drift, offBy(await d('cameraState'), center, cam0.width / 2, midY));
+  }
+  const turned = Math.abs((await d('view')).az - az0);
+  await touch('up', 1, 0, 0);
+  await step(1);
+  await receive({ type: 'dragMode', mode: 'pan' });
+  check('orbit after a pan turns around the middle of the visible band, without a jump', start < 1 && jump < 4 && drift < 1 && turned > 0.5, `jump ${jump.toFixed(2)} pt, middle drifts ${drift.toFixed(2)} pt over ${((turned * 180) / Math.PI).toFixed(0)} degrees`);
+}
+
+// The 2D view pans too, and never tilts.
+{
+  await fresh('top');
+  const g = floorUnder(await d('cameraState'), 200, 300);
+  await touch('down', 1, 200, 300);
+  let worstTop = 0;
+  for (let i = 1; i <= 6; i++) {
+    await touch('move', 1, 200 - i * 10, 300 + i * 12);
+    await step(1 / 30);
+    worstTop = Math.max(worstTop, offBy(await d('cameraState'), g, 200 - i * 10, 300 + i * 12));
+  }
+  await touch('up', 1, 0, 0);
+  await step(1);
+  await two((k) => [[141, 300 + 60 * k], [261, 300 + 60 * k]], 8);
+  await step(1);
+  const v = await d('view');
+  check('2D view: one finger pans (within 3 pt), two fingers up or down never tilt it', worstTop <= 3 && Math.abs(v.el - Math.PI / 2) < 1e-9 && v.fov < 2, `worst ${worstTop.toFixed(2)} pt`);
+}
 await receive({ type: 'camera', preset: 'overview' });
 await step(1.2);
 
@@ -673,7 +909,8 @@ check('Chrome on a Mac picks the full tier', (await d('stats')).tier === 'full')
     const at0 = d.programs().length;
     const steps = [
       ['sheet drag', (i) => d.send({ type: 'viewport', insetTop: 62, insetBottom: 266 + ((Math.sin(i / 12) + 1) / 2) * 273, interactive: true })],
-      ['orbit', (i) => (i === 0 ? d.touch('down', 3, W / 2, H / 2) : i === 59 ? d.touch('up', 3, W / 2, H / 2) : d.touch('move', 3, W / 2 + i * 3, H / 2))],
+      ['pan', (i) => (i === 0 ? d.touch('down', 3, W / 2, H / 2) : i === 59 ? d.touch('up', 3, W / 2, H / 2) : d.touch('move', 3, W / 2 + i * 3, H / 2))],
+      ['orbit', (i) => (i === 0 ? (d.send({ type: 'dragMode', mode: 'orbit' }), d.touch('down', 3, W / 2, H / 2)) : i === 59 ? d.touch('up', 3, W / 2, H / 2) : d.touch('move', 3, W / 2 + i * 3, H / 2))],
       ['select', (i) => i === 0 && d.select('man_cave_light')],
       ['glow tab', (i) => i === 0 && (d.select(null), d.send({ type: 'tab', tab: 'glow' }))],
       ['moods tab and a mood', (i) => i === 0 && (d.send({ type: 'tab', tab: 'moods' }), d.mood('movie', [120, 60, 255]))],

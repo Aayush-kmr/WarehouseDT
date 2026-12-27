@@ -41,6 +41,7 @@ async function bench(page, scenario) {
       const before = {
         idle() {},
         orbit() {
+          d.send({ type: 'dragMode', mode: 'orbit' });
           d.touch('down', 1, W / 2, H / 2);
         },
         sheet() {},
@@ -76,7 +77,10 @@ async function bench(page, scenario) {
         sync();
         times.push(performance.now() - t0);
       }
-      if (scenario === 'orbit') d.touch('up', 1, W / 2, H / 2);
+      if (scenario === 'orbit') {
+        d.touch('up', 1, W / 2, H / 2);
+        d.send({ type: 'dragMode', mode: 'pan' });
+      }
       times.sort((a, b) => a - b);
       const s = d.stats();
       return {

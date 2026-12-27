@@ -24,9 +24,12 @@ export async function serveDist() {
 /** Headless Chrome, or WebKit (the engine the app's web view uses) with TWIN_BROWSER=webkit. */
 export async function launch() {
   if (process.env.TWIN_BROWSER === 'webkit') return webkit.launch({ headless: true });
+  // Metal on a Mac; software GL elsewhere (slow, for machines without a GPU). TWIN_CHROME points at another Chromium.
+  const gl = process.platform === 'darwin' ? ['--use-angle=metal', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   return chromium.launch({
     headless: true,
-    args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
+    executablePath: process.env.TWIN_CHROME || undefined,
+    args: [...gl, '--ignore-gpu-blocklist'],
   });
 }
 

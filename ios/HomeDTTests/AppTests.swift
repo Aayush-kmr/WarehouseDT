@@ -48,6 +48,35 @@ struct AccentTests {
     }
 }
 
+// MARK: - What a light's card offers follows the hub
+
+struct LightCapabilityTests {
+    private func light(_ modes: [String], state: String = "on", _ extra: [String: JSONValue] = [:]) -> DeviceInfo {
+        let device = Device(id: "l", name: "L", kind: "light", entityId: "light.l", zone: "man_cave", position: [0, 0, 0])
+        var attributes = extra
+        attributes["supported_color_modes"] = .array(modes.map { .string($0) })
+        let entity = HAEntityState(entityId: "light.l", state: state, attributes: attributes, lastChanged: nil)
+        return DeviceInfo(device: device, states: ["light.l": entity])
+    }
+
+    @Test func colorBulbGetsTheWheel() {
+        let bulb = light(["color_temp", "hs"], state: "on", ["color_mode": "hs", "rgb_color": [255, 0, 0], "brightness": 128])
+        #expect(bulb.supportsColor && bulb.supportsBrightness && bulb.hasWarmth)
+        #expect(bulb.rowState == "Red, 50%")
+    }
+
+    @Test func whiteBulbDoesNot() {
+        let bulb = light(["color_temp"])
+        #expect(!bulb.supportsColor && bulb.supportsBrightness)
+    }
+
+    @Test func wallSwitchIsOnAndOffOnly() {
+        #expect(!light(["onoff"]).supportsBrightness)
+        #expect(light(["onoff"]).rowState == "On")
+        #expect(light(["onoff"], state: "off").rowState == "Off")
+    }
+}
+
 // MARK: - Moods against DemoHub (design.md 6.5)
 
 @MainActor

@@ -281,10 +281,10 @@ struct DeviceRow: View {
         }
         Task {
             do {
-                try await session.setPower(info, on: on)
-                withAnimation(Motion.toggleKnob) { pendingOn = nil }
+                try await session.setPowerAndWait(info, on: on)
+                if pendingOn == on { withAnimation(Motion.toggleKnob) { pendingOn = nil } }
             } catch {
-                withAnimation(Motion.toggleBack) { pendingOn = nil }
+                if pendingOn == on { withAnimation(Motion.toggleBack) { pendingOn = nil } }
                 failures += 1
                 HapticCenter.shared.play(.warning)
             }

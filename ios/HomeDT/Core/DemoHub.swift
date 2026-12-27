@@ -396,11 +396,13 @@ final class DemoHub: HomeHub {
             switch d.kind {
             case "light":
                 let on = d.zone == "man_cave"
+                // Like the real hub: the sofa and bathroom bulbs do color.
+                let color = d.id.hasPrefix("sofa_light") || d.id == "bathroom_light"
                 out.append(st(e, d.name, on ? "on" : "off", [
                     "brightness": on ? 178 : .null,
                     "color_mode": "color_temp",
                     "color_temp_kelvin": 3000,
-                    "supported_color_modes": ["color_temp"],
+                    "supported_color_modes": color ? ["color_temp", "hs"] : ["color_temp"],
                     "min_color_temp_kelvin": 2700,
                     "max_color_temp_kelvin": 6500,
                 ]))

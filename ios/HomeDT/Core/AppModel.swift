@@ -127,6 +127,10 @@ final class AppModel {
     /// Bumps to scroll Climate to its Air section.
     private(set) var airScrollRequest = 0
     private(set) var is2D = false
+    /// A one-finger drag on the model turns the view instead of moving it. Remembered.
+    private(set) var dragTurns = false
+    /// "Drag to move" over the model, until the first time the camera is moved.
+    private(set) var showDragHint = false
     private(set) var accent: AccentPalette = .default
     /// A control is being dragged: hold the accent still (1.1.1).
     var controlDragging = false {
@@ -167,6 +171,11 @@ final class AppModel {
             self?.people.avatarStarted(id: id, activity: activity, spot: spot, with: with)
         }
         bridge.onPlaced = { [weak self] id, position in self?.placed(id, position) }
+        if !LaunchOptions.uiTest, !LaunchOptions.unitTestHost {
+            dragTurns = UserDefaults.standard.bool(forKey: Self.dragTurnsKey)
+            showDragHint = !UserDefaults.standard.bool(forKey: Self.dragHintSeenKey)
+        }
+        bridge.sendDragMode(turns: dragTurns)
         people.onChange = { [weak bridge] statuses in bridge?.sendPeople(statuses) }
         garage.bridge = bridge
     }
@@ -411,6 +420,22 @@ final class AppModel {
     // MARK: - Camera
 
     func recenter() { bridge.sendCamera(is2D ? "top" : "overview") }
+
+    private static let dragTurnsKey = "twin.dragTurns"
+    private static let dragHintSeenKey = "twin.dragHintSeen"
+
+    func toggleDragMode() {
+        dragTurns.toggle()
+        UserDefaults.standard.set(dragTurns, forKey: Self.dragTurnsKey)
+        HapticCenter.shared.play(.light)
+        bridge.sendDragMode(turns: dragTurns)
+    }
+
+    func dismissDragHint() {
+        guard showDragHint else { return }
+        showDragHint = false
+        UserDefaults.standard.set(true, forKey: Self.dragHintSeenKey)
+    }
 
     func toggle2D() {
         is2D.toggle()

@@ -62,8 +62,14 @@ struct TabStage: View {
                 if model.detent != .full || model.selection != nil, !model.showSettings {
                     FloatingButtons()
                         .position(x: geo.size.width - DS.Frame.floatingTrailing - 22,
-                                  y: DS.Frame.floatingTop + 22 + 26 + (model.banner(session) == nil ? 0 : DS.Frame.bannerHeight + 4))
+                                  y: DS.Frame.floatingTop + 22 + 52 + (model.banner(session) == nil ? 0 : DS.Frame.bannerHeight + 4))
                         .animation(Motion.bannerIn, value: model.banner(session) == nil)
+                        .transition(.opacity)
+                }
+                if isCurrent, model.showDragHint, model.bridge.isShown, model.selection == nil, model.personSelection == nil,
+                   !model.placing, model.detent != .full, !model.showSettings {
+                    DragHint()
+                        .position(x: geo.size.width / 2, y: model.sheetTop - 36)
                         .transition(.opacity)
                 }
                 BannerLayer()
@@ -245,7 +251,29 @@ struct TwinLoadingCover: View {
     }
 }
 
-/// Recenter and 2D/3D, stacked with 8 gap, `glassClear` (2.1).
+/// First-use hint over the model: how to get around. Goes away for good once the camera has been moved, or on a tap.
+struct DragHint: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button { withAnimation(Motion.crossfade) { model.dismissDragHint() } } label: {
+            Text("Drag to move, pinch to zoom, twist to turn")
+                .ds(.footnote)
+                .foregroundStyle(DS.Colors.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 36)
+                .dsGlass(.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .onChange(of: model.bridge.cameraMoved) { _, moved in
+            guard moved else { return }
+            withAnimation(Motion.crossfade) { model.dismissDragHint() }
+        }
+        .accessibilityIdentifier("drag.hint")
+    }
+}
+
+/// Recenter, 2D/3D and Move/Turn, stacked with 8 gap, `glassClear` (2.1).
 struct FloatingButtons: View {
     @Environment(AppModel.self) private var model
 
@@ -268,6 +296,19 @@ struct FloatingButtons: View {
                 }
                 .accessibilityHint("Top-down view, same pins.")
                 .accessibilityIdentifier("viewMode")
+                // Shows what a one-finger drag does now; tap to switch. Tall cards reach this high, so it steps aside.
+                ZStack {
+                    if model.selection == nil, model.personSelection == nil {
+                        IconButton(symbol: model.dragTurns ? "rotate.3d" : "arrow.up.and.down.and.arrow.left.and.right",
+                                   label: model.dragTurns ? "One-finger drag turns the view" : "One-finger drag moves the view", variant: .clear) {
+                            model.toggleDragMode()
+                        }
+                        .accessibilityHint(model.dragTurns ? "Switches to moving." : "Switches to turning.")
+                        .accessibilityIdentifier("dragMode")
+                        .transition(.opacity)
+                    }
+                }
+                .frame(width: 44, height: 44)
             }
         }
     }

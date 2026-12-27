@@ -88,7 +88,9 @@ struct MoodStep: Equatable, Sendable {
         case .closed:
             return s.state == "closed" || s.state == "closing"
         case .target(let t):
-            return s.attributes["temperature"]?.doubleValue == t
+            // Within a degree: a Celsius thermostat rounds to its own half-degree steps.
+            guard let now = s.attributes["temperature"]?.doubleValue else { return false }
+            return abs(now - t) <= 1
         }
     }
 }
@@ -110,10 +112,10 @@ extension Mood {
                 return MoodStep(domain: "light", service: "turn_on", entityId: id, data: data, expect: .on(brightnessPct: pct))
             }
         }
-        /// "None" stops an effect where the strip offers it.
+        /// "None" (Tapo: "Off") stops an effect where the strip offers it.
         func solid(_ id: String) -> [String: JSONValue] {
             let list = (states[id]?.attributes["effect_list"]?.arrayValue ?? []).compactMap(\.stringValue)
-            if let none = list.first(where: { ["none", "solid"].contains($0.lowercased()) }) { return ["effect": .string(none)] }
+            if let none = list.first(where: { ["none", "solid", "off"].contains($0.lowercased()) }) { return ["effect": .string(none)] }
             return [:]
         }
         func partyEffect(_ id: String) -> [String: JSONValue] {
@@ -149,7 +151,11 @@ extension Mood {
         case .away:
             return off(lights + strips, "light") + off(tvs + bars, "media_player")
                 + garages.map { MoodStep(domain: "cover", service: "close_cover", entityId: $0, expect: .closed) }
-                + thermostats.map { MoodStep(domain: "climate", service: "set_temperature", entityId: $0, data: ["temperature": 55], expect: .target(55)) }
+                + thermostats.map { id -> MoodStep in
+                    // 55, or the lowest this thermostat takes.
+                    let t = max(55, states[id]?.attributes["min_temp"]?.doubleValue ?? 55)
+                    return MoodStep(domain: "climate", service: "set_temperature", entityId: id, data: ["temperature": JSONValue(t)], expect: .target(t))
+                }
         }
     }
 }

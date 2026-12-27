@@ -20,6 +20,8 @@ final class Session {
     static let devHubURL = "http://localhost:8123"
 
     @ObservationIgnored private let client = HAClient()
+    /// Counts on and off requests per device, so a newer tap retires the one still waiting (`setPowerAndWait`).
+    @ObservationIgnored var powerRequests: [String: Int] = [:]
     /// This phone's own Home Assistant registration (mobile_app): tracker, notify service, webhook.
     @ObservationIgnored let mobileApp: MobileAppRegistrar
     @ObservationIgnored private let store: SecureStore

@@ -97,6 +97,7 @@ struct AppRoot: View {
             model.bridge.setAppActive(phase == .active)
             // The warm fix runs only in the foreground (10.6).
             model.garage.setActive(phase == .active)
+            if phase == .active { session.hub.wake() }
         }
     }
 
